@@ -34,6 +34,7 @@ import (
 	_ "github.com/Aditya190803/openhex/internal/features/shares"
 	_ "github.com/Aditya190803/openhex/internal/features/storage"
 	_ "github.com/Aditya190803/openhex/internal/features/system"
+	_ "github.com/Aditya190803/openhex/internal/features/vms"
 )
 
 var version = "0.1.0-dev"

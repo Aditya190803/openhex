@@ -8,6 +8,7 @@ import shares from './shares.js';
 import people from './people.js';
 import apps from './apps.js';
 import backup from './backup.js';
+import vms from './vms.js';
 import system from './system.js';
 
-export default [home, storage, shares, people, apps, backup, system, setup];
+export default [home, storage, shares, people, apps, backup, vms, system, setup];

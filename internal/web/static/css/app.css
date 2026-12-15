@@ -4,6 +4,7 @@
 @import url("people.css");
 @import url("apps.css");
 @import url("backup.css");
+@import url("vms.css");
 @import url("system.css");
 :root {
   --bg: #f5f6f8; --panel: #fff; --text: #1d2330; --muted: #5d6778; --line: #e2e5eb;
