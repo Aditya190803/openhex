@@ -1,0 +1,64 @@
+/* Virtual machine pages. Owned by the vms feature. */
+.vm-lead { max-width: 46rem; }
+.vm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1rem; margin: 1rem 0; }
+.vm-card { display: flex; flex-direction: column; gap: .15rem; }
+.vm-card .vm-name { margin: 0; font-size: 1.15rem; }
+.vm-card .vm-name a { color: var(--text); text-decoration: none; }
+.vm-card .vm-name a:hover { color: var(--accent); }
+.vm-card p { margin: .1rem 0; }
+.vm-res { font-weight: 600; }
+.vm-desc { font-size: .9rem; }
+.vm-buttons { margin-top: auto; padding-top: .6rem; }
+.vm-section, .vm-danger { margin-bottom: 1rem; }
+.vm-section h2, .vm-danger h2 { margin-top: 0; }
+.vm-section .row.spread h2 { margin: 0; }
+.vm-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.vm-cols > .vm-section { margin-bottom: 0; }
+.vm-cols + .vm-section { margin-top: 1rem; }
+.vm-power { justify-content: flex-end; }
+.vm-facts th { width: 45%; }
+.vm-devices li { flex-wrap: nowrap; }
+.vm-dev-icon, .vm-file-icon { width: 1.6rem; text-align: center; color: var(--muted); font-size: 1.1rem; flex: none; }
+.vm-add { margin-top: .75rem; }
+.vm-danger { border-color: var(--bad); }
+.vm-danger-row { display: flex; gap: 1rem; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.vm-danger-row > div { flex: 1; min-width: 14rem; }
+.vm-danger-row p { margin: .2rem 0 0; }
+.vm-novirt { align-items: flex-start; }
+
+/* wizard */
+.vm-wizard .vm-step h2 { margin-top: 0; }
+.vm-wizard .vm-step h2 + .choice, .vm-wizard .vm-step h2 ~ h2 { margin-top: 1rem; }
+.vm-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
+.vm-wizard-nav { justify-content: space-between; align-items: center; }
+.vm-iso-help ol { padding-left: 1.2rem; margin: .4rem 0; }
+.vm-iso-help li { margin: .2rem 0; }
+.vm-iso-current { margin: .75rem 0; word-break: break-all; }
+.vm-summary th { width: 40%; }
+.vm-summary td { word-break: break-word; }
+.vm-advanced { margin: .75rem 0; }
+.vm-advanced summary { cursor: pointer; color: var(--muted); }
+.vm-advanced .check { margin-top: .5rem; }
+
+/* ISO picker and device lists */
+.vm-picker { min-height: 8rem; }
+.vm-where { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
+.vm-where code { word-break: break-all; }
+.vm-files li, .vm-folders li { flex-wrap: nowrap; }
+.vm-files .hint { word-break: break-all; }
+.vm-manual { margin-top: 1rem; }
+.vm-manual summary { cursor: pointer; color: var(--muted); }
+.vm-pass li { align-items: flex-start; }
+.vm-pass-pick { display: flex; gap: .6rem; align-items: flex-start; cursor: pointer; width: 100%; }
+.vm-pass-pick input { margin-top: .3rem; }
+.vm-unavailable { opacity: .75; }
+.vm-unavailable .vm-pass-pick { cursor: not-allowed; }
+.vm-problem { color: var(--warn); font-size: .9rem; }
+
+@media (max-width: 760px) {
+  .vm-cols, .vm-fields { grid-template-columns: 1fr; }
+  .vm-grid { grid-template-columns: 1fr; }
+  .vm-power { justify-content: flex-start; }
+  .vm-devices li { flex-wrap: wrap; }
+  .vm-files li, .vm-folders li { flex-wrap: wrap; }
+}

@@ -1,0 +1,120 @@
+name: Installer ISO
+
+# Builds the OpenHex installer ISO (the official TrueNAS ISO with OpenHex
+# added), boots it in QEMU to check it, and keeps it as a workflow artifact.
+# Nothing is published or released.
+
+on:
+  workflow_dispatch:
+    inputs:
+      truenas_version:
+        description: TrueNAS version to build on (for example 25.10.9)
+        required: true
+        default: "25.10.9"
+      truenas_iso_url:
+        description: Download address of that TrueNAS ISO (leave empty to use download.sys.truenas.net)
+        required: false
+        default: ""
+      truenas_sha256:
+        description: SHA-256 of that TrueNAS ISO, from truenas.com (recommended)
+        required: false
+        default: ""
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iso-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Used for tag builds; manual runs choose their own.
+  DEFAULT_TRUENAS_VERSION: "25.10.9"
+
+jobs:
+  host-scripts:
+    name: Host-mode script tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: install.sh / openhex-start.sh / uninstall.sh against stand-ins
+        run: bash deploy/host/test-host.sh
+
+  iso:
+    name: Build and boot-test the ISO
+    needs: host-scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      TRUENAS_VERSION: ${{ inputs.truenas_version || '' }}
+      TRUENAS_ISO_URL: ${{ inputs.truenas_iso_url || '' }}
+      TRUENAS_SHA256: ${{ inputs.truenas_sha256 || '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build the openhex binary
+        run: |
+          version="$(git describe --tags --always 2>/dev/null || echo dev)"
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+            -ldflags "-s -w -X main.version=${version}" -o openhex ./cmd/openhex
+          ./openhex --version
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xorriso squashfs-tools qemu-system-x86 ovmf
+
+      - name: Allow KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          ls -l /dev/kvm || echo "no KVM; the boot test will be slow"
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h .
+
+      - name: Build the ISO
+        run: |
+          version="${TRUENAS_VERSION:-$DEFAULT_TRUENAS_VERSION}"
+          args=()
+          [ -n "$TRUENAS_ISO_URL" ] && args+=(--iso-url "$TRUENAS_ISO_URL")
+          [ -n "$TRUENAS_SHA256" ] && args+=(--sha256 "$TRUENAS_SHA256")
+          mkdir -p out
+          sudo deploy/iso/build-iso.sh "${args[@]}" --out "out/openhex-${version}.iso" --work "$RUNNER_TEMP/iso-work" "$version" ./openhex
+          # The official ISO was kept next to the output for rebuilds; it is
+          # not part of the artifact.
+          sudo find out -maxdepth 1 -name '*.iso' ! -name 'openhex-*' -delete
+          ls -l out
+
+      - name: Boot-test the ISO (UEFI and BIOS, as a USB stick)
+        run: deploy/iso/test-iso.sh --logs out/logs out/openhex-*.iso
+
+      - name: Keep the serial logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iso-boot-logs
+          path: out/logs
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Keep the ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: openhex-installer-iso
+          path: |
+            out/openhex-*.iso
+            out/openhex-*.iso.sha256
+            deploy/iso/OPENHEX-README.txt
+          compression-level: 0
+          retention-days: 7

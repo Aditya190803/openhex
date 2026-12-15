@@ -1,12 +1,30 @@
-// Apps page. Owned by the apps feature.
-import { h, mount, empty } from '../ui.js';
+// Apps pages. Owned by the apps feature.
+//   /apps                     where apps live, installed apps and their actions
+//   /apps/catalog             browse and search the TrueNAS app catalog
+//   /apps/catalog/<name>      one catalog app with a friendly install form
+//   /apps/installed/<name>    one installed app: state, parts, folders, problems
+//   /apps/custom              install a custom app from Docker Compose YAML
+//   /apps/remote              access from anywhere (Tailscale or WireGuard)
+import { h, mount, empty, link } from '../ui.js';
+import { renderOverview } from './apps/overview.js';
+import { renderCatalog, renderCatalogApp } from './apps/catalog.js';
+import { renderInstalled } from './apps/installed.js';
+import { renderCustom } from './apps/custom.js';
+import { renderRemote } from './apps/remote.js';
 
 export default {
   path: '/apps',
   title: 'Apps',
   icon: '▦',
   nav: true,
-  async render(el) {
-    mount(el, h('h1', 'Apps'), empty('Coming soon', 'This part of OpenHex is being built.'));
+  async render(el, ctx) {
+    const [section, name] = ctx.parts || [];
+    if (!section) return renderOverview(el, ctx);
+    if (section === 'catalog' && !name) return renderCatalog(el, ctx);
+    if (section === 'catalog') return renderCatalogApp(el, ctx, name);
+    if (section === 'installed' && name) return renderInstalled(el, ctx, name);
+    if (section === 'custom') return renderCustom(el, ctx);
+    if (section === 'remote') return renderRemote(el, ctx);
+    mount(el, h('h1', 'Not found'), empty('There is nothing here', null, link('/apps', h('span.button', 'Back to Apps'))));
   },
 };

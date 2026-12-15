@@ -1,12 +1,22 @@
-// Virtual machines page. Owned by the vms feature.
-import { h, mount, empty } from '../ui.js';
+// Virtual machine pages. Owned by the vms feature.
+//   /vms         every virtual machine (and Linux containers on TrueNAS 27)
+//   /vms/new     step-by-step wizard to make one
+//   /vms/<id>    one virtual machine: power, screen, size, disc, hardware
+import { h, mount, empty, link } from '../ui.js';
+import { renderList } from './vms/list.js';
+import { renderWizard } from './vms/wizard.js';
+import { renderDetail } from './vms/detail.js';
 
 export default {
   path: '/vms',
   title: 'Virtual machines',
   icon: '▣',
   nav: true,
-  async render(el) {
-    mount(el, h('h1', 'Virtual machines'), empty('Coming soon', 'This part of OpenHex is being built.'));
+  async render(el, ctx) {
+    const [section, extra] = ctx.parts || [];
+    if (!section) return renderList(el, ctx);
+    if (section === 'new' && !extra) return renderWizard(el, ctx);
+    if (/^\d+$/.test(section) && !extra) return renderDetail(el, ctx, section);
+    mount(el, h('h1', 'Not found'), empty('There is nothing here', null, link('/vms', h('span.button', 'Back to Virtual machines'))));
   },
 };

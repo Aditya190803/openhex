@@ -1,0 +1,32 @@
+# OpenHex as a TrueNAS custom app.
+#
+# In TrueNAS: Apps > Discover Apps > Custom App > Install via YAML, then paste
+# this file and change the two values marked CHANGE ME.
+#
+# NOTE: the image below is NOT PUBLISHED YET. Until it is, build the image
+# yourself (see the Dockerfile in the repository) and push it to a registry
+# your TrueNAS can reach, then put that name here. The simpler route on a
+# TrueNAS box is the one-command install in docs/install.md.
+#
+# OPENHEX_TRUENAS_URL is this TrueNAS box's own LAN address (not localhost:
+# the app runs in its own container network).
+#
+# To get the certificate fingerprint, run this on any computer on your
+# network and compare the result with what the TrueNAS console shows:
+#
+#   openssl s_client -connect 192.168.1.10:443 </dev/null 2>/dev/null \
+#     | openssl x509 -noout -fingerprint -sha256
+services:
+  openhex:
+    image: ghcr.io/aditya190803/openhex:latest  # not yet published, see above
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      OPENHEX_TRUENAS_URL: "192.168.1.10"  # CHANGE ME: this TrueNAS box's address
+      OPENHEX_TRUENAS_FINGERPRINT: ""      # CHANGE ME: SHA-256 fingerprint of its certificate
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

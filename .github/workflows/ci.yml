@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "These files need gofmt:"; echo "$unformatted"; exit 1
+          fi
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test -race ./...
+      - name: go build
+        run: CGO_ENABLED=0 go build -trimpath -o openhex ./cmd/openhex
+
+  web:
+    name: Interface tests (jsdom)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build
+        run: CGO_ENABLED=0 go build -trimpath -o openhex ./cmd/openhex
+      - name: Install test dependencies
+        working-directory: web-tests
+        run: npm install --no-audit --no-fund
+      - name: Smoke test every page
+        run: |
+          ./openhex --demo --listen 127.0.0.1:8099 &
+          for i in $(seq 1 50); do curl -fsS http://127.0.0.1:8099/api/meta >/dev/null && break; sleep 0.2; done
+          cd web-tests && node smoke.mjs http://127.0.0.1:8099
+      - name: Flow tests (each on a fresh demo server)
+        run: |
+          port=8100
+          for t in web-tests/*.mjs; do
+            [ "$(basename "$t")" = smoke.mjs ] && continue
+            port=$((port + 1))
+            ./openhex --demo --listen 127.0.0.1:$port &
+            pid=$!
+            for i in $(seq 1 50); do curl -fsS http://127.0.0.1:$port/api/meta >/dev/null && break; sleep 0.2; done
+            echo "== $t"
+            node "$t" http://127.0.0.1:$port
+            kill $pid
+          done

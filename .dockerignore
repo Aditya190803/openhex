@@ -1,0 +1,17 @@
+# Only cmd/, internal/, go.mod and go.sum are needed to build the image.
+.git
+.github
+.gitignore
+.dockerignore
+Dockerfile
+Makefile
+*.md
+LICENSE
+docs
+deploy
+dist
+web-tests
+**/node_modules
+/openhex
+*.test
+*.out

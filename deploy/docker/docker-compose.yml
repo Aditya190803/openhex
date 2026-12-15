@@ -1,0 +1,39 @@
+# OpenHex on any Docker host.
+#
+#   cd deploy/docker
+#   OPENHEX_TRUENAS_URL=192.168.1.10 OPENHEX_TRUENAS_FINGERPRINT=<sha256> docker compose up -d --build
+#
+# Then open http://<this host>:8080 and sign in with your TrueNAS account.
+#
+# Get the fingerprint of TrueNAS's certificate (and compare it with what the
+# TrueNAS console shows before you trust it):
+#
+#   OPENHEX_TRUENAS_URL=192.168.1.10 docker compose run --rm --build openhex --show-fingerprint
+#
+# No image is published yet, so this file builds one from the source in this
+# repository. Once ghcr.io/aditya190803/openhex is published you can delete the
+# "build" section and use "image: ghcr.io/aditya190803/openhex:latest".
+services:
+  openhex:
+    build:
+      context: ../..
+      args:
+        VERSION: ${OPENHEX_VERSION:-dev}
+    image: openhex:local
+    container_name: openhex
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # TrueNAS address: an IP, a host name, or a full wss://host/api/current URL.
+      OPENHEX_TRUENAS_URL: ${OPENHEX_TRUENAS_URL:?set OPENHEX_TRUENAS_URL to your TrueNAS address}
+      # SHA-256 fingerprint of TrueNAS's self-signed certificate (colons optional).
+      OPENHEX_TRUENAS_FINGERPRINT: ${OPENHEX_TRUENAS_FINGERPRINT:-}
+      # Set to 1 only when a reverse proxy serves OpenHex over HTTPS.
+      OPENHEX_SECURE_COOKIES: ${OPENHEX_SECURE_COOKIES:-}
+    # OpenHex keeps nothing on disk, so the container can be locked down.
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

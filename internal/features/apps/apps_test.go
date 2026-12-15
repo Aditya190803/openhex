@@ -1,0 +1,600 @@
+package apps_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/Aditya190803/openhex/internal/fake"
+	_ "github.com/Aditya190803/openhex/internal/features/apps"
+	"github.com/Aditya190803/openhex/internal/testkit"
+)
+
+type appView struct {
+	Name             string `json:"name"`
+	Title            string `json:"title"`
+	CatalogApp       string `json:"catalog_app"`
+	Custom           bool   `json:"custom"`
+	State            string `json:"state"`
+	Version          string `json:"version"`
+	UpgradeAvailable bool   `json:"upgrade_available"`
+	LatestVersion    string `json:"latest_version"`
+	Status           struct {
+		Text string `json:"text"`
+		Tone string `json:"tone"`
+	} `json:"status"`
+	Portals []struct {
+		Name string `json:"name"`
+		URL  string `json:"url"`
+	} `json:"portals"`
+	Containers []struct {
+		Service string `json:"service"`
+		State   string `json:"state"`
+	} `json:"containers"`
+	Notes string `json:"notes"`
+}
+
+type overviewReply struct {
+	Docker struct {
+		Pool  string `json:"pool"`
+		Ready bool   `json:"ready"`
+		Text  string `json:"text"`
+	} `json:"docker"`
+	Pools []struct {
+		Name string `json:"name"`
+	} `json:"pools"`
+	Apps []appView `json:"apps"`
+}
+
+type field struct {
+	Path       string `json:"path"`
+	Label      string `json:"label"`
+	Kind       string `json:"kind"`
+	AutoSecret bool   `json:"auto_secret"`
+	Default    any    `json:"default"`
+}
+
+type detailReply struct {
+	App struct {
+		Name    string `json:"name"`
+		Train   string `json:"train"`
+		Title   string `json:"title"`
+		Version string `json:"version"`
+		Readme  string `json:"readme"`
+	} `json:"app"`
+	Form struct {
+		Main     []field `json:"main"`
+		Advanced []struct {
+			Title  string  `json:"title"`
+			Fields []field `json:"fields"`
+		} `json:"advanced"`
+		Storage []struct {
+			Path        string `json:"path"`
+			Key         string `json:"key"`
+			DefaultMode string `json:"default_mode"`
+		} `json:"storage"`
+		ExtraStorage string `json:"extra_storage"`
+	} `json:"form"`
+	SharedFolders []struct {
+		Name string `json:"name"`
+		Path string `json:"path"`
+	} `json:"shared_folders"`
+	SuggestedName string `json:"suggested_name"`
+	Similar       []struct {
+		Name string `json:"name"`
+	} `json:"similar"`
+}
+
+func (d detailReply) field(path string) *field {
+	for i := range d.Form.Main {
+		if d.Form.Main[i].Path == path {
+			return &d.Form.Main[i]
+		}
+	}
+	for _, g := range d.Form.Advanced {
+		for i := range g.Fields {
+			if g.Fields[i].Path == path {
+				return &g.Fields[i]
+			}
+		}
+	}
+	return nil
+}
+
+type installReply struct {
+	Job     int64  `json:"job"`
+	AppName string `json:"app_name"`
+	Secrets []struct {
+		Path  string `json:"path"`
+		Label string `json:"label"`
+		Value string `json:"value"`
+	} `json:"secrets"`
+	Folders []struct {
+		Label string `json:"label"`
+		Path  string `json:"path"`
+		New   bool   `json:"new"`
+	} `json:"folders"`
+}
+
+// withPool gives the fake a pool "tank" with a few shared folders and makes it the apps pool.
+func withPool(t *testing.T, a *testkit.App) {
+	t.Helper()
+	f := a.Fake
+	f.Mu.Lock()
+	tank := "tank"
+	f.Pools = append(f.Pools, &fake.Pool{ID: f.NextID("pool"), Name: tank, Data: []fake.Vdev{{Type: "MIRROR", Disks: []string{"sda", "sdb"}}}})
+	f.FindDisk("sda").Pool, f.FindDisk("sdb").Pool = &tank, &tank
+	for _, d := range []string{"tank", "tank/Movies", "tank/Music", "tank/photos"} {
+		f.Datasets = append(f.Datasets, &fake.Dataset{ID: d, Pool: tank, ShareType: "SMB", Props: map[string]string{}})
+	}
+	f.Mu.Unlock()
+
+	var ov overviewReply
+	a.Get("/api/apps", &ov)
+	if ov.Docker.Ready || ov.Docker.Pool != "" || len(ov.Apps) != 0 || len(ov.Pools) != 1 {
+		t.Fatalf("before choosing a pool: %+v", ov)
+	}
+	var job map[string]any
+	a.Post("/api/apps/pool", map[string]any{"pool": "tank"}, &job)
+	a.WaitJob(job)
+	a.Get("/api/apps", &ov)
+	if !ov.Docker.Ready || ov.Docker.Pool != "tank" {
+		t.Fatalf("after choosing a pool: %+v", ov.Docker)
+	}
+	if code := a.Do("POST", "/api/apps/pool", map[string]any{"pool": "tank"}, nil); code != 409 {
+		t.Errorf("choosing a pool twice: %d", code)
+	}
+}
+
+func overview(t *testing.T, a *testkit.App) map[string]appView {
+	t.Helper()
+	var ov overviewReply
+	a.Get("/api/apps", &ov)
+	out := map[string]appView{}
+	for _, v := range ov.Apps {
+		out[v.Name] = v
+	}
+	return out
+}
+
+func dataset(a *testkit.App, id string) *fake.Dataset {
+	a.Fake.Mu.Lock()
+	defer a.Fake.Mu.Unlock()
+	return a.Fake.FindDataset(id)
+}
+
+func appValues(a *testkit.App, name string) map[string]any {
+	a.Fake.Mu.Lock()
+	defer a.Fake.Mu.Unlock()
+	if app := a.Fake.Installed()[name]; app != nil {
+		return app.Values
+	}
+	return nil
+}
+
+func get(m map[string]any, path string) any {
+	var cur any = m
+	for _, k := range strings.Split(path, ".") {
+		mm, ok := cur.(map[string]any)
+		if !ok {
+			return nil
+		}
+		cur = mm[k]
+	}
+	return cur
+}
+
+func TestNoPool(t *testing.T) {
+	a := testkit.Start(t)
+	var ov overviewReply
+	a.Get("/api/apps", &ov)
+	if ov.Docker.Ready || ov.Docker.Text == "" || len(ov.Pools) != 0 {
+		t.Errorf("no pool: %+v", ov)
+	}
+	if code := a.Do("POST", "/api/apps/pool", map[string]any{"pool": "nope"}, nil); code != 400 {
+		t.Errorf("unknown pool: %d", code)
+	}
+	// The catalog can be browsed, but nothing can be installed yet.
+	var d detailReply
+	a.Get("/api/apps/catalog/jellyfin", &d)
+	if d.App.Title != "Jellyfin" {
+		t.Errorf("detail without pool: %+v", d.App)
+	}
+	var out map[string]any
+	if code := a.Do("POST", "/api/apps/install", map[string]any{"catalog_app": "jellyfin", "app_name": "jellyfin"}, &out); code != 409 {
+		t.Errorf("install without pool: %d %v", code, out)
+	}
+	if code := a.Do("POST", "/api/apps/custom", map[string]any{"app_name": "x", "compose": "services:\n  x:\n    image: nginx\n"}, nil); code != 409 {
+		t.Errorf("custom without pool: %d", code)
+	}
+	var rs map[string]any
+	a.Get("/api/apps/remote", &rs)
+	if ts := rs["tailscale"].(map[string]any); ts["available"] != true || ts["installed"] == true {
+		t.Errorf("remote without pool: %v", rs)
+	}
+	if code := a.Do("GET", "/api/apps/installed/jellyfin", nil, nil); code != 404 {
+		t.Errorf("installed app without pool: %d", code)
+	}
+}
+
+func TestCatalog(t *testing.T) {
+	a := testkit.Start(t)
+	var cat struct {
+		Apps []struct {
+			Name      string `json:"name"`
+			Train     string `json:"train"`
+			Popular   int    `json:"popular"`
+			Installed bool   `json:"installed"`
+		} `json:"apps"`
+		Categories []string `json:"categories"`
+		NeedsPool  bool     `json:"needs_pool"`
+	}
+	a.Get("/api/apps/catalog", &cat)
+	if len(cat.Apps) < 400 || len(cat.Categories) < 5 || !cat.NeedsPool {
+		t.Fatalf("catalog: %d apps, %d categories, needs_pool %v", len(cat.Apps), len(cat.Categories), cat.NeedsPool)
+	}
+	if cat.Apps[0].Name != "jellyfin" || cat.Apps[1].Name != "plex" || cat.Apps[0].Popular != 1 {
+		t.Errorf("popular apps should come first: %+v %+v", cat.Apps[0], cat.Apps[1])
+	}
+	seen := map[string]int{}
+	for _, x := range cat.Apps {
+		seen[x.Name]++
+		if x.Name == "nextcloud" && x.Train != "stable" {
+			t.Errorf("nextcloud should come from the stable train, got %s", x.Train)
+		}
+	}
+	if seen["nextcloud"] != 1 {
+		t.Errorf("one entry per app: %d", seen["nextcloud"])
+	}
+	var job map[string]any
+	a.Post("/api/apps/catalog/refresh", nil, &job)
+	a.WaitJob(job)
+
+	var d detailReply
+	a.Get("/api/apps/catalog/jellyfin", &d)
+	if d.App.Train != "community" || d.App.Version != "12.4" || !strings.Contains(d.App.Readme, "Jellyfin") {
+		t.Errorf("detail: %+v", d.App)
+	}
+	keys := []string{}
+	for _, s := range d.Form.Storage {
+		keys = append(keys, s.Key+":"+s.DefaultMode)
+	}
+	if strings.Join(keys, ",") != "config:new,cache:new,transcodes:keep" || d.Form.ExtraStorage != "storage.additional_storage" {
+		t.Errorf("storage slots: %v extra %q", keys, d.Form.ExtraStorage)
+	}
+	if len(d.Form.Main) != 0 {
+		t.Errorf("jellyfin needs no answers: %+v", d.Form.Main)
+	}
+	if f := d.field("TZ"); f == nil || f.Default != "Etc/UTC" {
+		t.Errorf("time zone field: %+v", f)
+	}
+	if f := d.field("network.web_port.port_number"); f == nil || f.Default != float64(30013) {
+		t.Errorf("port field: %+v", f)
+	}
+	if d.SuggestedName != "jellyfin" || len(d.Similar) == 0 {
+		t.Errorf("suggested %q similar %d", d.SuggestedName, len(d.Similar))
+	}
+
+	d = detailReply{}
+	a.Get("/api/apps/catalog/immich", &d)
+	if f := d.field("immich.db_password"); f == nil || !f.AutoSecret {
+		t.Errorf("immich db password should be made automatically: %+v", f)
+	}
+	d = detailReply{}
+	a.Get("/api/apps/catalog/tailscale", &d)
+	if f := d.field("tailscale.auth_key"); f == nil || f.AutoSecret || f.Kind != "password" {
+		t.Errorf("tailscale auth key must be asked for: %+v", f)
+	}
+	// An app without a bundled schema still gets a working form.
+	d = detailReply{}
+	a.Get("/api/apps/catalog/homepage", &d)
+	if len(d.Form.Storage) != 1 {
+		t.Errorf("generic schema: %+v", d.Form)
+	}
+	if code := a.Do("GET", "/api/apps/catalog/no-such-app", nil, nil); code != 404 {
+		t.Errorf("missing app: %d", code)
+	}
+}
+
+func TestInstallAndManage(t *testing.T) {
+	a := testkit.Start(t)
+	withPool(t, a)
+
+	var d detailReply
+	a.Get("/api/apps/catalog/jellyfin", &d)
+	names := []string{}
+	for _, f := range d.SharedFolders {
+		names = append(names, f.Name)
+	}
+	if strings.Join(names, ",") != "tank/Movies,tank/Music,tank/photos" {
+		t.Errorf("shared folders (no pool root, no ix-apps): %v", names)
+	}
+
+	// Bad requests.
+	for _, body := range []map[string]any{
+		{"catalog_app": "jellyfin", "app_name": "Jelly Fin"},
+		{"catalog_app": "jellyfin", "app_name": "jellyfin", "storage": map[string]any{"storage.config": map[string]any{"mode": "existing", "path": "/mnt/tank/ix-apps"}}},
+		{"catalog_app": "jellyfin", "app_name": "jellyfin", "extra_storage": []any{map[string]any{"path": "/etc", "mount_path": "/etc"}}},
+		{"catalog_app": "jellyfin", "app_name": "jellyfin", "values": map[string]any{"network.web_port.port_number": 99999}},
+		{"catalog_app": "tailscale", "app_name": "tailscale"},
+	} {
+		var out map[string]any
+		if code := a.Do("POST", "/api/apps/install", body, &out); code != 400 {
+			t.Errorf("%v: want 400, got %d %v", body, code, out)
+		}
+	}
+	// A shared folder with the app's name that OpenHex did not make stops the install.
+	var out map[string]any
+	if code := a.Do("POST", "/api/apps/install", map[string]any{"catalog_app": "photoprism", "app_name": "photos"}, &out); code != 409 {
+		t.Errorf("name clash with a shared folder: %d %v", code, out)
+	}
+	if ds := dataset(a, "tank/photos/storage"); ds != nil {
+		t.Error("no folders should be made when the install is refused")
+	}
+
+	// Jellyfin with automatic folders and the Movies share, read only.
+	var res installReply
+	a.Post("/api/apps/install", map[string]any{"catalog_app": "jellyfin", "app_name": "jellyfin",
+		"extra_storage": []any{map[string]any{"path": "/mnt/tank/Movies", "mount_path": "/media/Movies", "read_only": true}}}, &res)
+	a.WaitJob(res)
+	if len(res.Secrets) != 0 || len(res.Folders) != 4 {
+		t.Errorf("install reply: %+v", res)
+	}
+	for _, id := range []string{"tank/jellyfin", "tank/jellyfin/config", "tank/jellyfin/cache"} {
+		ds := dataset(a, id)
+		if ds == nil || ds.ShareType != "APPS" || !strings.Contains(ds.Comments, "OpenHex") {
+			t.Errorf("dataset %s: %+v", id, ds)
+		}
+	}
+	vals := appValues(a, "jellyfin")
+	if get(vals, "storage.config.type") != "host_path" || get(vals, "storage.config.host_path_config.path") != "/mnt/tank/jellyfin/config" {
+		t.Errorf("config storage: %v", get(vals, "storage.config"))
+	}
+	if get(vals, "storage.transcodes.type") != "temporary" {
+		t.Errorf("transcodes should keep the default: %v", get(vals, "storage.transcodes"))
+	}
+	if extra, _ := get(vals, "storage.additional_storage").([]any); len(extra) != 1 {
+		t.Errorf("extra storage: %v", extra)
+	}
+	apps := overview(t, a)
+	j := apps["jellyfin"]
+	if j.State != "RUNNING" || j.Status.Tone != "ok" || j.Title != "Jellyfin" || j.Version != "12.4" {
+		t.Errorf("jellyfin: %+v", j)
+	}
+	if len(j.Portals) != 1 || strings.Contains(j.Portals[0].URL, "0.0.0.0") || !strings.Contains(j.Portals[0].URL, "127.0.0.1:30013") {
+		t.Errorf("portal should use the host the browser used: %+v", j.Portals)
+	}
+
+	// Detail page.
+	var det struct {
+		App     appView `json:"app"`
+		Folders []struct {
+			Label     string `json:"label"`
+			Path      string `json:"path"`
+			Kind      string `json:"kind"`
+			MountPath string `json:"mount_path"`
+			ReadOnly  bool   `json:"read_only"`
+		} `json:"folders"`
+		OwnFolders string `json:"own_folders"`
+		Problems   []any  `json:"problems"`
+	}
+	a.Get("/api/apps/installed/jellyfin", &det)
+	if det.OwnFolders != "tank/jellyfin" || len(det.Folders) != 4 || len(det.App.Containers) == 0 {
+		t.Errorf("detail: %+v", det)
+	}
+	if code := a.Do("GET", "/api/apps/installed/nope", nil, nil); code != 404 {
+		t.Errorf("missing app: %d", code)
+	}
+
+	// A second copy gets a free port and its own folders.
+	d = detailReply{}
+	a.Get("/api/apps/catalog/jellyfin", &d)
+	if d.SuggestedName != "jellyfin-2" {
+		t.Errorf("suggested name: %s", d.SuggestedName)
+	}
+	if f := d.field("network.web_port.port_number"); f == nil || f.Default == float64(30013) {
+		t.Errorf("port should move off the used one: %+v", f)
+	}
+	a.Post("/api/apps/install", map[string]any{"catalog_app": "jellyfin", "app_name": "jellyfin-2"}, &res)
+	a.WaitJob(res)
+	if code := a.Do("POST", "/api/apps/install", map[string]any{"catalog_app": "jellyfin", "app_name": "jellyfin"}, &out); code != 409 {
+		t.Errorf("duplicate name: %d", code)
+	}
+
+	// Immich: database passwords are made up and shown once.
+	a.Post("/api/apps/install", map[string]any{"catalog_app": "immich", "app_name": "photos-app"}, &res)
+	a.WaitJob(res)
+	if len(res.Secrets) != 2 {
+		t.Fatalf("immich secrets: %+v", res.Secrets)
+	}
+	vals = appValues(a, "photos-app")
+	for _, s := range res.Secrets {
+		if get(vals, s.Path) != s.Value || len(s.Value) < 20 {
+			t.Errorf("secret %s not used", s.Path)
+		}
+	}
+	if get(vals, "storage.postgres_data.host_path_config.auto_permissions") != true {
+		t.Errorf("postgres folder should get automatic permissions: %v", get(vals, "storage.postgres_data"))
+	}
+
+	// Stop, start, restart.
+	for _, step := range []struct{ action, want string }{{"stop", "STOPPED"}, {"start", "RUNNING"}, {"restart", "RUNNING"}} {
+		var job map[string]any
+		a.Post("/api/apps/installed/jellyfin/"+step.action, nil, &job)
+		a.WaitJob(job)
+		if st := overview(t, a)["jellyfin"].State; st != step.want {
+			t.Errorf("after %s: %s", step.action, st)
+		}
+	}
+	if code := a.Do("POST", "/api/apps/installed/jellyfin/update", nil, &out); code != 400 {
+		t.Errorf("update when up to date: %d", code)
+	}
+	if code := a.Do("POST", "/api/apps/installed/jellyfin/explode", nil, &out); code != 404 {
+		t.Errorf("unknown action: %d", code)
+	}
+
+	// An older version can be updated.
+	a.Post("/api/apps/install", map[string]any{"catalog_app": "navidrome", "app_name": "music", "version": "1.3.26",
+		"storage": map[string]any{"storage.music": map[string]any{"mode": "existing", "path": "/mnt/tank/Music"}}}, &res)
+	a.WaitJob(res)
+	if get(appValues(a, "music"), "storage.music.host_path_config.path") != "/mnt/tank/Music" {
+		t.Errorf("existing folder: %v", get(appValues(a, "music"), "storage.music"))
+	}
+	if m := overview(t, a)["music"]; !m.UpgradeAvailable {
+		t.Errorf("older version should offer an update: %+v", m)
+	}
+	var job map[string]any
+	a.Post("/api/apps/installed/music/update", nil, &job)
+	a.WaitJob(job)
+	if m := overview(t, a)["music"]; m.UpgradeAvailable {
+		t.Errorf("after update: %+v", m)
+	}
+
+	// Remove without data keeps the folders; then remove them.
+	a.Delete("/api/apps/installed/jellyfin-2", map[string]any{}, &job)
+	a.WaitJob(job)
+	if dataset(a, "tank/jellyfin-2/config") == nil {
+		t.Error("folders should stay when keeping data")
+	}
+	if code := a.Do("DELETE", "/api/apps/folders/jellyfin-2", map[string]any{"confirm": "wrong"}, nil); code != 400 {
+		t.Errorf("folder delete without confirm: %d", code)
+	}
+	if code := a.Do("DELETE", "/api/apps/folders/jellyfin", map[string]any{"confirm": "jellyfin"}, nil); code != 409 {
+		t.Errorf("folder delete of an installed app: %d", code)
+	}
+	a.Delete("/api/apps/folders/jellyfin-2", map[string]any{"confirm": "jellyfin-2"}, nil)
+	if dataset(a, "tank/jellyfin-2") != nil {
+		t.Error("folders not removed")
+	}
+	if code := a.Do("DELETE", "/api/apps/folders/photos", map[string]any{"confirm": "photos"}, nil); code != 404 {
+		t.Errorf("a shared folder OpenHex did not make must never be removed: %d", code)
+	}
+
+	// Remove with data needs the name typed.
+	if code := a.Do("DELETE", "/api/apps/installed/jellyfin", map[string]any{"delete_data": true, "confirm": "nope"}, nil); code != 400 {
+		t.Errorf("delete data without confirm: %d", code)
+	}
+	var del struct {
+		Job     int64  `json:"job"`
+		Folders string `json:"folders"`
+	}
+	a.Delete("/api/apps/installed/jellyfin", map[string]any{"delete_data": true, "confirm": "jellyfin"}, &del)
+	a.WaitJob(map[string]any{"job": del.Job})
+	if del.Folders != "tank/jellyfin" {
+		t.Errorf("delete reply: %+v", del)
+	}
+	a.Delete("/api/apps/folders/jellyfin", map[string]any{"confirm": "jellyfin"}, nil)
+	if dataset(a, "tank/jellyfin") != nil || dataset(a, "tank/Movies") == nil {
+		t.Error("only the app's own folders should be removed")
+	}
+	if _, ok := overview(t, a)["jellyfin"]; ok {
+		t.Error("jellyfin still installed")
+	}
+}
+
+func TestCustomApp(t *testing.T) {
+	a := testkit.Start(t)
+	withPool(t, a)
+	for _, body := range []map[string]any{
+		{"app_name": "web", "compose": ""},
+		{"app_name": "web", "compose": "version: '3'\n"},
+		{"app_name": "Web", "compose": "services:\n  web:\n    image: nginx\n"},
+	} {
+		if code := a.Do("POST", "/api/apps/custom", body, nil); code != 400 {
+			t.Errorf("%v: %d", body, code)
+		}
+	}
+	var res map[string]any
+	a.Post("/api/apps/custom", map[string]any{"app_name": "web", "compose": "services:\n  web:\n    image: nginx:1.27\n    ports:\n      - \"8088:80\"\n"}, &res)
+	a.WaitJob(res)
+	w := overview(t, a)["web"]
+	if !w.Custom || w.State != "RUNNING" || len(w.Portals) != 1 || !strings.Contains(w.Portals[0].URL, ":8088") {
+		t.Errorf("custom app: %+v", w)
+	}
+	a.Post("/api/apps/custom", map[string]any{"app_name": "broken", "compose": "services:\n  crash:\n    image: example/crash\n"}, &res)
+	a.WaitJob(res)
+	b := overview(t, a)["broken"]
+	if b.State != "CRASHED" || b.Status.Tone != "bad" || b.Status.Text != "Stopped working" {
+		t.Errorf("crashed app: %+v", b)
+	}
+	var det struct {
+		App appView `json:"app"`
+	}
+	a.Get("/api/apps/installed/broken", &det)
+	if len(det.App.Containers) != 1 || det.App.Containers[0].State != "crashed" {
+		t.Errorf("crashed container: %+v", det.App.Containers)
+	}
+	var del map[string]any
+	a.Delete("/api/apps/installed/web", map[string]any{}, &del)
+	a.WaitJob(del)
+}
+
+func TestRemoteAccess(t *testing.T) {
+	a := testkit.Start(t)
+	withPool(t, a)
+	var res map[string]any
+	a.Post("/api/apps/install", map[string]any{"catalog_app": "syncthing", "app_name": "syncthing"}, &res)
+	a.WaitJob(res)
+
+	for _, body := range []map[string]any{
+		{"auth_key": "", "hostname": "nas"},
+		{"auth_key": "not-a-key", "hostname": "nas"},
+		{"auth_key": "tskey-auth-k1", "hostname": "My NAS"},
+	} {
+		if code := a.Do("POST", "/api/apps/remote/tailscale", body, nil); code != 400 {
+			t.Errorf("%v: %d", body, code)
+		}
+	}
+	a.Post("/api/apps/remote/tailscale", map[string]any{"auth_key": "tskey-auth-k123", "hostname": "home-nas"}, &res)
+	a.WaitJob(res)
+	vals := appValues(a, "tailscale")
+	if get(vals, "tailscale.auth_key") != "tskey-auth-k123" || get(vals, "tailscale.hostname") != "home-nas" ||
+		get(vals, "tailscale.advertise_exit_node") != false {
+		t.Errorf("tailscale values: %v", vals["tailscale"])
+	}
+	if dataset(a, "tank/tailscale/state") == nil {
+		t.Error("tailscale state folder not made")
+	}
+	var st struct {
+		Tailscale struct {
+			Installed bool   `json:"installed"`
+			Hostname  string `json:"hostname"`
+			State     string `json:"state"`
+		} `json:"tailscale"`
+		Wireguard struct {
+			Available bool `json:"available"`
+			Installed bool `json:"installed"`
+			UDPPort   int  `json:"udp_port"`
+		} `json:"wireguard"`
+		Links []struct {
+			App string `json:"app"`
+			URL string `json:"url"`
+		} `json:"links"`
+	}
+	a.Get("/api/apps/remote", &st)
+	if !st.Tailscale.Installed || st.Tailscale.Hostname != "home-nas" || st.Tailscale.State != "RUNNING" {
+		t.Errorf("tailscale status: %+v", st.Tailscale)
+	}
+	if len(st.Links) != 1 || st.Links[0].App != "syncthing" || !strings.HasPrefix(st.Links[0].URL, "http://home-nas:") {
+		t.Errorf("links: %+v", st.Links)
+	}
+	if !st.Wireguard.Available || st.Wireguard.Installed {
+		t.Errorf("wireguard: %+v", st.Wireguard)
+	}
+	a.Post("/api/apps/remote/wireguard", map[string]any{}, &res)
+	a.WaitJob(res)
+	a.Get("/api/apps/remote", &st)
+	if !st.Wireguard.Installed || st.Wireguard.UDPPort == 0 {
+		t.Errorf("wireguard after install: %+v", st.Wireguard)
+	}
+	// The auth key never comes back to the browser.
+	var raw map[string]any
+	a.Get("/api/apps/remote", &raw)
+	if strings.Contains(fmt.Sprint(raw), "tskey-auth-k123") {
+		t.Error("auth key leaked in the remote status")
+	}
+	a.Get("/api/apps/installed/tailscale", &raw)
+	if strings.Contains(fmt.Sprint(raw), "tskey-auth-k123") {
+		t.Error("auth key leaked in the app detail")
+	}
+}

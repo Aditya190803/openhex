@@ -1,1 +1,81 @@
 /* shares page styles. Owned by the shares feature. */
+.sh-list { display: grid; gap: 1rem; margin-bottom: 1rem; }
+.sh-card h2, .sh-section h2 { margin-top: 0; }
+.sh-title { margin: 0; }
+.sh-title a { color: var(--text); text-decoration: none; }
+.sh-title a:hover { color: var(--accent); }
+.sh-buttons { gap: .4rem; }
+.sh-desc { margin: .4rem 0 0; }
+.sh-space { margin: .6rem 0; }
+.sh-space .muted { font-size: .9rem; }
+.sh-who { margin: .4rem 0; }
+.sh-danger-text { color: var(--bad); }
+.sh-section { margin-bottom: 1rem; }
+.sh-back { margin: 0 0 .25rem; font-size: .9rem; }
+.sh-back a { text-decoration: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* how to connect */
+.sh-how { margin-top: .6rem; border-top: 1px solid var(--line); padding-top: .6rem; }
+.sh-how summary, .sh-advanced summary { cursor: pointer; }
+.sh-connect { margin-top: .6rem; }
+.sh-tabs { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: .5rem; }
+.sh-tab { padding: .3rem .7rem; font-size: .9rem; border-radius: 999px; }
+.sh-tab[aria-selected="true"] { background: var(--info-bg); color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.sh-steps { padding-left: 1.2rem; margin: .4rem 0; }
+.sh-steps li { margin: .2rem 0; }
+.sh-addresses { display: grid; gap: .35rem; }
+.sh-address { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.sh-address code { font-size: 1rem; padding: .25rem .5rem; word-break: break-all; user-select: all; }
+
+/* access editor */
+.sh-access { border: 1px solid var(--line); border-radius: var(--radius); padding: .6rem 1rem; margin: 0 0 .9rem; }
+.sh-access legend { font-weight: 600; font-size: .9rem; padding: 0 .3rem; }
+.sh-indent { margin: 0 0 .6rem 1.6rem; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.sh-indent select { width: auto; }
+.sh-people { margin: 0 0 .3rem 1.6rem; display: grid; gap: .2rem; }
+.sh-person { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding: .25rem 0; }
+.sh-person .check { margin: 0; }
+.sh-person select { width: auto; }
+.sh-limit { margin: 0 0 .3rem 1.6rem; flex-wrap: nowrap; }
+.sh-limit input { max-width: 9rem; }
+.sh-limit select { width: auto; }
+
+/* file browser */
+.sh-browser { padding-top: .75rem; }
+.sh-crumbs { font-size: 1.05rem; overflow-wrap: anywhere; }
+.sh-crumbs a { text-decoration: none; }
+.sh-tools { gap: .4rem; }
+.sh-toggle { display: inline-flex; }
+.sh-toggle button { border-radius: 0; }
+.sh-toggle button:first-child { border-radius: 8px 0 0 8px; }
+.sh-toggle button:last-child { border-radius: 0 8px 8px 0; margin-left: -1px; }
+.sh-toggle button[aria-pressed="true"] { background: var(--info-bg); color: var(--accent); border-color: var(--accent); }
+.sh-files { margin-top: .75rem; }
+.sh-table td { vertical-align: middle; }
+.sh-name { display: inline-flex; align-items: center; gap: .5rem; overflow-wrap: anywhere; }
+.sh-icon { width: 1.4em; text-align: center; flex: none; }
+.sh-num { text-align: right; white-space: nowrap; }
+.sh-table th.sh-num { text-align: right; }
+.sh-when { white-space: nowrap; color: var(--muted); }
+.sh-act { text-align: right; width: 1%; }
+.sh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: .6rem; }
+.sh-tile { display: flex; flex-direction: column; align-items: stretch; gap: .25rem; padding: .4rem; text-align: left; overflow: hidden; }
+.sh-thumb { display: grid; place-items: center; aspect-ratio: 4 / 3; background: var(--bg); border-radius: 6px; overflow: hidden; font-size: 2.2rem; }
+.sh-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.sh-tile-name { font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh-preview-box { display: grid; place-items: center; background: var(--bg); border-radius: 8px; min-height: 200px; }
+.sh-preview { max-width: 100%; max-height: 70vh; }
+
+/* advanced */
+.sh-advanced summary { font-size: 1.05rem; }
+.sh-adv-part { border-top: 1px solid var(--line); padding-top: .75rem; margin-top: .75rem; }
+.sh-adv-part h3 { margin-bottom: .4rem; }
+.sh-paths { padding-left: 1.2rem; }
+
+@media (max-width: 760px) {
+  .sh-when, .sh-table th.sh-when { display: none; }
+  .sh-buttons { width: 100%; }
+  .sh-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+  .sh-people, .sh-indent, .sh-limit { margin-left: .5rem; }
+}

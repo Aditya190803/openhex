@@ -1,1 +1,37 @@
-/* backup page styles. Owned by the backup feature. */
+/* backup page styles. Owned by the backup feature. All classes start with bk-. */
+.bk-crumb { margin: 0 0 .25rem; font-size: .9rem; }
+.bk-crumb a { color: var(--muted); text-decoration: none; }
+.bk-title { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+.bk-big { font-size: 2rem; font-weight: 700; margin: .25rem 0; }
+.bk-summary .card { display: flex; flex-direction: column; gap: .25rem; align-items: flex-start; }
+.bk-summary .card h2 { margin: 0; }
+.bk-chips { display: flex; flex-wrap: wrap; gap: .5rem; }
+.bk-buttons { flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+.bk-inline { display: inline-flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
+.bk-facts { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: .75rem 0 0; }
+.bk-facts dt { color: var(--muted); }
+.bk-facts dd { margin: 0; overflow-wrap: anywhere; }
+.bk-stale { font-size: .95rem; }
+.bk-table { overflow-x: auto; }
+.bk-row-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.bk-help ul, .bk-steps { padding-left: 1.2rem; margin: .5rem 0; }
+.bk-help li, .bk-steps li { margin-bottom: .35rem; }
+.bk-key { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8rem; word-break: break-all; }
+.bk-hidden { display: none; }
+.bk-fieldset { border: 1px solid var(--line); border-radius: var(--radius); padding: .5rem 1rem; margin: 0; }
+.bk-fieldset legend { padding: 0 .3rem; font-weight: 600; }
+.bk-checks { max-height: 16rem; overflow-y: auto; }
+.bk-pick { max-height: 18rem; overflow-y: auto; }
+.bk-crumbs { display: flex; flex-wrap: wrap; gap: .25rem; align-items: center; }
+.bk-files { max-height: 50vh; overflow-y: auto; }
+.bk-import { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 1rem; align-items: start; margin-bottom: 1rem; }
+.bk-import .card { margin: 0; }
+.bk-sources .choice { margin-bottom: .5rem; }
+
+@media (max-width: 760px) {
+  .bk-import { grid-template-columns: 1fr; }
+  .bk-facts { grid-template-columns: 1fr; gap: .1rem; }
+  .bk-facts dd { margin-bottom: .4rem; }
+  .bk-big { font-size: 1.6rem; }
+  .bk-table th:nth-child(3), .bk-table td:nth-child(3) { display: none; }
+}
