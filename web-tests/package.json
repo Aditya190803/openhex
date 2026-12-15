@@ -1,0 +1,7 @@
+{
+  "name": "openhex-web-tests",
+  "private": true,
+  "type": "module",
+  "scripts": { "smoke": "node smoke.mjs" },
+  "devDependencies": { "jsdom": "^31.0.0" }
+}
