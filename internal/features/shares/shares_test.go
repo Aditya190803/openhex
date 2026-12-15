@@ -156,8 +156,8 @@ func TestListShowsSeededShares(t *testing.T) {
 	if ways["windows"][0] != `\\TRUENAS\Family` || ways["mac"][0] != "smb://truenas.local/Family" || len(ways["iphone"]) == 0 || len(ways["android"]) == 0 || len(ways["linux"]) == 0 {
 		t.Fatalf("connect ways: %+v", ways)
 	}
-	if l.Previews {
-		t.Fatal("previews need a TrueNAS client that can download files")
+	if !l.Previews {
+		t.Fatal("the TrueNAS client can download files, so previews should be on")
 	}
 	people := map[string]bool{}
 	for _, p := range l.People {
@@ -416,7 +416,7 @@ func TestFileBrowser(t *testing.T) {
 	if l.Hidden != 2 || l.Parent != nil {
 		t.Fatalf("hidden files and the link outside should be hidden: %+v", l)
 	}
-	if !l.Entries[0].Folder || l.Entries[2].Kind != "image" || l.Entries[3].Kind != "video" || l.Entries[2].Modified == nil || l.Entries[2].Preview {
+	if !l.Entries[0].Folder || l.Entries[2].Kind != "image" || l.Entries[3].Kind != "video" || l.Entries[2].Modified == nil || !l.Entries[2].Preview || l.Entries[4].Preview {
 		t.Fatalf("entry details: %+v", l.Entries)
 	}
 	app.Get("/api/shares/Family/files?path="+url.QueryEscape("Photos/2024"), &l)
@@ -456,10 +456,14 @@ func TestFileBrowser(t *testing.T) {
 	errMsg(t, app, "POST", "/api/shares/Family/files/folder", map[string]any{"path": "", "name": ".."}, 400)
 	errMsg(t, app, "POST", "/api/shares/Family/files/folder", map[string]any{"path": "../Media", "name": "x"}, 403)
 
-	// Without file reading support, previews are refused plainly.
-	if msg := errMsg(t, app, "GET", "/api/shares/Family/file?path=beach.jpg", nil, 501); !strings.Contains(msg, "not available") {
-		t.Fatal(msg)
+	// End to end: the real client downloads the picture from the stand-in
+	// TrueNAS's /_download/ endpoint.
+	var pic map[string]any
+	app.Get("/api/shares/Family/file?path=beach.jpg", &pic)
+	if d, _ := pic["data"].(string); !strings.HasPrefix(d, "data:image/jpeg;base64,") {
+		t.Fatalf("picture: %.80v", pic)
 	}
+	errMsg(t, app, "GET", "/api/shares/Family/file?path=../Media/x.jpg", nil, 403)
 }
 
 func TestPreviewAndDownload(t *testing.T) {

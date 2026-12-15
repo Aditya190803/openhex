@@ -96,7 +96,7 @@ type memberRef struct {
 }
 
 func matchLabel(name, label string) bool {
-	return label == name || label == name+"1" || label == "/dev/"+name || label == "/dev/disk/by-partuuid/"+name
+	return label == name || label == name+"1" || label == fakeGUID("disk:"+name) || label == "/dev/"+name || label == "/dev/disk/by-partuuid/"+name
 }
 
 func findMemberRef(p *Pool, label string) (memberRef, string, bool) {
@@ -372,7 +372,7 @@ func init() {
 						vi, di = i, j
 					}
 				}
-			} else if vdevName(v, i) == o.Target {
+			} else if vdevName(v, i) == o.Target || fakeGUID(pl.Name+":vdev:"+itoa(i)) == o.Target {
 				vi = i
 			}
 		}
@@ -783,6 +783,28 @@ func applyScrubTask(t *ScrubTask, a map[string]any) error {
 		for _, k := range []string{"minute", "hour", "dom", "month", "dow"} {
 			if v, ok := sch[k].(string); ok {
 				t.Schedule[k] = v
+			}
+		}
+	}
+	return nil
+}
+
+// ExportedPoolOf names the disconnected pool whose label is on disk name,
+// or returns nil, for disk.details' exported_zpool. Call with Mu held.
+func (s *Server) ExportedPoolOf(name string) *string {
+	for _, ex := range s.storage().Exported {
+		for _, v := range ex.Pool.Data {
+			for _, n := range v.Disks {
+				if n == name {
+					pn := ex.Pool.Name
+					return &pn
+				}
+			}
+		}
+		for _, n := range ex.Pool.Spares {
+			if n == name {
+				pn := ex.Pool.Name
+				return &pn
 			}
 		}
 	}

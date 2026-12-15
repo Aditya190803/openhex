@@ -53,6 +53,8 @@ func main() {
 	insecure := flag.Bool("insecure", env("OPENHEX_TRUENAS_INSECURE", "") == "1", "accept any TrueNAS certificate (not recommended)")
 	secure := flag.Bool("secure-cookies", env("OPENHEX_SECURE_COOKIES", "") == "1", "mark the sign-in cookie HTTPS-only (use when serving OpenHex over HTTPS)")
 	demo := flag.Bool("demo", env("OPENHEX_DEMO", "") == "1", "run against a built-in stand-in TrueNAS (sign in as truenas_admin / demo)")
+	name := flag.String("name", env("OPENHEX_NAME", "This NAS"), "name shown for the TrueNAS box when OpenHex manages more than one")
+	more := flag.String("more", env("OPENHEX_MORE_SERVERS", ""), "more TrueNAS boxes to manage, as Name=address or Name=address#fingerprint, separated by ;")
 	showFP := flag.Bool("show-fingerprint", false, "print the certificate fingerprint of the TrueNAS address and exit")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
@@ -71,12 +73,19 @@ func main() {
 		return
 	}
 
+	var servers []web.NAS
 	if *demo {
-		fs := fake.New()
-		ts := httptest.NewServer(fs)
-		defer ts.Close()
-		opts = truenas.Options{URL: "ws" + strings.TrimPrefix(ts.URL, "http") + "/api/current"}
-		log.Printf("demo mode: stand-in TrueNAS running; sign in as truenas_admin / demo")
+		for _, n := range []struct{ name, host string }{{"Home NAS", ""}, {"Office NAS", "office-nas"}} {
+			fs := fake.New()
+			if n.host != "" {
+				fs.Hostname = n.host
+			}
+			ts := httptest.NewServer(fs)
+			defer ts.Close()
+			servers = append(servers, web.NAS{Name: n.name, Options: truenas.Options{URL: "ws" + strings.TrimPrefix(ts.URL, "http") + "/api/current"}})
+		}
+		opts = servers[0].Options
+		log.Printf("demo mode: two stand-in TrueNAS boxes running; sign in as truenas_admin / demo")
 	} else if opts.URL == "" {
 		fmt.Fprintln(os.Stderr, "Set the TrueNAS address with --truenas or OPENHEX_TRUENAS_URL, or try --demo.")
 		os.Exit(2)
@@ -84,9 +93,19 @@ func main() {
 		log.Printf("note: TrueNAS uses a self-signed certificate by default. If sign-in fails with a certificate error, run `openhex --show-fingerprint --truenas %s` and pass --fingerprint.", opts.URL)
 	}
 
+	if !*demo {
+		servers = []web.NAS{{Name: *name, Options: opts}}
+		extra, err := parseServers(*more, opts)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		servers = append(servers, extra...)
+	}
+
 	srv := &http.Server{
 		Addr:              *listen,
-		Handler:           web.New(web.Config{TrueNAS: opts, Demo: *demo, SecureCookies: *secure, Version: version}),
+		Handler:           web.New(web.Config{TrueNAS: opts, Servers: servers, Demo: *demo, SecureCookies: *secure, Version: version}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -150,4 +169,32 @@ func printFingerprint(raw string) error {
 	fmt.Println(hex.EncodeToString(sum[:]))
 	fmt.Fprintf(os.Stderr, "Compare this with the certificate fingerprint shown on the TrueNAS console before trusting it.\n")
 	return nil
+}
+
+// parseServers reads "Office=192.168.1.20#AB:CD:..;Backup=nas2.local".
+// Each box shares the first box's certificate setting unless it names its
+// own fingerprint.
+func parseServers(spec string, base truenas.Options) ([]web.NAS, error) {
+	var out []web.NAS
+	seen := map[string]bool{}
+	for _, part := range strings.Split(spec, ";") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		name, addr, ok := strings.Cut(part, "=")
+		name, addr = strings.TrimSpace(name), strings.TrimSpace(addr)
+		if !ok || name == "" || addr == "" {
+			return nil, fmt.Errorf("--more: %q should look like Name=address", part)
+		}
+		if seen[name] {
+			return nil, fmt.Errorf("--more: the name %q is used twice", name)
+		}
+		seen[name] = true
+		o := truenas.Options{InsecureSkipVerify: base.InsecureSkipVerify}
+		addr, fp, _ := strings.Cut(addr, "#")
+		o.URL, o.Fingerprint = normalizeURL(addr), strings.TrimSpace(fp)
+		out = append(out, web.NAS{Name: name, Options: o})
+	}
+	return out, nil
 }

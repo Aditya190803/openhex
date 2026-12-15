@@ -2,7 +2,9 @@ package fake
 
 import (
 	"encoding/json"
+	"hash/fnv"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -80,6 +82,7 @@ func diskNode(d *Disk, name string) map[string]any {
 	}
 	return map[string]any{
 		"type": "DISK", "name": name, "disk": name, "device": name + "1", "path": "/dev/disk/by-partuuid/" + name,
+		"guid":   fakeGUID("disk:" + name),
 		"status": diskStatus(d), "children": []any{}, "unavail_disk": nil,
 		"stats": map[string]any{"read_errors": re, "write_errors": we, "checksum_errors": ce},
 	}
@@ -134,6 +137,7 @@ func (s *Server) PoolEntry(p *Pool) map[string]any {
 			name = "raidz" + strings.TrimPrefix(v.Type, "RAIDZ")
 		}
 		data = append(data, map[string]any{"type": v.Type, "name": name + "-" + itoa(i), "status": st, "children": kids,
+			"guid":  fakeGUID(p.Name + ":vdev:" + itoa(i)),
 			"stats": map[string]any{"read_errors": 0, "write_errors": 0, "checksum_errors": 0}})
 	}
 	spares := []any{}
@@ -155,9 +159,16 @@ func (s *Server) PoolEntry(p *Pool) map[string]any {
 		"id": p.ID, "name": p.Name, "guid": "1234567890" + itoa(p.ID), "status": status, "path": "/mnt/" + p.Name,
 		"healthy": status == "ONLINE", "warning": false, "status_code": nil, "status_detail": nil,
 		"size": size, "allocated": used, "free": size - used, "size_str": nil,
-		"scan": scan, "is_upgraded": true,
+		"scan": scan, "is_upgraded": true, "expand": nil, "autotrim": map[string]any{"value": "off"},
 		"topology": map[string]any{"data": data, "spare": spares, "cache": []any{}, "log": []any{}, "special": []any{}, "dedup": []any{}},
 	}
+}
+
+// fakeGUID makes a stable, numeric-string guid like real ZFS guids.
+func fakeGUID(key string) string {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(key))
+	return strconv.FormatUint(h.Sum64()>>1, 10)
 }
 
 func itoa(i int) string { b, _ := json.Marshal(i); return string(b) }

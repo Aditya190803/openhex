@@ -824,18 +824,33 @@ func init() {
 		}
 		_ = Arg(p, 1, &args)
 		_ = Arg(p, 2, &filename)
-		registryMu.Lock()
-		m, ok := registry[method]
-		registryMu.Unlock()
-		if !ok {
-			return nil, Errorf("Method does not exist: %s", method)
+		var body []byte
+		if method == "filesystem.get" {
+			// filesystem.get is a job with an output pipe on real TrueNAS; the
+			// stand-in serves made-up contents for files in its file tree.
+			var path string
+			_ = Arg(args, 0, &path)
+			b, ok := s.DemoFile(path)
+			if !ok {
+				return nil, Errorf("[ENOENT] %s: file not found", path)
+			}
+			body = b
+		} else {
+			registryMu.Lock()
+			m, ok := registry[method]
+			registryMu.Unlock()
+			if !ok {
+				return nil, Errorf("Method does not exist: %s", method)
+			}
+			if _, err := m(s, sess, args); err != nil {
+				return nil, err
+			}
+			body = []byte("# OpenHex stand-in TrueNAS: demo download from " + method + "\n")
 		}
-		res, err := m(s, sess, args)
-		if err != nil {
-			return nil, err
-		}
-		id, _ := res.(int)
-		return []any{id, fmt.Sprintf("/_download/%d?auth_token=demo%d", id, id)}, nil
+		id := s.StartJob("core.download", func() (any, error) { return nil, nil })
+		token := fmt.Sprintf("demo%d", id)
+		s.Ext[fmt.Sprintf("download:%d", id)] = Download{Token: token, Name: filename, Body: body}
+		return []any{id, fmt.Sprintf("/_download/%d?auth_token=%s", id, token)}, nil
 	})
 
 	// ---- live numbers ----

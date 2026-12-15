@@ -125,7 +125,37 @@ func (s *Server) NextID(kind string) int {
 }
 
 // ServeHTTP accepts websocket connections on any path.
+// Download is a file handed out by the fake core.download, served once at
+// /_download/<id>?auth_token=<token>.
+type Download struct {
+	Token string
+	Name  string
+	Body  []byte
+}
+
+func (s *Server) serveDownload(w http.ResponseWriter, r *http.Request) {
+	key := "download:" + strings.TrimPrefix(r.URL.Path, "/_download/")
+	s.Mu.Lock()
+	d, ok := s.Ext[key].(Download)
+	if ok && d.Token == r.URL.Query().Get("auth_token") {
+		delete(s.Ext, key)
+	} else {
+		ok = false
+	}
+	s.Mu.Unlock()
+	if !ok {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, _ = w.Write(d.Body)
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/_download/") {
+		s.serveDownload(w, r)
+		return
+	}
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
@@ -193,7 +223,20 @@ func (s *Server) Call(sess *Session, method string, params []json.RawMessage) (a
 	}
 	s.Mu.Lock()
 	defer s.Mu.Unlock()
-	return m(s, sess, params)
+	res, err := m(s, sess, params)
+	if id, ok := res.(int); ok && err == nil {
+		// A job method: record its arguments as real TrueNAS does.
+		for _, j := range s.Jobs {
+			if j.ID == id && j.Method == method && j.Arguments == nil {
+				args := make([]any, len(params))
+				for i, p := range params {
+					_ = json.Unmarshal(p, &args[i])
+				}
+				j.Arguments = args
+			}
+		}
+	}
+	return res, err
 }
 
 // Arg decodes params[i] into out. A missing param leaves out unchanged.
@@ -217,7 +260,10 @@ type Job struct {
 	Error    *string        `json:"error"`
 	Result   any            `json:"result"`
 	Progress map[string]any `json:"progress"`
-	TimeAt   time.Time      `json:"-"`
+	// Arguments and LogsExcerpt mirror the fields real TrueNAS jobs carry.
+	Arguments   []any     `json:"arguments"`
+	LogsExcerpt *string   `json:"logs_excerpt"`
+	TimeAt      time.Time `json:"-"`
 }
 
 // StartJob records a job and runs fn after JobDelay without Mu held;
@@ -541,12 +587,17 @@ func init() {
 		}
 		o.Type = "BOTH"
 		_ = Arg(p, 0, &o)
-		used, unused := []*Disk{}, []*Disk{}
+		used, unused := []map[string]any{}, []map[string]any{}
 		for _, d := range s.Disks {
+			raw, _ := json.Marshal(d)
+			var e map[string]any
+			_ = json.Unmarshal(raw, &e)
+			e["imported_zpool"] = d.Pool
+			e["exported_zpool"] = s.ExportedPoolOf(d.Name)
 			if d.Pool != nil {
-				used = append(used, d)
+				used = append(used, e)
 			} else {
-				unused = append(unused, d)
+				unused = append(unused, e)
 			}
 		}
 		switch o.Type {

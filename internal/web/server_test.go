@@ -2,10 +2,15 @@ package web_test
 
 import (
 	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/Aditya190803/openhex/internal/fake"
 	"github.com/Aditya190803/openhex/internal/testkit"
+	"github.com/Aditya190803/openhex/internal/truenas"
+	"github.com/Aditya190803/openhex/internal/web"
 )
 
 func TestLoginAndSession(t *testing.T) {
@@ -66,5 +71,38 @@ func TestStaticAndSPA(t *testing.T) {
 			t.Fatalf("no CSP on %s", p)
 		}
 		resp.Body.Close()
+	}
+}
+
+func TestSeveralNAS(t *testing.T) {
+	var urls []string
+	for _, host := range []string{"home", "office"} {
+		fs := fake.New()
+		fs.Hostname = host
+		tn := httptest.NewServer(fs)
+		t.Cleanup(tn.Close)
+		urls = append(urls, "ws"+strings.TrimPrefix(tn.URL, "http")+"/api/current")
+	}
+	srv := httptest.NewServer(web.New(web.Config{Servers: []web.NAS{
+		{Name: "Home", Options: truenas.Options{URL: urls[0]}},
+		{Name: "Office", Options: truenas.Options{URL: urls[1]}},
+	}}))
+	t.Cleanup(srv.Close)
+	jar, _ := cookiejar.New(nil)
+	app := &testkit.App{T: t, URL: srv.URL, Client: &http.Client{Jar: jar}}
+
+	var meta map[string]any
+	app.Get("/api/meta", &meta)
+	if s, _ := meta["servers"].([]any); len(s) != 2 {
+		t.Fatalf("servers: %v", meta)
+	}
+	var out map[string]any
+	if code := app.Do("POST", "/api/login", map[string]string{"username": "truenas_admin", "password": "demo", "server": "Nope"}, &out); code != 400 {
+		t.Fatalf("unknown NAS: %d", code)
+	}
+	app.Post("/api/login", map[string]string{"username": "truenas_admin", "password": "demo", "server": "Office"}, nil)
+	app.Get("/api/meta", &meta)
+	if meta["server"] != "Office" || meta["user"] != "truenas_admin" {
+		t.Fatalf("meta after sign-in: %v", meta)
 	}
 }

@@ -348,6 +348,7 @@ func init() {
 			Email          *string `json:"email"`
 			Password       *string `json:"password"`
 			RandomPassword bool    `json:"random_password"`
+			PwDisabled     bool    `json:"password_disabled"`
 			GroupCreate    bool    `json:"group_create"`
 			Group          *int    `json:"group"`
 			Groups         []int   `json:"groups"`
@@ -374,6 +375,10 @@ func init() {
 		smb := a.SMB == nil || *a.SMB
 		pw := ""
 		switch {
+		case a.PwDisabled:
+			if smb {
+				return nil, Errorf("user_create.smb: Password authentication may not be disabled for SMB users.")
+			}
 		case a.Password != nil && *a.Password != "":
 			pw = *a.Password
 		case a.RandomPassword:
@@ -427,7 +432,9 @@ func init() {
 		s.Users = append(s.Users, u)
 		_ = s.peopleSetMembership(u, groups)
 		s.peopleSetRoles(u)
-		s.Passwords[u.Username] = pw
+		if !a.PwDisabled {
+			s.Passwords[u.Username] = pw
+		}
 		if a.Locked {
 			s.peopleSetLocked(u, true)
 		}

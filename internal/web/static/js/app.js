@@ -40,8 +40,9 @@ function layout(current, content) {
     h('ul', pages.filter((p) => p.nav !== false).map((p) =>
       h('li', link(p.path, h('span.icon', { 'aria-hidden': 'true' }, p.icon || '•'), p.title)))),
     h('div.who',
-      h('span.muted', 'Signed in as '), h('strong', meta.user),
-      h('button.link', { type: 'button', onclick: signOut }, 'Sign out')));
+      meta.server ? h('div.nas', h('span.muted', 'Managing '), h('strong', meta.server)) : null,
+      h('span.muted', 'Signed in as '), link('/people/me', h('strong', meta.user)),
+      h('button.link', { type: 'button', onclick: signOut }, (meta.servers || []).length > 1 ? 'Sign out or switch NAS' : 'Sign out')));
   for (const a of nav.querySelectorAll('a')) {
     if (a.getAttribute('href') === current.path) a.setAttribute('aria-current', 'page');
   }
@@ -61,6 +62,12 @@ function renderLogin() {
   root.className = 'login-page';
   const user = h('input', { name: 'username', autocomplete: 'username', required: true, value: meta.demo ? 'truenas_admin' : '' });
   const pass = h('input', { name: 'password', type: 'password', autocomplete: 'current-password', required: true });
+  const servers = meta.servers || [];
+  const last = localStorage.getItem('openhex.server');
+  const server = servers.length > 1
+    ? h('select', { name: 'server', required: true },
+      servers.map((n) => h('option', { value: n, selected: n === last }, n)))
+    : null;
   const msg = h('p.error', { role: 'alert' });
   const btn = h('button.primary', { type: 'submit' }, 'Sign in');
   const form = h('form.card.login', { onsubmit: async (e) => {
@@ -68,14 +75,18 @@ function renderLogin() {
     msg.textContent = '';
     btn.disabled = true;
     try {
-      const r = await api('POST', '/api/login', { username: user.value.trim(), password: pass.value });
-      if (r.otp_required) return renderOTP(r.user);
+      const body = { username: user.value.trim(), password: pass.value };
+      if (server) { body.server = server.value; localStorage.setItem('openhex.server', server.value); }
+      const r = await api('POST', '/api/login', body);
+      if (r.otp_required) return renderOTP(r.user, body.server || '');
       meta.user = r.user;
+      meta.server = body.server || '';
       render();
     } catch (err) { msg.textContent = err.message; } finally { btn.disabled = false; }
   } },
   h('div.brand.big', h('img', { src: '/img/logo.svg', alt: '' }), h('h1', 'OpenHex')),
   h('p.muted', 'Sign in with your TrueNAS account. OpenHex runs on your own network and never contacts any online service.'),
+  server ? h('label.field', h('span.label', 'NAS'), server) : null,
   h('label.field', h('span.label', 'Username'), user),
   h('label.field', h('span.label', 'Password'), pass),
   meta.demo ? h('p.hint', 'Demo: the password is ', h('code', 'demo'), '.') : null,
@@ -84,7 +95,7 @@ function renderLogin() {
   (meta.demo ? pass : user).focus();
 }
 
-function renderOTP(username) {
+function renderOTP(username, serverName) {
   const code = h('input', { name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', required: true, pattern: '[0-9]{6,8}' });
   const msg = h('p.error', { role: 'alert' });
   const form = h('form.card.login', { onsubmit: async (e) => {
@@ -92,6 +103,7 @@ function renderOTP(username) {
     try {
       await api('POST', '/api/login/otp', { code: code.value });
       meta.user = username;
+      meta.server = serverName;
       render();
     } catch (err) { msg.textContent = err.message; }
   } },

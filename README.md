@@ -19,18 +19,19 @@ everyday work, and that OpenHex can do everything HexOS does.
 
 ## What it does
 
-These are the goals for each area. Storage is the most complete; the other
-areas are being built now.
+Everything below is built and tested against the stand-in TrueNAS.
 
-| Area | Goal |
+| Area | What you can do |
 |---|---|
-| **Storage** | A setup wizard that suggests a disk layout for the disks you have; pool health at a glance; automatic integrity checks on a schedule; replacing a failing disk, growing a pool and adding spare disks; disk details and health; wiping, exporting and importing, each behind clear warnings. |
-| **Shared folders** | Create folders and share them on your network for Windows, Mac and Linux computers, with simple permissions. |
-| **People** | Add the people in your home or office, set who can see which shared folders, and manage their passwords. |
-| **Apps** | Install and run apps from a friendly catalogue, and reach them safely from outside your home (remote access). |
-| **Backup** | Snapshots and backup tasks, backing up to a friend's box ("buddy backup"), and importing data from other disks and computers. |
-| **System and dashboard** | A home page with the state of the box, plus updates, settings, alerts and power. |
-| **Virtual machines** | Create, start, stop and remove virtual machines. |
+| **Home** | See at a glance whether all is well: live CPU, memory and network, space per pool, disk temperatures, alerts you can dismiss, running apps and VMs. |
+| **Storage** | A setup wizard that suggests a disk layout for the disks you have and says how many disks can fail; pool and disk health in plain words; integrity checks now and on a schedule; replacing a failing disk, growing a pool, spare disks; importing a pool from another box; disconnecting, deleting and wiping behind typed confirmations. |
+| **Shared folders** | Create folders shared to Windows, Mac, Linux, iPhone and Android with per-person read or read-write access, size limits and Mac Time Machine; a file browser with picture previews; NFS for Linux machines. |
+| **People** | Add, edit, lock and remove people, decide who can manage the NAS, groups, your own password and two-step sign-in, SSH keys. |
+| **Apps** | Browse and search the TrueNAS app catalogue, install with a short form (secrets made for you, app folders created automatically, your shared folders mapped in), open, update, restart and remove apps, custom Docker Compose apps, and access from anywhere with Tailscale or WireGuard that you host yourself. |
+| **Backups** | Automatic undo points (snapshots) with simple schedules, restore as a copy or roll back; buddy backup to a friend's or your own second TrueNAS over SSH, optionally locked with a passphrase; copies to a second pool or USB pool; restoring from a buddy; "Bring over" to copy data in from another NAS, computer or TrueNAS. |
+| **Virtual machines** | A wizard with Windows and Linux presets that installs from your own ISO file, start and stop, an on-screen console link, USB and graphics card passthrough. |
+| **Settings** | NAS name, time zone, network (with TrueNAS's automatic undo if you lose contact), updates, services, UPS, email alerts, settings backup download, restart and shut down. |
+| **Several boxes** | Manage more than one TrueNAS from one OpenHex and pick the box when you sign in (`--more`). |
 
 ## Quick start (try it with no TrueNAS)
 
@@ -76,8 +77,10 @@ environment variable (handy for Docker). Flags win over variables.
 | `--truenas` | `OPENHEX_TRUENAS_URL` | (none) | TrueNAS address: an IP or host name such as `192.168.1.10`, or a full `wss://host/api/current` URL. `https://` and `http://` are turned into `wss://` and `ws://`. Required unless `--demo`. |
 | `--fingerprint` | `OPENHEX_TRUENAS_FINGERPRINT` | (none) | SHA-256 fingerprint of TrueNAS's certificate (hex, colons optional). This is how OpenHex safely trusts TrueNAS's self-signed certificate. |
 | `--insecure` | `OPENHEX_TRUENAS_INSECURE=1` | off | Accept any TrueNAS certificate. Not recommended; use `--fingerprint` instead. |
+| `--name` | `OPENHEX_NAME` | `This NAS` | Name shown for the TrueNAS box when OpenHex manages more than one. |
+| `--more` | `OPENHEX_MORE_SERVERS` | (none) | More TrueNAS boxes to manage from the same OpenHex, as `Name=address` or `Name=address#fingerprint`, separated by `;`. People pick the box when they sign in. |
 | `--secure-cookies` | `OPENHEX_SECURE_COOKIES=1` | off | Mark the sign-in cookie HTTPS-only. Turn on when OpenHex is served over HTTPS (for example behind a reverse proxy). |
-| `--demo` | `OPENHEX_DEMO=1` | off | Run against a built-in stand-in TrueNAS. Sign in as `truenas_admin` / `demo`. |
+| `--demo` | `OPENHEX_DEMO=1` | off | Run against a built-in stand-in TrueNAS. Two stand-in boxes (Home NAS and Office NAS) are started. Sign in as `truenas_admin` / `demo`. |
 | `--show-fingerprint` | | | Print the certificate fingerprint of the `--truenas` address and exit. |
 | `--version` | | | Print the version and exit. |
 

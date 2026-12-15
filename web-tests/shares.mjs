@@ -139,7 +139,7 @@ await until(() => el.querySelector('.sh-table'), 'file list');
 const names = [...el.querySelectorAll('.sh-table tbody tr')].map((r) => r.querySelector('td').textContent.trim());
 if (!names.some((n) => n.includes('Photos')) || !names.some((n) => n.includes('beach.jpg'))) fail('files: ' + names);
 if (names.some((n) => n.includes('Link to system') || n.includes('.DS_Store'))) fail('hidden items shown');
-if (!el.textContent.includes('Picture previews and downloads are not available')) fail('no-preview note');
+if (el.textContent.includes('Picture previews and downloads are not available')) fail('previews should be available now');
 ok('file list: ' + names.join(', '));
 
 button(el, 'Pictures').click();

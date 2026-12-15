@@ -520,12 +520,17 @@ func TestConfigBackup(t *testing.T) {
 	app := testkit.Start(t)
 	var info map[string]bool
 	app.Get("/api/system/config-backup", &info)
-	if info["supported"] {
-		t.Fatal("the TrueNAS client cannot fetch files yet")
+	if !info["supported"] {
+		t.Fatal("the TrueNAS client can fetch files, so config backup should be supported")
 	}
-	var e map[string]string
-	if code := app.Do("POST", "/api/system/config-backup", map[string]bool{"include_secrets": true}, &e); code != 501 {
-		t.Fatalf("want 501, got %d", code)
+	// End to end against the stand-in TrueNAS's /_download/ endpoint.
+	var real struct {
+		Filename string `json:"filename"`
+		Data     string `json:"data"`
+	}
+	app.Post("/api/system/config-backup", map[string]bool{"include_secrets": false}, &real)
+	if body, _ := base64.StdEncoding.DecodeString(real.Data); !strings.Contains(string(body), "config.save") {
+		t.Fatalf("real download: %q", body)
 	}
 	ff := &fakeFetcher{}
 	defer system.SetFetcher(func(*web.Ctx) (system.Fetcher, bool) { return ff, true })()

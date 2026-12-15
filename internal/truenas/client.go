@@ -14,7 +14,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -77,6 +79,11 @@ type Client struct {
 	closed  chan struct{}
 	err     error
 	writeMu sync.Mutex
+
+	// httpBase and http reach the same TrueNAS over HTTP(S) with the same
+	// TLS settings, for file downloads (core.download URLs).
+	httpBase string
+	http     *http.Client
 }
 
 // Dial opens a connection to TrueNAS. Call Login before anything else.
@@ -98,7 +105,14 @@ func Dial(ctx context.Context, o Options) (*Client, error) {
 	if t == 0 {
 		t = 30 * time.Second
 	}
-	c := &Client{conn: conn, timeout: t, pending: map[int64]chan response{}, closed: make(chan struct{})}
+	c := &Client{conn: conn, timeout: t, pending: map[int64]chan response{}, closed: make(chan struct{}), http: hc}
+	if u, err := url.Parse(o.URL); err == nil {
+		scheme := "https"
+		if u.Scheme == "ws" {
+			scheme = "http"
+		}
+		c.httpBase = scheme + "://" + u.Host
+	}
 	go c.readLoop()
 	return c, nil
 }
@@ -401,4 +415,36 @@ func loginOutcome(t string) (LoginResult, error) {
 	default:
 		return "", errors.New("wrong username or password")
 	}
+}
+
+// Fetch GETs a download path that TrueNAS handed out through core.download
+// (always /_download/...), using the same address and TLS pinning as the
+// API connection. The caller closes the body. Other paths are refused so the
+// client can't be used to reach arbitrary URLs.
+func (c *Client) Fetch(ctx context.Context, path string) (*http.Response, error) {
+	if !strings.HasPrefix(path, "/_download/") || strings.Contains(path, "..") || c.httpBase == "" {
+		return nil, errors.New("not a TrueNAS download path")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.httpBase+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("could not download from TrueNAS: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("TrueNAS refused the download (%s)", resp.Status)
+	}
+	return resp, nil
+}
+
+// Download is Fetch returning only the body.
+func (c *Client) Download(ctx context.Context, path string) (io.ReadCloser, error) {
+	resp, err := c.Fetch(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	return resp.Body, nil
 }

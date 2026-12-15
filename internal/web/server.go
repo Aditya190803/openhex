@@ -29,7 +29,10 @@ var staticFiles embed.FS
 
 // Config sets up the server.
 type Config struct {
+	// TrueNAS is the box to manage. With more than one box, list them all in
+	// Servers instead; people then pick one when they sign in.
 	TrueNAS truenas.Options
+	Servers []NAS
 	// Demo shows a banner and the demo login hint.
 	Demo bool
 	// SecureCookies marks the session cookie Secure. Turn on behind HTTPS.
@@ -37,6 +40,12 @@ type Config struct {
 	// IdleTimeout signs people out after this long without activity.
 	IdleTimeout time.Duration
 	Version     string
+}
+
+// NAS is one TrueNAS box OpenHex can manage.
+type NAS struct {
+	Name    string
+	Options truenas.Options
 }
 
 // Server is the HTTP server.
@@ -50,6 +59,7 @@ type Server struct {
 
 type session struct {
 	client     *truenas.Client
+	server     string // NAS name
 	user       string
 	pendingOTP bool
 	lastSeen   time.Time
@@ -135,6 +145,9 @@ func Handle(pattern string, h HandlerFunc) {
 func New(cfg Config) *Server {
 	if cfg.IdleTimeout == 0 {
 		cfg.IdleTimeout = 12 * time.Hour
+	}
+	if len(cfg.Servers) == 0 {
+		cfg.Servers = []NAS{{Name: "", Options: cfg.TrueNAS}}
 	}
 	s := &Server{cfg: cfg, mux: http.NewServeMux(), sessions: map[string]*session{}, limiter: newLimiter()}
 	s.mux.HandleFunc("POST /api/login", s.login)
@@ -354,6 +367,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
+		Server   string `json:"server"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&in); err != nil || in.Username == "" || in.Password == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Enter your TrueNAS username and password."})
@@ -361,7 +375,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
-	client, err := truenas.Dial(ctx, s.cfg.TrueNAS)
+	nas, ok := s.findNAS(in.Server)
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Pick which NAS to sign in to."})
+		return
+	}
+	client, err := truenas.Dial(ctx, nas.Options)
 	if err != nil {
 		log.Printf("login: %v", err)
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "OpenHex could not reach your TrueNAS box. Check that it is on and that the address in OpenHex's settings is right."})
@@ -381,7 +400,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	s.limiter.ok(ip)
 	token := newToken()
-	sess := &session{client: client, user: in.Username, pendingOTP: res == truenas.LoginOTPRequired, lastSeen: time.Now()}
+	sess := &session{client: client, server: nas.Name, user: in.Username, pendingOTP: res == truenas.LoginOTPRequired, lastSeen: time.Now()}
 	s.mu.Lock()
 	s.sessions[token] = sess
 	s.mu.Unlock()
@@ -437,11 +456,31 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 	sess, _ := s.sessionFor(r)
-	user := ""
+	user, server := "", ""
 	if sess != nil && !sess.pendingOTP && !sess.client.Closed() {
-		user = sess.user
+		user, server = sess.user, sess.server
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"demo": s.cfg.Demo, "version": s.cfg.Version, "user": user})
+	names := []string{}
+	if len(s.cfg.Servers) > 1 {
+		for _, n := range s.cfg.Servers {
+			names = append(names, n.Name)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"demo": s.cfg.Demo, "version": s.cfg.Version, "user": user,
+		"servers": names, "server": server})
+}
+
+// findNAS picks the box a sign-in is for. An empty name means the first box.
+func (s *Server) findNAS(name string) (NAS, bool) {
+	if name == "" {
+		return s.cfg.Servers[0], true
+	}
+	for _, n := range s.cfg.Servers {
+		if n.Name == name {
+			return n, true
+		}
+	}
+	return NAS{}, false
 }
 
 // ---- login rate limiting ----
