@@ -113,7 +113,7 @@ function installForm(data) {
   const defaults = defaultsOf(f);
 
   const nameInput = h('input', { name: 'app_name', value: data.suggested_name, required: true, maxlength: 40,
-    pattern: '[a-z]([-a-z0-9]*[a-z0-9])?', autocomplete: 'off', spellcheck: 'false' });
+    pattern: '[a-z]([\\-a-z0-9]*[a-z0-9])?', autocomplete: 'off', spellcheck: 'false' });
   const folderHints = [];
   const updateHints = () => { for (const fn of folderHints) fn(nameInput.value.trim() || 'app'); };
   nameInput.addEventListener('input', updateHints);

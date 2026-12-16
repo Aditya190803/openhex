@@ -33,6 +33,24 @@ Everything below is built and tested against the stand-in TrueNAS.
 | **Settings** | NAS name, time zone, network (with TrueNAS's automatic undo if you lose contact), updates, services, UPS, email alerts, settings backup download, restart and shut down. |
 | **Several boxes** | Manage more than one TrueNAS from one OpenHex and pick the box when you sign in (`--more`). |
 
+## Screenshots
+
+These are real screenshots of OpenHex running in a headless Chromium against
+the built-in stand-in TrueNAS (`--demo`), so the disks, files and apps are made
+up. They are taken by [`scripts/screenshots.mjs`](scripts/screenshots.mjs).
+
+| | |
+|---|---|
+| **Sign in**<br>![Sign in](docs/screenshots/01-sign-in.png) | **First-time setup**<br>![Setup wizard](docs/screenshots/02-setup-wizard.png) |
+| **Home**<br>![Home](docs/screenshots/03-home.png) | **Storage**<br>![Storage](docs/screenshots/04-storage.png) |
+| **Disks**<br>![Disks](docs/screenshots/05-disks.png) | **Shared folders**<br>![Shared folders](docs/screenshots/06-shared-folders.png) |
+| **File browser with picture previews**<br>![File browser](docs/screenshots/07-file-browser.png) | **People**<br>![People](docs/screenshots/08-people.png) |
+| **Apps**<br>![Apps](docs/screenshots/09-apps.png) | **App catalogue**<br>![App catalogue](docs/screenshots/10-app-catalog.png) |
+| **Access from anywhere**<br>![Remote access](docs/screenshots/11-remote-access.png) | **Backups**<br>![Backups](docs/screenshots/12-backups.png) |
+| **Bring over data from another NAS**<br>![Bring over](docs/screenshots/13-bring-over.png) | **Virtual machines**<br>![Virtual machines](docs/screenshots/14-virtual-machines.png) |
+| **New virtual machine**<br>![New VM](docs/screenshots/15-new-vm.png) | **Settings**<br>![Settings](docs/screenshots/16-settings.png) |
+| **Network settings**<br>![Network](docs/screenshots/17-network.png) | **On a phone**<br>![Home on a phone](docs/screenshots/18-phone-home.png) |
+
 ## Quick start (try it with no TrueNAS)
 
 You need [Go](https://go.dev/dl/) 1.26 or later.
@@ -125,6 +143,14 @@ OpenHex is not affiliated with iXsystems (TrueNAS) or HexOS.
 make build   # ./openhex
 make test    # gofmt check, go vet, go test -race
 make smoke   # render every page in jsdom against --demo (needs Node.js)
+```
+
+To retake the screenshots, start the demo and run the script (it needs
+`puppeteer-core`, plus either `@sparticuz/chromium` or `CHROME=/path/to/chrome`):
+
+```sh
+go run ./cmd/openhex --demo --listen 127.0.0.1:8090 &
+node scripts/screenshots.mjs http://127.0.0.1:8090 docs/screenshots
 ```
 
 ## License

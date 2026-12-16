@@ -44,7 +44,7 @@ function tailscaleCard(data, ready, refresh) {
       ts.exit_node ? h('p.hint', 'This NAS offers itself as an exit node: approve it in your Tailscale admin page to send all your traffic through home.') : null);
   }
   const key = h('input', { type: 'password', name: 'auth_key', required: true, autocomplete: 'off', spellcheck: 'false', placeholder: 'tskey-auth-…' });
-  const host = h('input', { name: 'hostname', required: true, value: 'home-nas', pattern: '[a-z0-9]([a-z0-9-]*[a-z0-9])?', spellcheck: 'false' });
+  const host = h('input', { name: 'hostname', required: true, value: 'home-nas', pattern: '[a-z0-9]([a-z0-9\\-]*[a-z0-9])?', spellcheck: 'false' });
   const exit = h('input', { type: 'checkbox', name: 'exit_node' });
   const btn = h('button.primary', { type: 'submit', disabled: !ready }, 'Install Tailscale');
   return h('section.card.apps-section', intro,

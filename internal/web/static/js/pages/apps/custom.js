@@ -19,7 +19,7 @@ export async function renderCustom(el) {
   if (!data.docker.pool) {
     return mount(el, head, h('div.notice.warn', 'Apps are not set up yet. ', link('/apps', 'Choose a pool for apps'), ' first.'));
   }
-  const name = h('input', { name: 'app_name', required: true, maxlength: 40, pattern: '[a-z]([-a-z0-9]*[a-z0-9])?', autocomplete: 'off', spellcheck: 'false' });
+  const name = h('input', { name: 'app_name', required: true, maxlength: 40, pattern: '[a-z]([\\-a-z0-9]*[a-z0-9])?', autocomplete: 'off', spellcheck: 'false' });
   const compose = h('textarea.apps-compose', { name: 'compose', rows: 16, required: true, spellcheck: 'false', placeholder: example });
   const status = h('div', { role: 'status' });
   const btn = h('button.primary', { type: 'submit' }, 'Install');
