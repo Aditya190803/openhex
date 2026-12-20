@@ -144,16 +144,17 @@ func TestBuildValues(t *testing.T) {
 	if GetPath(vals, "unknown") != nil || GetPath(vals, "network.dhcp_start") != nil {
 		t.Errorf("unexpected values: %v", vals)
 	}
-	if len(secrets) != 2 {
-		t.Fatalf("want 2 generated secrets (db + admin password), got %+v", secrets)
+	// Both passwords are made up; only the admin's is shown (the database's
+	// stays in the app's settings).
+	if len(secrets) != 1 || secrets[0].Path != "demo.admin_password" || secrets[0].Kind != "secret" {
+		t.Fatalf("want the admin password as the one sign-in detail, got %+v", secrets)
 	}
-	for _, s := range secrets {
-		if len(s.Value) != 24 || GetPath(vals, s.Path) != s.Value {
-			t.Errorf("secret %+v not in values", s)
-		}
+	if len(secrets[0].Value) < 24 || GetPath(vals, secrets[0].Path) != secrets[0].Value {
+		t.Errorf("secret %+v not in values", secrets[0])
 	}
-	if secrets[0].Value == secrets[1].Value {
-		t.Error("secrets must differ")
+	db, _ := GetPath(vals, "demo.db_password").(string)
+	if len(db) < 24 || db == secrets[0].Value {
+		t.Errorf("database password should be made up too, and differ: %q", db)
 	}
 
 	// Missing required key, bad pattern, out of range, show_if field required.
@@ -172,9 +173,9 @@ func TestBuildValues(t *testing.T) {
 		t.Errorf("pattern error should use the schema's message: %q", got["demo.hostname"])
 	}
 	// Admin password hidden when public is on: no secret made for it.
-	_, secrets, _ = BuildValues(f, map[string]any{"demo.auth_key": "k", "demo.public": true})
-	if len(secrets) != 1 {
-		t.Errorf("hidden password should not be generated: %+v", secrets)
+	vals, secrets, _ = BuildValues(f, map[string]any{"demo.auth_key": "k", "demo.public": true})
+	if len(secrets) != 0 || GetPath(vals, "demo.admin_password") != nil || GetPath(vals, "demo.db_password") == nil {
+		t.Errorf("hidden password should not be generated: %+v %v", secrets, vals)
 	}
 }
 

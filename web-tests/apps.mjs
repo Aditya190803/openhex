@@ -72,7 +72,7 @@ async function render(target) {
   const el = document.createElement('main');
   document.body.append(el);
   history.pushState({}, '', target);
-  const parts = target.slice(page.path.length).split('/').filter(Boolean);
+  const parts = target.split('?')[0].slice(page.path.length).split('/').filter(Boolean);
   errors.length = 0;
   await page.render(el, { parts, meta, refresh: () => {} });
   await sleep(150);
@@ -104,14 +104,47 @@ search.dispatchEvent(new window.Event('input'));
 await until(() => text(el).includes('Navidrome'), 'search result');
 ok('catalog shows popular apps and searches');
 
-// 4. Install Jellyfin with the defaults.
+// 4. Install Jellyfin in one tap: the sheet asks nothing, installs, then offers to open it.
 el = await render('/apps/catalog/jellyfin');
-const install = await until(() => button(el, 'Install Jellyfin'), 'install button');
+const install = await until(() => [...el.querySelectorAll('.page-head a.button.primary')].find((a) => a.textContent.trim() === 'Install'), 'install button');
 install.click();
-await until(() => location.pathname === '/apps/installed/jellyfin' || (dialog() && button(dialog(), 'I saved them')), 'install to finish');
+let sheet = await until(() => dialog() && button(dialog(), 'Install') && dialog(), 'install sheet');
+if (sheet.querySelector('.apps-sheet-ask')) fail('Jellyfin should ask nothing: ' + text(sheet.querySelector('.apps-sheet-ask')));
+if (!text(sheet).includes('Opens at') || !button(sheet, 'Change settings')) fail('sheet should show the plan and Change settings: ' + text(sheet));
+button(sheet, 'Install').click();
+await until(() => dialog() && button(dialog(), 'See app details'), 'install to finish');
+if (!text(dialog()).includes('Jellyfin is installed') || ![...dialog().querySelectorAll('a')].some((a) => a.textContent === 'Open Jellyfin')) {
+  fail('done sheet should offer Open Jellyfin: ' + text(dialog()));
+}
+button(dialog(), 'See app details').click();
+await until(() => location.pathname === '/apps/installed/jellyfin', 'the installed app page');
+ok('Jellyfin installed in one tap from the install sheet');
+
+// 4b. An app that needs one answer asks just that in the sheet.
+el = await render('/apps/catalog/paperless-ngx');
+[...el.querySelectorAll('.page-head a.button.primary')].find((a) => a.textContent.trim() === 'Install').click();
+sheet = await until(() => dialog() && button(dialog(), 'Install') && dialog(), 'paperless sheet');
+const asks = sheet.querySelectorAll('.apps-sheet-ask [data-path]');
+if (asks.length !== 1 || !text(sheet).includes('Your email address')) fail('Paperless should ask only for an email: ' + text(sheet));
+dialog().close();
+ok('Paperless-ngx asks one thing (an email)');
+
+// 4c. "Change settings" leads to the full form, which installs too.
+el = await render('/apps/catalog');
+const navInstall = await until(() => el.querySelector('button[aria-label="Install Navidrome"]'), 'Install button on the Navidrome card');
+navInstall.click();
+sheet = await until(() => dialog() && button(dialog(), 'Change settings') && dialog(), 'sheet from the catalog card');
+button(sheet, 'Change settings').click();
+await until(() => location.pathname === '/apps/catalog/navidrome' && location.search.includes('settings=1'), 'the app page with its settings');
+el = await render(location.pathname + location.search);
+const full = el.querySelector('form#apps-install');
+if (!full || full.hidden) fail('the full install form should be open');
+if (!full.querySelector('input[name=app_name]') || !full.querySelector('[data-path="network.web_port.port_number"]')) fail('full form should have the name and port fields');
+button(full, 'Install Navidrome').click();
+await until(() => location.pathname === '/apps/installed/navidrome' || (dialog() && button(dialog(), 'I saved them')), 'full-form install to finish');
 if (dialog() && button(dialog(), 'I saved them')) button(dialog(), 'I saved them').click();
-if (location.pathname !== '/apps/installed/jellyfin') fail('should go to the installed app page, at ' + location.pathname);
-ok('Jellyfin installed from the generated form');
+if (location.pathname !== '/apps/installed/navidrome') fail('should go to the installed app page, at ' + location.pathname);
+ok('Navidrome installed through Change settings and the full form');
 
 // 5. Installed page and overview.
 el = await render('/apps/installed/jellyfin');

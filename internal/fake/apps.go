@@ -4,8 +4,8 @@ package fake
 //
 // The catalog comes from the real TrueNAS apps catalog (apps_catalog.go):
 // every app of the stable and community trains with its description, and the
-// real (trimmed) question schema for the apps OpenHex features. Other apps get
-// a small generic schema. Installed apps go DEPLOYING -> RUNNING and expose a
+// real (trimmed) question schema for the apps OpenHex features, plus a few
+// more real schemas in apps_catalog_extra.go. Other apps get a small generic schema. Installed apps go DEPLOYING -> RUNNING and expose a
 // web portal on 0.0.0.0, like TrueNAS reports them.
 
 import (
@@ -202,6 +202,9 @@ func appDetails(train, name string) (map[string]any, error) {
 		schema = d.Schema
 		readme = d.Readme
 	} else {
+		if extra, ok := catalogExtraSchemas[train+"/"+name]; ok {
+			schema = json.RawMessage(extra)
+		}
 		for _, k := range []string{"name", "title", "description", "home", "categories"} {
 			meta[k] = e[k]
 		}

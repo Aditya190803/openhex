@@ -5,10 +5,37 @@ import { h, field } from '../../ui.js';
 let uid = 0;
 const nextId = () => `apf-${++uid}`;
 
+// Schema labels are Title Case ("Admin Password"); the UI is sentence case
+// ("Admin password"). Acronyms and names with capitals inside stay.
+export function sentence(label) {
+  return String(label || '').split(' ').map((w, i) => (i > 0 && /^[A-Z][a-z]+$/.test(w) ? w.toLowerCase() : w)).join(' ');
+}
+
+const urlRE = /https?:\/\/[^\s<>()"'`]+/g;
+
+// Help text with its web addresses as links (opened in a new tab), shown by host and path.
+export function helpNodes(text) {
+  const out = [];
+  let last = 0;
+  for (const m of String(text).matchAll(urlRE)) {
+    const url = m[0].replace(/[.,;:]+$/, '');
+    out.push(text.slice(last, m.index));
+    let shown = url;
+    try { const u = new URL(url); shown = u.host + (u.pathname !== '/' ? u.pathname : ''); } catch { /* keep it */ }
+    out.push(h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, shown));
+    last = m.index + url.length;
+  }
+  out.push(text.slice(last));
+  return out;
+}
+
 // One input for a schema field. Its wrapper carries the field for show_if.
+// A value OpenHex filled in (f.filled) is sent back only if it was changed,
+// so the server can fill it in again for the ports actually chosen.
 export function fieldInput(f) {
   const id = nextId();
   const attrs = { id, dataset: { path: f.path, kind: f.kind } };
+  if (f.filled) { attrs.dataset.filled = '1'; attrs.dataset.def = String(f.default ?? ''); }
   let input;
   switch (f.kind) {
     case 'toggle':
@@ -38,7 +65,8 @@ export function fieldInput(f) {
   const label = f.label + (f.required || f.kind === 'select' ? '' : ' (optional)');
   let help = f.help || '';
   if (f.kind === 'list') help = (help ? help + '\n' : '') + 'One per line.';
-  return wrap(f, field(label, input, help || null));
+  if (f.filled && !help) help = 'Filled in by OpenHex.';
+  return wrap(f, field(label, input, help ? helpNodes(help) : null));
 }
 
 // Toggles, lists and fields with long help take the full width of the form;
@@ -61,7 +89,10 @@ function readInput(input) {
 // All answers of a form, keyed by schema path.
 export function readValues(root) {
   const out = {};
-  for (const input of root.querySelectorAll('[data-path][data-kind]')) out[input.dataset.path] = readInput(input);
+  for (const input of root.querySelectorAll('[data-path][data-kind]')) {
+    if (input.dataset.filled && input.value === input.dataset.def) continue;
+    out[input.dataset.path] = readInput(input);
+  }
   return out;
 }
 
@@ -88,7 +119,7 @@ export function applyShowIf(root, defaults) {
 
 // The defaults of every field, for show_if.
 export function defaultsOf(form) {
-  const out = {};
+  const out = { ...(form.defaults || {}) };
   for (const f of [...form.main, ...form.advanced.flatMap((g) => g.fields)]) out[f.path] = f.default;
   return out;
 }

@@ -401,16 +401,17 @@ func TestInstallAndManage(t *testing.T) {
 		t.Errorf("duplicate name: %d", code)
 	}
 
-	// Immich: database passwords are made up and shown once.
+	// Immich: database passwords are made up and kept in the app's settings;
+	// nobody needs them to sign in, so none is shown.
 	a.Post("/api/apps/install", map[string]any{"catalog_app": "immich", "app_name": "photos-app"}, &res)
 	a.WaitJob(res)
-	if len(res.Secrets) != 2 {
+	if len(res.Secrets) != 0 {
 		t.Fatalf("immich secrets: %+v", res.Secrets)
 	}
 	vals = appValues(a, "photos-app")
-	for _, s := range res.Secrets {
-		if get(vals, s.Path) != s.Value || len(s.Value) < 20 {
-			t.Errorf("secret %s not used", s.Path)
+	for _, p := range []string{"immich.db_password", "immich.redis_password"} {
+		if s, _ := get(vals, p).(string); len(s) < 20 {
+			t.Errorf("%s not made up: %v", p, get(vals, p))
 		}
 	}
 	if get(vals, "storage.postgres_data.host_path_config.auto_permissions") != true {
@@ -596,5 +597,129 @@ func TestRemoteAccess(t *testing.T) {
 	a.Get("/api/apps/installed/tailscale", &raw)
 	if strings.Contains(fmt.Sprint(raw), "tskey-auth-k123") {
 		t.Error("auth key leaked in the app detail")
+	}
+}
+
+// The install sheet: what the person must answer, and the plan in words.
+type sheetReply struct {
+	Ask []struct {
+		Path  string `json:"path"`
+		Label string `json:"label"`
+		Link  string `json:"link"`
+	} `json:"ask"`
+	Plan struct {
+		Pool      string   `json:"pool"`
+		NeedsPool bool     `json:"needs_pool"`
+		Folder    string   `json:"folder"`
+		Address   string   `json:"address"`
+		Media     bool     `json:"media"`
+		ReadOnly  bool     `json:"read_only"`
+		Filled    []string `json:"filled"`
+		Lines     []string `json:"lines"`
+		Shared    []struct {
+			Leaf      string `json:"leaf"`
+			MountPath string `json:"mount_path"`
+			Selected  bool   `json:"selected"`
+		} `json:"shared"`
+	} `json:"plan"`
+	Form struct {
+		Main []field `json:"main"`
+	} `json:"form"`
+}
+
+func TestInstallSheet(t *testing.T) {
+	a := testkit.Start(t)
+	// Before apps are set up, the one pool is used and set up on the way.
+	f := a.Fake
+	f.Mu.Lock()
+	tank := "tank"
+	f.Pools = append(f.Pools, &fake.Pool{ID: f.NextID("pool"), Name: tank, Data: []fake.Vdev{{Type: "MIRROR", Disks: []string{"sda", "sdb"}}}})
+	for _, d := range []string{"tank", "tank/Movies", "tank/Music", "tank/Documents"} {
+		f.Datasets = append(f.Datasets, &fake.Dataset{ID: d, Pool: tank, ShareType: "SMB", Props: map[string]string{}})
+	}
+	f.Mu.Unlock()
+	var s sheetReply
+	a.Get("/api/apps/catalog/jellyfin", &s)
+	if len(s.Ask) != 0 || s.Plan.Pool != "tank" || !s.Plan.NeedsPool || !s.Plan.Media || !s.Plan.ReadOnly {
+		t.Fatalf("jellyfin sheet: %+v", s)
+	}
+	if !strings.HasPrefix(s.Plan.Address, "http://127.0.0.1:30013") || s.Plan.Folder != "tank/jellyfin" {
+		t.Errorf("address and folder: %+v", s.Plan)
+	}
+	sel := []string{}
+	for _, x := range s.Plan.Shared {
+		if x.Selected {
+			sel = append(sel, x.Leaf)
+		}
+	}
+	if strings.Join(sel, ",") != "Movies,Music" {
+		t.Errorf("likely folders: %v", s.Plan.Shared)
+	}
+	if len(s.Plan.Lines) < 2 || !strings.Contains(strings.Join(s.Plan.Lines, " "), "Opens at") {
+		t.Errorf("plan lines: %v", s.Plan.Lines)
+	}
+
+	// Tailscale asks for its auth key and says where to get one.
+	s = sheetReply{}
+	a.Get("/api/apps/catalog/tailscale", &s)
+	if len(s.Ask) != 1 || s.Ask[0].Path != "tailscale.auth_key" || !strings.Contains(s.Ask[0].Link, "tailscale.com") {
+		t.Errorf("tailscale asks: %+v", s.Ask)
+	}
+
+	// Paperless-ngx: everything but the person's email is filled in.
+	s = sheetReply{}
+	a.Get("/api/apps/catalog/paperless-ngx", &s)
+	if len(s.Ask) != 1 || s.Ask[0].Path != "paperless.admin_mail" || s.Ask[0].Label != "Your email address" {
+		t.Errorf("paperless asks: %+v", s.Ask)
+	}
+	// Mealie's own address is filled in from the NAS address and its port.
+	s = sheetReply{}
+	a.Get("/api/apps/catalog/mealie", &s)
+	var base *field
+	for i := range s.Form.Main {
+		if s.Form.Main[i].Path == "mealie.base_url" {
+			base = &s.Form.Main[i]
+		}
+	}
+	if len(s.Ask) != 0 || base == nil || base.Default != "http://127.0.0.1:30111" {
+		t.Errorf("mealie: ask %+v base_url %+v", s.Ask, base)
+	}
+
+	// Set up apps on tank, then install Paperless with only the email: the
+	// admin's user name and password come back to show once.
+	var job map[string]any
+	a.Post("/api/apps/pool", map[string]any{"pool": "tank"}, &job)
+	a.WaitJob(job)
+	var out map[string]any
+	if code := a.Do("POST", "/api/apps/install", map[string]any{"catalog_app": "paperless-ngx", "app_name": "paperless-ngx"}, &out); code != 400 {
+		t.Errorf("paperless without an email: %d %v", code, out)
+	}
+	var res installReply
+	a.Post("/api/apps/install", map[string]any{"catalog_app": "paperless-ngx", "app_name": "paperless-ngx",
+		"values": map[string]any{"paperless.admin_mail": "sam@example.com"}}, &res)
+	a.WaitJob(res)
+	got := []string{}
+	for _, x := range res.Secrets {
+		got = append(got, x.Path)
+	}
+	if strings.Join(got, ",") != "paperless.admin_user,paperless.admin_password" {
+		t.Errorf("sign-in details: %+v", res.Secrets)
+	}
+	vals := appValues(a, "paperless-ngx")
+	for _, p := range []string{"paperless.db_password", "paperless.redis_password", "paperless.secret_key", "paperless.admin_password"} {
+		if v, _ := get(vals, p).(string); len(v) < 20 {
+			t.Errorf("%s should be made up: %v", p, get(vals, p))
+		}
+	}
+	if get(vals, "paperless.admin_mail") != "sam@example.com" {
+		t.Errorf("email: %v", get(vals, "paperless.admin_mail"))
+	}
+
+	// Mealie installed with a moved port: its address follows the port.
+	a.Post("/api/apps/install", map[string]any{"catalog_app": "mealie", "app_name": "mealie",
+		"values": map[string]any{"network.web_port.port_number": 31111}}, &res)
+	a.WaitJob(res)
+	if v := get(appValues(a, "mealie"), "mealie.base_url"); v != "http://127.0.0.1:31111" {
+		t.Errorf("mealie base url should follow the port: %v", v)
 	}
 }

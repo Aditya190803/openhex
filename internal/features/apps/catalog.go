@@ -139,7 +139,15 @@ func listCatalog(c *web.Ctx) (any, error) {
 	if err := c.Call("app.categories", &cats); err != nil {
 		cats = []string{}
 	}
-	return map[string]any{"apps": MergeCatalog(rows), "categories": cats, "needs_pool": ds.Pool == "", "docker": ds}, nil
+	// With apps not set up yet, installing sets them up on a pool; with no
+	// pool at all, people must make one first.
+	pools := 0
+	if ds.Pool == "" {
+		if ps, err := loadPools(c); err == nil {
+			pools = len(ps)
+		}
+	}
+	return map[string]any{"apps": MergeCatalog(rows), "categories": cats, "needs_pool": ds.Pool == "", "pools": pools, "docker": ds}, nil
 }
 
 func refreshCatalog(c *web.Ctx) (any, error) {
@@ -308,10 +316,20 @@ func sharedFolders(c *web.Ctx) ([]SharedFolder, error) {
 type installContext struct {
 	TimeZone  string
 	UsedPorts map[int]bool
+	Auto      AutoContext
 }
 
-func loadContext(c *web.Ctx) installContext {
-	ic := installContext{UsedPorts: map[int]bool{}}
+func loadContext(c *web.Ctx, appName string) installContext {
+	ic := installContext{UsedPorts: map[int]bool{}, Auto: AutoContext{Host: NASHost(c.R, c.TN), AppName: appName}}
+	if c.User != "" {
+		var users []struct {
+			Email *string `json:"email"`
+		}
+		if c.Call("user.query", &users, []any{[]any{"username", "=", c.User}}, map[string]any{"select": []any{"email"}}) == nil &&
+			len(users) == 1 && users[0].Email != nil && strings.Contains(*users[0].Email, "@") {
+			ic.Auto.Email = *users[0].Email
+		}
+	}
 	var info struct {
 		TimeZone string `json:"timezone"`
 	}
@@ -327,9 +345,18 @@ func loadContext(c *web.Ctx) installContext {
 	return ic
 }
 
-// ApplyContext fills in system-specific defaults: the NAS's time zone and a
-// free port when the app's usual port is taken by another app.
-func ApplyContext(f *Form, ic installContext) {
+// ApplyContext fills in system-specific defaults: the NAS's time zone, a
+// free port when the app's usual port is taken by another app, and then the
+// automatic answers (Autofill).
+// It reports whether a port was moved.
+func ApplyContext(f *Form, ic installContext) bool {
+	moved := applyPorts(f, ic)
+	Autofill(f, ic.Auto)
+	return moved
+}
+
+func applyPorts(f *Form, ic installContext) bool {
+	moved := false
 	used := map[int]bool{}
 	for p := range ic.UsedPorts {
 		used[p] = true
@@ -346,6 +373,7 @@ func ApplyContext(f *Form, ic installContext) {
 						p++
 					}
 					fl.Default = float64(p)
+					moved = true
 				}
 				used[p] = true
 			}
@@ -359,6 +387,7 @@ func ApplyContext(f *Form, ic installContext) {
 			each(&f.Advanced[g].Fields[i])
 		}
 	}
+	return moved
 }
 
 func installedNames(c *web.Ctx, pool string) map[string]bool {
@@ -403,15 +432,25 @@ func catalogApp(c *web.Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	taken := installedNames(c, ds.Pool)
+	suggested := SuggestName(name, taken)
 	form := BuildForm(vd.Schema)
-	ApplyContext(&form, loadContext(c))
+	ic := loadContext(c, suggested)
+	moved := ApplyContext(&form, ic)
+	poolNames := []string{}
+	if ds.Pool == "" {
+		if pools, err := loadPools(c); err == nil {
+			for _, p := range pools {
+				poolNames = append(poolNames, p.Name)
+			}
+		}
+	}
 	folders := []SharedFolder{}
-	if ds.Pool != "" {
+	if ds.Pool != "" || len(poolNames) > 0 {
 		if folders, err = sharedFolders(c); err != nil {
 			return nil, err
 		}
 	}
-	taken := installedNames(c, ds.Pool)
 	var similar []tnAvailable
 	_ = c.Call("app.similar", &similar, name, row.Train)
 	sim := []CatalogItem{}
@@ -456,6 +495,8 @@ func catalogApp(c *web.Ctx) (any, error) {
 			warn += " " + web.Friendly(*vd.HealthyError)
 		}
 	}
+	plan := MakePlan(form, PlanInput{CatalogApp: name, Title: title, Categories: row.Categories, AppName: suggested,
+		Pool: ds.Pool, Pools: poolNames, Host: ic.Auto.Host, Shared: folders, TimeZone: ic.TimeZone, MovedPort: moved})
 	return map[string]any{
 		"app": map[string]any{
 			"name": name, "train": row.Train, "title": title, "description": row.Description, "home": row.Home,
@@ -464,7 +505,8 @@ func catalogApp(c *web.Ctx) (any, error) {
 			"risks": nonNil(risks), "warning": warn,
 		},
 		"form": form, "docker": ds, "shared_folders": folders,
-		"suggested_name": SuggestName(name, taken), "similar": sim,
+		"suggested_name": suggested, "similar": sim,
+		"ask": Ask(form), "plan": plan,
 	}, nil
 }
 
@@ -485,6 +527,8 @@ type installResult struct {
 	AppName string          `json:"app_name"`
 	Secrets []Secret        `json:"secrets"`
 	Folders []PlannedFolder `json:"folders"`
+	// Address is where the app opens once it runs.
+	Address string `json:"address,omitempty"`
 }
 
 func fieldErrors(errs []FieldError) error {
@@ -516,10 +560,15 @@ func install(c *web.Ctx, in installRequest) (*installResult, error) {
 		return nil, err
 	}
 	form := BuildForm(vd.Schema)
-	ApplyContext(&form, loadContext(c))
+	ic := loadContext(c, in.AppName)
+	ApplyContext(&form, ic)
 	if in.Values == nil {
 		in.Values = map[string]any{}
 	}
+	// Filled-in answers sent back unchanged follow the ports actually chosen.
+	KeepUntouched(form, in.Values)
+	UsePorts(&form, in.Values)
+	Autofill(&form, ic.Auto)
 	values, secrets, errs := BuildValues(form, in.Values)
 	folders, err := sharedFolders(c)
 	if err != nil {
@@ -544,7 +593,8 @@ func install(c *web.Ctx, in installRequest) (*installResult, error) {
 	if secrets == nil {
 		secrets = []Secret{}
 	}
-	return &installResult{Job: job.ID, AppName: in.AppName, Secrets: secrets, Folders: plan.Folders}, nil
+	return &installResult{Job: job.ID, AppName: in.AppName, Secrets: secrets, Folders: plan.Folders,
+		Address: SelfURL(ic.Auto.Host, WebPort(&form))}, nil
 }
 
 // makeFolders creates the app's own datasets (parents first). Folders that

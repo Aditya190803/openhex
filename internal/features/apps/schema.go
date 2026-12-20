@@ -102,6 +102,9 @@ type Form struct {
 	Storage []StorageSlot `json:"storage"`
 	// ExtraStorage is the path of the "additional storage" list, if the app has one.
 	ExtraStorage string `json:"extra_storage,omitempty"`
+	// Defaults holds the schema defaults of settings that are not form
+	// fields (lists of dicts, for example) but that show_if conditions use.
+	Defaults map[string]any `json:"defaults,omitempty"`
 }
 
 // FieldGroup is a titled set of advanced fields.
@@ -130,9 +133,16 @@ type Field struct {
 	ShowIf     []Cond `json:"show_if,omitempty"`
 	Ref        string `json:"ref,omitempty"` // "timezone", "certificate", ...
 	Nullable   bool   `json:"nullable,omitempty"`
+	// Auto says what OpenHex fills in when the person leaves it (see autofill.go).
+	Auto string `json:"auto,omitempty"`
+	// Filled: Default is a value OpenHex filled in for this NAS (an address,
+	// a user name), not the app's own default.
+	Filled bool `json:"filled,omitempty"`
 
 	schemaDefault any
 	itemKind      string
+	spec          secretSpec // how to make up an automatic secret
+	keep          bool       // a made-up value the person needs later
 }
 
 // Option is one choice of a select.
@@ -246,8 +256,47 @@ func BuildForm(s Schema) Form {
 		}
 		g.Fields = append(g.Fields, fl)
 	}
-	b := &builder{form: &f, add: add}
+	b := &builder{form: &f, add: add, all: map[string]any{}}
 	b.walk(s.Questions, "", "", "", nil, true)
+	// A password next to a user name the person is asked for belongs to that
+	// account somewhere else (an MQTT server, a MyJDownloader account): ask it too.
+	for i := range f.Main {
+		fl := &f.Main[i]
+		if fl.Auto != AutoSecret || !regexp.MustCompile(`(?i)(pass|secret)`).MatchString(lastSeg(fl.Path)) {
+			continue
+		}
+		dir := fl.Path[:strings.LastIndex(fl.Path, ".")+1]
+		for _, o := range f.Main {
+			if o.Path != fl.Path && strings.HasPrefix(o.Path, dir) && !strings.Contains(o.Path[len(dir):], ".") &&
+				regexp.MustCompile(`(?i)(access_key|root_user)$`).MatchString(lastSeg(o.Path)) {
+				fl.keep = true // the secret half of S3 credentials
+			}
+			if o.Path != fl.Path && strings.HasPrefix(o.Path, dir) && !strings.Contains(o.Path[len(dir):], ".") &&
+				o.Auto == "" && o.Required && isEmpty(o.Default) && regexp.MustCompile(`(?i)(user(name)?|login|email|account)$`).MatchString(lastSeg(o.Path)) {
+				fl.Auto, fl.AutoSecret = "", false
+			}
+		}
+	}
+	// Conditions on settings that are not fields use the schema's defaults.
+	known := map[string]bool{}
+	for _, fl := range f.allFields() {
+		known[fl.Path] = true
+	}
+	var conds []Cond
+	for _, fl := range f.allFields() {
+		conds = append(conds, fl.ShowIf...)
+	}
+	for _, sl := range f.Storage {
+		conds = append(conds, sl.ShowIf...)
+	}
+	for _, c := range conds {
+		if v, ok := b.all[c.Path]; ok && !known[c.Path] {
+			if f.Defaults == nil {
+				f.Defaults = map[string]any{}
+			}
+			f.Defaults[c.Path] = v
+		}
+	}
 	for _, t := range order {
 		if len(groups[t].Fields) > 0 {
 			f.Advanced = append(f.Advanced, *groups[t])
@@ -259,6 +308,7 @@ func BuildForm(s Schema) Form {
 type builder struct {
 	form *Form
 	add  func(group string, fl Field)
+	all  map[string]any // schema defaults by path, of every question
 }
 
 // walk visits questions under prefix. parentLabel is the nearest non-empty
@@ -279,6 +329,9 @@ func (b *builder) walk(qs []Question, prefix, group, parentLabel string, conds [
 		p := q.Variable
 		if prefix != "" {
 			p = prefix + "." + q.Variable
+		}
+		if q.Schema.hasDefault() {
+			b.all[p] = q.Schema.defaultValue()
 		}
 		myConds := append([]Cond{}, conds...)
 		vis := visible
@@ -343,6 +396,14 @@ func (b *builder) walk(qs []Question, prefix, group, parentLabel string, conds [
 			if needs && fl.Kind == "text" && strings.HasSuffix(q.Variable, "admin_user") {
 				fl.Default = "admin"
 			}
+			if needs {
+				fl.Auto = classify(q, &fl)
+				// Only values OpenHex knows how to make up are generated.
+				fl.AutoSecret = fl.Auto == AutoSecret
+				if fl.Auto != "" && fl.Auto != AutoSecret && fl.Kind == "password" {
+					fl.Kind = "text" // an address or a user name is not a secret
+				}
+			}
 			b.form.Main = append(b.form.Main, fl)
 		default:
 			b.add(g, fl)
@@ -381,7 +442,7 @@ func (b *builder) field(q Question, p, parentLabel string, conds []Cond) Field {
 	fl := Field{Path: p, Label: label, Help: plainText(q.Description), Required: s.Required,
 		Default: s.defaultValue(), schemaDefault: s.defaultValue(), Min: s.Min, Max: s.Max,
 		MinLen: s.MinLength, MaxLen: s.MaxLength, Pattern: strings.TrimSpace(s.ValidChars),
-		PatErr: plainText(s.ValidCharsError), ShowIf: conds, Nullable: s.Null}
+		PatErr: plainText(s.ValidCharsError), ShowIf: conds, Nullable: s.Null, keep: keepAfter(q, p)}
 	for _, r := range s.Ref {
 		if strings.HasPrefix(r, "definitions/") {
 			fl.Ref = strings.TrimPrefix(r, "definitions/")
@@ -396,6 +457,9 @@ func (b *builder) field(q Question, p, parentLabel string, conds []Cond) Field {
 				l = fmt.Sprint(e.Value)
 			}
 			fl.Options = append(fl.Options, Option{Value: e.Value, Label: l})
+			if fl.Default == nil && e.Value == "" {
+				fl.Default = "" // "leave blank to disable"
+			}
 		}
 	case s.Type == "boolean":
 		fl.Kind = "toggle"
@@ -498,12 +562,27 @@ type Secret struct {
 	Path  string `json:"path"`
 	Label string `json:"label"`
 	Value string `json:"value"`
+	// Kind is "user" for a user name OpenHex filled in, else "secret".
+	Kind string `json:"kind"`
 }
 
 // FieldError ties a message to a form field.
 type FieldError struct {
 	Path    string `json:"path"`
 	Message string `json:"message"`
+}
+
+// effective starts the values show_if looks at: the defaults of settings
+// that are not fields, then every field's default.
+func (f Form) effective() map[string]any {
+	eff := map[string]any{}
+	for k, v := range f.Defaults {
+		eff[k] = v
+	}
+	for _, fl := range f.allFields() {
+		eff[fl.Path] = fl.Default
+	}
+	return eff
 }
 
 func (f Form) allFields() []Field {
@@ -540,15 +619,18 @@ func (f *Form) SetDefault(p string, v any) {
 }
 
 // BuildValues checks the answers (keyed by field path) and returns the
-// nested values for app.create, any secrets it generated, and field errors.
-// Unknown keys are ignored. Fields hidden by show_if are not sent.
+// nested values for app.create, the sign-in details to show once (generated
+// passwords and keys the person needs later, and the user name OpenHex
+// filled in next to them), and field errors. Passwords the app only uses
+// between its own parts are made up too but not returned: TrueNAS keeps them
+// in the app's settings. Unknown keys are ignored. Fields hidden by show_if are not sent.
 func BuildValues(f Form, answers map[string]any) (map[string]any, []Secret, []FieldError) {
 	values := map[string]any{}
-	var secrets []Secret
+	var secrets, users []Secret
 	var errs []FieldError
 	fields := f.allFields()
 	// Effective values first, so show_if can look at them.
-	eff := map[string]any{}
+	eff := f.effective()
 	for _, fl := range fields {
 		eff[fl.Path] = fl.Default
 		if v, ok := answers[fl.Path]; ok && v != nil {
@@ -568,10 +650,12 @@ func BuildValues(f Form, answers map[string]any) (map[string]any, []Secret, []Fi
 			errs = append(errs, FieldError{Path: fl.Path, Message: fl.Label + ": " + msg})
 			continue
 		}
-		if isEmpty(v) && fl.Required && fl.Kind != "toggle" {
+		if isEmpty(v) && fl.Required && fl.Kind != "toggle" && !emptyChoice(fl) {
 			if fl.AutoSecret {
-				v = RandomSecret(24)
-				secrets = append(secrets, Secret{Path: fl.Path, Label: fl.Label, Value: v.(string)})
+				v = generateSecret(fl)
+				if fl.keep {
+					secrets = append(secrets, Secret{Path: fl.Path, Label: fl.Label, Value: v.(string), Kind: "secret"})
+				}
 			} else {
 				errs = append(errs, FieldError{Path: fl.Path, Message: fl.Label + ": fill this in."})
 				continue
@@ -580,12 +664,20 @@ func BuildValues(f Form, answers map[string]any) (map[string]any, []Secret, []Fi
 		if isEmpty(v) && !fl.Required && isEmpty(fl.schemaDefault) {
 			continue
 		}
+		if fl.Auto == AutoUser && fl.Filled && jsonEqual(v, fl.Default) {
+			if s, ok := v.(string); ok {
+				users = append(users, Secret{Path: fl.Path, Label: fl.Label, Value: s, Kind: "user"})
+			}
+		}
 		if jsonEqual(v, fl.schemaDefault) {
 			continue // TrueNAS fills in its own defaults
 		}
 		setPath(values, fl.Path, v)
 	}
 	sort.Slice(errs, func(i, j int) bool { return errs[i].Path < errs[j].Path })
+	if len(secrets) > 0 {
+		secrets = append(users, secrets...)
+	}
 	return values, secrets, errs
 }
 
@@ -844,7 +936,7 @@ func PlanStorage(f Form, values map[string]any, pool, app string, choices map[st
 		ok[path.Clean(s)] = true
 	}
 	parent := AppFolderDataset(pool, app)
-	eff := map[string]any{}
+	eff := f.effective()
 	for _, fl := range f.allFields() {
 		eff[fl.Path] = fl.Default
 		if v := GetPath(values, fl.Path); v != nil {
