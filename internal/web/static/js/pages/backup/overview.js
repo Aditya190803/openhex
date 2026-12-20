@@ -1,5 +1,5 @@
 // /backup: how safe your files are, at a glance.
-import { h, mount, get, link, pill, icon, bytes } from '../../ui.js';
+import { h, mount, get, link, pill, icon, bytes, pageHead, moreList } from '../../ui.js';
 import { planCard, needPool, undoPath, tile, cardHead, sectionHead, buttonLink, schedulePills } from './common.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -26,8 +26,8 @@ function ring(part, whole, tone) {
 export async function renderOverview(el, ctx) {
   const ov = await get('/api/backup/overview');
   const refresh = () => renderOverview(el, ctx);
-  const header = h('div.page-head',
-    h('div', h('h1', 'Backups'), h('p.muted', 'Undo points protect against mistakes. A backup somewhere else protects against a broken, stolen or burnt NAS. You want both.')));
+  const header = pageHead({ title: 'Backups', icon: 'history', help: 'backups',
+    text: 'Undo points protect against mistakes. A backup somewhere else protects against a broken, stolen or burnt NAS. You want both.' });
   if (!ov.has_pools) {
     mount(el, header, needPool('Undo points and backups'), ways(false));
     return;
@@ -43,7 +43,8 @@ export async function renderOverview(el, ctx) {
       ? h('div.notice.bk-tip', icon('lightbulb'), h('p', 'Tip: a buddy backup copies your folders to a friend’s NAS every night. If something happens to this one, your files are still there.'))
       : null,
     plans.length ? h('section.bk-plans', sectionHead('Your backup plans', null, buttonLink('/backup/buddy', 'users', 'Buddy backups', '.small')),
-      h('div.stack', plans.map((p) => planCard(p, refresh)))) : null,
+      // Plans that need a look come first; a long list shows the first few.
+      moreList('div.stack', byUrgency(plans), (p) => planCard(p, refresh), { shown: 6 })) : null,
     recent(ov),
     ways(true));
 }
@@ -126,4 +127,10 @@ function recent(ov) {
       a.className = 'bk-row-link';
       return h('li', a);
     })));
+}
+
+const urgency = { bad: 0, warn: 1, running: 2 };
+function byUrgency(plans) {
+  const rank = (p) => (p.health.stale ? 0 : urgency[p.health.level] ?? 3);
+  return plans.map((p, i) => [p, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([p]) => p);
 }

@@ -5,7 +5,7 @@
 //   /apps/installed/<name>    one installed app: state, parts, folders, problems
 //   /apps/custom              install a custom app from Docker Compose YAML
 //   /apps/remote              access from anywhere (Tailscale or WireGuard)
-import { h, mount, empty, link, icon } from '../ui.js';
+import { h, mount, empty, link, icon, notFound } from '../ui.js';
 import { renderOverview } from './apps/overview.js';
 import { renderCatalog, renderCatalogApp } from './apps/catalog.js';
 import { renderInstalled } from './apps/installed.js';
@@ -25,6 +25,6 @@ export default {
     if (section === 'installed' && name) return renderInstalled(el, ctx, name);
     if (section === 'custom') return renderCustom(el, ctx);
     if (section === 'remote') return renderRemote(el, ctx);
-    mount(el, h('h1', 'Not found'), empty({ icon: 'layout-grid', title: 'There is nothing here' }, null, link('/apps', h('span.button', icon('arrow-left'), 'Back to Apps'))));
+    notFound(el, { back: { href: '/apps', label: 'Apps' }, icon: 'layout-grid' });
   },
 };

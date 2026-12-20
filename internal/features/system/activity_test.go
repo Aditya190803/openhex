@@ -277,3 +277,10 @@ func withFakeIn(app *testkit.App, fn func(s *fake.Server)) {
 	defer app.Fake.Mu.Unlock()
 	fn(app.Fake)
 }
+
+func TestQuotaAlertKeepsSpacesInQuotedName(t *testing.T) {
+	w := PlainAlert("QuotaWarning", `Quota exceeded on dataset "tank/Time Machine". Used 91.20% (910 GiB of 1 TiB).`)
+	if !strings.Contains(w.Title, "Time Machine") {
+		t.Fatalf("title lost the name: %q", w.Title)
+	}
+}

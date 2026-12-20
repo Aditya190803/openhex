@@ -57,17 +57,21 @@ button.small.pp-danger-soft:hover { background: var(--bad-bg); border-color: var
 .pp-person-name > span .ico { width: 13px; height: 13px; color: var(--faint); }
 .pp-person.locked .pp-person-head .pp-avatar { filter: grayscale(1); opacity: .6; }
 .pp-person-section { border-top: 1px solid var(--line); padding-top: .85rem; }
-.pp-person-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: .75rem; border-top: 1px solid var(--line); padding-top: .85rem; flex-wrap: wrap; }
-.pp-foot-facts { display: flex; align-items: center; gap: .9rem; font-size: .84rem; min-width: 0; flex-wrap: wrap; }
+.pp-person-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: .75rem; border-top: 1px solid var(--line); padding-top: .85rem; }
+.pp-foot-facts { display: flex; align-items: center; gap: .9rem; font-size: .84rem; min-width: 0; flex: 1 1 0; }
 .pp-foot-facts > span { display: inline-flex; align-items: center; gap: .35rem; }
 .pp-foot-facts .ico { width: 15px; height: 15px; color: var(--faint); }
-.pp-foot-groups { color: var(--text-2); font-weight: 560; }
-.pp-foot-groups .ico { color: #8352ea; }
+.pp-foot-groups { color: var(--text-2); font-weight: 560; min-width: 0; }
+.pp-foot-facts > span:not(.pp-foot-groups) { flex: none; white-space: nowrap; }
+.pp-foot-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-foot-groups .ico { color: var(--muted); }
 
 .pp-folder-chips { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .4rem; }
 .pp-folder-chip { display: inline-flex; align-items: center; gap: .35rem; padding: .22rem .3rem .22rem .5rem; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-2); font-size: .82rem; line-height: 1.4; }
-.pp-folder-chip > .ico { width: 14px; height: 14px; color: #0b8f8e; }
-.pp-folder-chip strong { font-weight: 600; color: var(--text); }
+.pp-folder-chip > .ico { width: 14px; height: 14px; color: var(--muted); }
+.pp-folder-chip strong { font-weight: 600; color: var(--text); max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-folder-chip { max-width: 100%; min-width: 0; }
+.pp-folder-more { display: inline-flex; align-items: center; padding: .22rem .55rem; border: 1px dashed var(--line-strong); border-radius: 9px; font-size: .82rem; font-weight: 600; }
 .pp-access { display: inline-flex; align-items: center; gap: .25rem; padding: .02rem .4rem; border-radius: 6px; font-size: .74rem; font-weight: 580; background: var(--sunken); color: var(--muted); }
 .pp-access .ico { width: 11px; height: 11px; }
 .pp-folder-chip.full .pp-access { background: var(--ok-bg); color: var(--ok); }
@@ -159,7 +163,7 @@ label.pp-setting:has(input.pp-switch[type="checkbox"]:disabled) { cursor: defaul
 .pp-folders { list-style: none; padding: 0; margin: 0; }
 .pp-folders > li { display: flex; align-items: center; gap: .8rem; padding: .7rem 0; border-top: 1px solid var(--line); }
 .pp-folders > li:first-child { border-top: 0; padding-top: .1rem; }
-.pp-folder-ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; background: color-mix(in srgb, #0ea5a4 11%, var(--panel)); color: #0b8f8e; }
+.pp-folder-ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; background: var(--sunken); border: 1px solid var(--line); color: var(--muted); }
 .pp-folder-ico .ico { width: 17px; height: 17px; }
 .pp-folder-text { flex: 1; min-width: 0; display: grid; line-height: 1.35; }
 .pp-folder-text strong { font-weight: 620; }
@@ -313,3 +317,10 @@ input.pp-code { font-family: var(--mono); font-size: 1.35rem; font-weight: 600; 
   .pp-hero > a:last-child .button { width: 100%; }
   .pp-hero-label { font-size: .72rem; }
 }
+
+/* Person page: the numbers under the page header. */
+.pp-summary { margin: -.25rem 0 1.25rem; }
+.pp-summary .pp-hero-stats { display: flex; width: 100%; background: var(--panel); }
+.pp-summary .pp-hero-stat { flex: 1; }
+.shell-page-head .pp-hero-facts { display: inline-flex; flex-wrap: wrap; gap: .25rem 1rem; }
+.shell-page-head .pp-hero-facts > span { display: inline-flex; align-items: center; gap: .35rem; min-width: 0; overflow-wrap: anywhere; }

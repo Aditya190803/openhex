@@ -66,18 +66,18 @@ export const ARTICLES = [
     id: 'apps',
     title: 'Apps',
     icon: 'layout-grid',
-    summary: 'Install apps from the catalogue, open them, update them and keep their files safe.',
-    keywords: 'app catalogue catalog install docker container jellyfin immich plex update remove compose custom port open',
+    summary: 'Install apps from the catalog, open them, update them and keep their files safe.',
+    keywords: 'app catalog install docker container jellyfin immich plex update remove compose custom port open',
     sections: [
       { h: 'Installing', p: [
-        'Apps run on one pool that you choose the first time. Pick an app from the catalogue, check the few settings OpenHex asks for, and install. Their files go into folders on your pool that you can see and back up.',
+        'Apps run on one pool that you choose the first time. Pick an app from the catalog, check the few settings OpenHex asks for, and install. Their files go into folders on your pool that you can see and back up.',
         'If you have a Docker Compose file, Custom app installs it as it is.'] },
       { h: 'Day to day', tips: [
         'Open an app with its Open button; it runs on your NAS at its own port.',
         'Updates show on the app; updating keeps the app’s settings and files.',
         'Removing an app asks whether to keep its folders, so you do not lose data by accident.'] },
     ],
-    links: [{ href: '/apps', label: 'Open Apps' }, { href: '/apps/catalog', label: 'Browse the catalogue' }],
+    links: [{ href: '/apps', label: 'Open Apps' }, { href: '/apps/catalog', label: 'Browse the catalog' }],
   },
   {
     id: 'backups',

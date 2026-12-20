@@ -47,7 +47,7 @@ function renderArticle(el, a) {
     s.tips ? h('ul.shell-help-list', s.tips.map((t) => h('li', icon('check'), h('span', t)))) : null);
   const others = ARTICLES.filter((x) => x.id !== a.id).slice(0, 8);
   mount(el,
-    pageHead({ title: a.title, icon: a.icon, text: a.summary, back: { href: '/help', label: 'All guides' },
+    pageHead({ title: a.title, icon: a.icon, text: a.summary, back: { href: '/help', label: 'Help' },
       actions: (a.links || []).slice(0, 1).map((l) => { const b = link(l.href, h('span', l.label), icon('arrow-right')); b.className = 'button primary'; return b; }) }),
     h('div.shell-help-layout',
       h('article.card.shell-help-article', a.sections.map(section),
@@ -67,7 +67,7 @@ export default {
     if (!topic) return renderIndex(el);
     const a = article(topic);
     if (a) return renderArticle(el, a);
-    mount(el, pageHead({ title: 'Not found', back: { href: '/help', label: 'All guides' } }),
+    mount(el, pageHead({ title: 'Not found', back: { href: '/help', label: 'Help' } }),
       empty({ icon: 'book-open', title: 'There is no guide by that name' }, 'Pick one from the list of guides.', (() => { const b = link('/help', h('span.button', icon('arrow-left'), 'All guides')); return b; })()));
   },
 };

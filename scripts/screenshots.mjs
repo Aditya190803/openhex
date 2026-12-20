@@ -112,12 +112,17 @@ await shot('14-virtual-machines', '/vms');
 await shot('15-new-vm', '/vms/new');
 await shot('16-settings', '/system');
 await shot('17-network', '/system/network');
+await shot('21-activity', '/activity');
+await shot('22-search', '/', { before: async () => {
+  await page.keyboard.down('Control'); await page.keyboard.press('k'); await page.keyboard.up('Control');
+  await sleep(600); await page.keyboard.type('jelly'); await sleep(900);
+} });
 
 // Phone size.
 await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
 await page.goto(base + '/', { waitUntil: 'networkidle0' });
 await sleep(10000);
-await shot('18-phone-home', null, { full: true });
+await shot('18-phone-home');
 
 // Dark theme.
 await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });

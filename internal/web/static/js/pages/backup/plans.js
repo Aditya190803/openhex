@@ -1,7 +1,7 @@
 // /backup/buddy    pair with a friend's box and back up to it every night
 // /backup/local    keep a second copy on another pool of this NAS
 // /backup/restore  copy a backup back from a buddy into a new folder
-import { h, mount, get, post, modal, toast, action, field, followJob, link, empty, bytes, icon } from '../../ui.js';
+import { h, mount, get, post, modal, toast, action, field, followJob, link, empty, bytes, icon, moreList } from '../../ui.js';
 import { head, needPool, planCard, connectionList, pairDialog, keyDialog, hourSelect, folderChecks, checkedValues, baseName, cardHead, sectionHead, tile, buttonLink } from './common.js';
 
 // A list of short points, each with an icon.
@@ -26,7 +26,7 @@ export async function renderBuddy(el, ctx) {
         h('button.small.ghost', { type: 'button', onclick: action(() => keyDialog(refresh)) }, icon('key-round'), 'Pair using a key')),
       connectionList(data.connections, refresh)),
     sectionHead('Your buddy backups', plans.length ? `${plans.length} plan${plans.length === 1 ? '' : 's'}, copied every night` : null),
-    plans.length ? h('div.stack', plans.map((p) => planCard(p, refresh)))
+    plans.length ? moreList('div.stack', plans, (p) => planCard(p, refresh), { shown: 8 })
       : empty({ icon: 'users', title: 'No buddy backup yet' }, data.connections.length ? 'Pick which folders to send to your buddy.' : 'Pair with your buddy’s box first, then pick which folders to send.',
         h('button.primary', { type: 'button', onclick: action(() => planDialog(data, refresh)) }, icon('plus'), 'New buddy backup')),
     h('section.card.bk-help',
@@ -131,7 +131,7 @@ export async function renderLocal(el, ctx) {
   }
   mount(el, top,
     sectionHead('Your copies', plans.length ? `${plans.length} cop${plans.length === 1 ? 'y' : 'ies'}, made every night` : null),
-    plans.length ? h('div.stack', plans.map((p) => planCard(p, refresh)))
+    plans.length ? moreList('div.stack', plans, (p) => planCard(p, refresh), { shown: 8 })
       : empty({ icon: 'copy', title: 'No copies yet' }, 'Pick folders to copy to another pool every night.'),
     h('div.bk-footnote', icon('lock'), h('span', 'Copies go into a folder called openhex-copies on the other pool. They are read-only, so a mistake here does not spread there.')));
 }

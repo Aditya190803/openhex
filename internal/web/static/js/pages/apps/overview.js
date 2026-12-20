@@ -1,5 +1,5 @@
 // /apps: where apps live, and every installed app with its state and actions.
-import { h, mount, get, post, followJob, toast, action, empty, link, bytes, icon } from '../../ui.js';
+import { h, mount, get, post, followJob, toast, action, empty, link, bytes, icon, pageHead } from '../../ui.js';
 import { enc, statusPill, avatar, portalLink, portalAddress, actionButtons, pollWhile, isBusy, catLabel } from './common.js';
 import { watchUsage, usageStrip, cpuText, memText } from './usage.js';
 
@@ -8,12 +8,14 @@ export async function renderOverview(el, ctx) {
   const refresh = () => renderOverview(el, ctx);
   const d = data.docker;
 
-  const head = h('div.page-head',
-    h('div', h('h1', 'Apps'), h('p.muted', 'Media servers, photo backup, file sync and more, running on your NAS.')),
-    d.pool ? h('div.actions',
+  const head = pageHead({
+    title: 'Apps', icon: 'layout-grid', help: 'apps',
+    text: 'Media servers, photo backup, file sync and more, running on your NAS.',
+    actions: d.pool ? [
       link('/apps/remote', h('span.button', icon('globe'), 'Access from anywhere')),
       link('/apps/custom', h('span.button', icon('code'), 'Custom app')),
-      link('/apps/catalog', h('span.button.primary', icon('layout-grid'), 'Browse apps'))) : null);
+      link('/apps/catalog', h('span.button.primary', icon('layout-grid'), 'Browse apps'))] : [],
+  });
 
   if (!d.pool) return mount(el, head, choosePool(data.pools, refresh));
 
@@ -98,7 +100,9 @@ function appCard(a, refresh, strips) {
       : a.ports && a.ports.length ? h('div.apps-card-addr.muted', icon('plug'), h('span', `Port ${a.ports.join(', ')}`)) : null,
     strip ? strip.el : null,
     h('div.apps-card-actions',
-      h('div.apps-card-btns', open, actionButtons(a, refresh)),
+      // Three buttons fit a card: with an update waiting, Update takes Restart's place
+      // (Restart stays on the app's own page).
+      h('div.apps-card-btns', open, actionButtons(a, refresh).filter((b) => !(a.upgrade_available && b.textContent.trim() === 'Restart'))),
       link(detail, h('span.button.small.ghost.apps-more-btn', { title: `${a.title} details` }, h('span.sr-only', 'Details'), icon('chevron-right')))));
 }
 

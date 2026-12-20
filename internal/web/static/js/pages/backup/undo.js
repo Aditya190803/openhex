@@ -1,6 +1,6 @@
 // /backup/undo           every folder and how often it gets undo points
 // /backup/undo/<folder>  one folder's undo points: take, look inside, restore, roll back
-import { h, mount, get, post, put, del, modal, confirmDialog, toast, action, field, bytes, ago, pill, link, empty, icon } from '../../ui.js';
+import { h, mount, get, post, put, del, modal, confirmDialog, toast, action, field, bytes, ago, pill, link, empty, icon, notFound, moreList } from '../../ui.js';
 import { head, needPool, undoPath, baseName, tile, cardHead, buttonLink, schedulePills } from './common.js';
 
 function schedules(p) {
@@ -27,7 +27,7 @@ export async function renderUndoList(el, ctx) {
     h('section.card.bk-folders',
       cardHead('folder-open', 'accent', 'Folders'),
       h('p.hint.bk-card-lead', icon('info'), 'Setting a pool covers every folder in it. A folder’s own setting adds to its pool’s.'),
-      h('div.bk-folder-list', data.folders.map((f) => folderCard(f, data.presets, refresh)))));
+      moreList('div.bk-folder-list', data.folders, (f) => folderCard(f, data.presets, refresh), { shown: 12 })));
 }
 
 function folderCard(f, presets, refresh) {
@@ -66,7 +66,7 @@ export async function renderUndoFolder(el, ctx, folder) {
   let data;
   try { data = await get(`/api/backup/snapshots?folder=${encodeURIComponent(folder)}`); } catch (err) {
     if (err.status !== 404) throw err;
-    mount(el, head('Undo points'), empty({ icon: 'folder', title: 'Folder not found' }, err.message, buttonLink('/backup/undo', 'arrow-left', 'All folders')));
+    notFound(el, { back: { href: '/backup/undo', label: 'Undo points' }, icon: 'folder', title: 'Folder not found', text: err.message });
     return;
   }
   const refresh = () => renderUndoFolder(el, ctx, folder);
@@ -76,7 +76,7 @@ export async function renderUndoFolder(el, ctx, folder) {
     toast(`Undo point ${r.name} made.`);
     refresh();
   }) }, icon('plus'), 'Make an undo point now');
-  const top = head({ title: f.is_pool ? `${f.id} (whole pool)` : f.name, icon: f.is_pool ? 'layers' : 'folder' },
+  const top = head({ title: f.is_pool ? `${f.id} (whole pool)` : f.name, icon: f.is_pool ? 'layers' : 'folder', back: { href: '/backup/undo', label: 'Undo points' } },
     `${f.protection.summary}. Undo points use ${bytes(data.space)} in total.`, takeNow);
   const snaps = data.snapshots;
   const stat = (tone, ic, num, label) => h('div.bk-stat', tile(ic, tone), h('div', h('div.bk-stat-num', num), h('div.hint', label)));
@@ -162,7 +162,7 @@ function restoreCopy(folder, s, refresh) {
     field('Name of the new folder (optional)', name, 'Share it to open it from your computer. Delete it when you are done.')],
   actions: [{ label: 'Make the copy', primary: true, onclick: async () => {
     const r = await post('/api/backup/snapshots/restore-copy', { id: s.id, name: name.value.trim() });
-    toast(`Copy made: ${r.folder}`);
+    toast(`Copy made in ${r.folder}.`);
     refresh();
   } }] });
 }

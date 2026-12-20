@@ -222,9 +222,3 @@ export function goLink(path, label) {
   return a;
 }
 
-// "← Storage" style link back to the page above.
-export function backLink(path, label) {
-  const a = link(path, icon('arrow-left'), label);
-  a.className = 'back-link';
-  return a;
-}

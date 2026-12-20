@@ -1,5 +1,5 @@
 // /people/groups: simple groups of people.
-import { h, mount, empty, link, icon } from '../../ui.js';
+import { h, mount, empty, link, icon, pageHead } from '../../ui.js';
 import { tabs, personPath, avatar } from './common.js';
 import { groupDialog, deleteGroupDialog } from './dialogs.js';
 import { loadPeople } from './list.js';
@@ -12,9 +12,11 @@ export async function renderGroups(el, ctx) {
   const byName = new Map(data.people.map((p) => [p.username, p]));
   const newGroup = () => groupDialog(null, people, refresh);
 
-  const head = h('div.page-head',
-    h('div', h('h1', 'Groups'), h('p', 'A group gives several people the same access at once. For example, open a "Family" folder to everyone in a family group.')),
-    h('div.actions', h('button.primary', { type: 'button', onclick: newGroup }, icon('plus'), 'New group')));
+  const head = pageHead({
+    title: 'Groups', icon: 'users-round', help: 'people',
+    text: 'A group gives several people the same access at once. For example, open a "Family" folder to everyone in a family group.',
+    actions: [h('button.primary', { type: 'button', onclick: newGroup }, icon('plus'), 'New group')],
+  });
 
   const list = data.groups.map((g) => {
     const n = g.members.length;

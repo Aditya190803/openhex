@@ -175,7 +175,7 @@ details[open] > summary::before { transform: rotate(45deg); }
 
 /* Phones: the sidebar gives way to a top bar and a bottom tab bar (shell.css). */
 @media (max-width: 860px) {
-  .frame { grid-template-columns: 1fr; }
+  .frame { grid-template-columns: minmax(0, 1fr); }
   .frame::before { display: none; }
   .sidebar { display: none; }
   .demo-banner { position: static; font-size: .76rem; height: 28px; }
@@ -199,7 +199,7 @@ details[open] > summary::before { transform: rotate(45deg); }
 .card h2 { font-size: 1rem; }
 a.card, .card.clickable { transition: border-color .15s, box-shadow .15s, transform .15s var(--ease); }
 a.card:hover, .card.clickable:hover { border-color: var(--line-strong); text-decoration: none; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; margin: 1rem 0; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 1rem; margin: 1rem 0; }
 .stack { display: grid; gap: 1rem; }
 .row { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
 .row.spread { justify-content: space-between; }
@@ -435,11 +435,16 @@ dialog.modal .actions { border-top: 1px solid var(--line); margin: 1.3rem -1.6re
 .card-head > a { display: inline-flex; align-items: center; gap: .15rem; font-size: .86rem; font-weight: 560; }
 .card-head > a .ico { width: 15px; height: 15px; }
 .card-title { display: flex; align-items: center; gap: .65rem; min-width: 0; }
+/* A card head whose right side is only a pill, count or link keeps it on the
+   title's line; the title wraps instead. Heads with buttons may still wrap. */
+.card-head:not(:has(button)) { flex-wrap: nowrap; }
+.card-head:not(:has(button)) > .card-title { flex: 1 1 auto; }
+.card-head:not(:has(button)) > :not(.card-title) { flex: none; }
 .tone-tile { width: 34px; height: 34px; border-radius: 10px; display: inline-grid; place-items: center; flex: none; background: var(--sunken); color: var(--muted); border: 1px solid var(--line); }
 .tone-tile .ico { width: 18px; height: 18px; }
-.tone-tile.accent, .tone-tile.info { color: var(--accent); }
-.tone-tile.violet { color: var(--text-2); }
-.tone-tile.teal { color: var(--text-2); }
+.tone-tile.info { color: var(--accent); }
+/* accent, violet and teal were decorative: tiles stay neutral unless they show a status. */
+.tone-tile.accent, .tone-tile.violet, .tone-tile.teal { color: var(--text-2); }
 .tone-tile.ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-line); }
 .tone-tile.warn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
 .tone-tile.bad { background: var(--bad-bg); color: var(--bad); border-color: var(--bad-line); }
@@ -455,11 +460,21 @@ dialog.modal .actions { border-top: 1px solid var(--line); margin: 1.3rem -1.6re
 .tabs a { padding: .55rem .85rem; color: var(--muted); font-weight: 580; font-size: .9rem; border-bottom: 2px solid transparent; margin-bottom: -1px; text-decoration: none; }
 .tabs a:hover { color: var(--text); }
 .tabs a[aria-current="page"] { color: var(--accent); border-bottom-color: var(--accent); }
-.kv { display: grid; grid-template-columns: max-content 1fr; gap: .5rem 1.5rem; margin: .25rem 0; font-size: .92rem; }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .5rem 1.5rem; margin: .25rem 0; font-size: .92rem; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; overflow-wrap: anywhere; font-weight: 520; }
 .danger-zone { border-color: var(--bad-line); }
 .danger-zone > h2:first-child { color: var(--bad); }
+
+/* ---------- long names ----------
+   Pool, folder, app and people names can be long, unbroken or in any script.
+   Let text break anywhere it must instead of pushing the page sideways. */
+h1, h2, h3, h4, p, li, dd, dt, td, label, legend, summary, small, strong, .hint, .muted { overflow-wrap: anywhere; }
+.card, .notice, .field, .list > li > *, .actions > *, .row > *, .stack > * { min-width: 0; }
+
+/* ---------- long lists ---------- */
+button.link.more-toggle { display: inline-flex; align-items: center; gap: .3rem; margin-top: .65rem; font-size: .88rem; }
+button.link.more-toggle .ico { width: 15px; height: 15px; }
 
 /* ---------- reduced motion ---------- */
 @media (prefers-reduced-motion: reduce) {

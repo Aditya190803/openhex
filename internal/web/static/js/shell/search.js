@@ -20,7 +20,7 @@ const PAGES = [
   { title: 'Be someone’s backup buddy', sub: 'Backups', href: '/backup/host', icon: 'hand-helping', kw: 'host receive' },
   { title: 'Bring files over', sub: 'Backups', href: '/backup/import', icon: 'folder-input', kw: 'import rsync migrate copy' },
   { title: 'Apps', href: '/apps', icon: 'layout-grid', kw: 'applications docker installed' },
-  { title: 'App catalogue', sub: 'Apps', href: '/apps/catalog', icon: 'package', kw: 'catalog store install browse' },
+  { title: 'App catalog', sub: 'Apps', href: '/apps/catalog', icon: 'package', kw: 'catalog store install browse' },
   { title: 'Custom app', sub: 'Apps', href: '/apps/custom', icon: 'code', kw: 'docker compose yaml' },
   { title: 'Remote access', sub: 'Apps', href: '/apps/remote', icon: 'globe', kw: 'tailscale wireguard vpn away' },
   { title: 'Virtual machines', href: '/vms', icon: 'monitor', kw: 'vm virtualization containers' },
@@ -70,8 +70,8 @@ const SOURCES = [
   { group: 'Apps', url: '/api/apps', map: (d) => ((d && d.apps) || []).map((a) => ({
     title: a.title || a.name, sub: `Installed app${a.status && a.status.text ? ' · ' + a.status.text : ''}`, icon: 'layout-grid',
     app: a.name, href: `/apps/installed/${enc(a.name)}`, kw: `app ${a.name}`, tone: tone(a.status && a.status.tone) })) },
-  { group: 'App catalogue', url: '/api/apps/catalog', limit: 4, map: (d) => ((d && d.apps) || []).filter((a) => !a.installed).map((a) => ({
-    title: a.title || a.name, sub: a.description || 'From the catalogue', icon: 'package', app: a.name, href: `/apps/catalog/${enc(a.name)}`,
+  { group: 'App catalog', url: '/api/apps/catalog', limit: 4, map: (d) => ((d && d.apps) || []).filter((a) => !a.installed).map((a) => ({
+    title: a.title || a.name, sub: a.description || 'From the catalog', icon: 'package', app: a.name, href: `/apps/catalog/${enc(a.name)}`,
     kw: `${a.name} ${(a.tags || []).join(' ')} ${(a.categories || []).join(' ')}`, boost: a.popular ? 5 : 0 })) },
   { group: 'Virtual machines', url: '/api/vms', map: (d) => [
     ...((d && d.vms) || []).map((v) => ({ title: v.name, sub: `Virtual machine · ${v.state_text || v.state || ''}`, icon: 'monitor', href: `/vms/${v.id}`,

@@ -51,13 +51,6 @@ export function portalAddress(p) {
   return h('a.apps-addr', { href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('link'), h('span', text));
 }
 
-// A back link with an arrow, for the top of a page.
-export function backLink(path, text) {
-  const a = link(path, icon('arrow-left'), text);
-  a.classList.add('back-link');
-  return a;
-}
-
 // An external link (opens in a new tab, never shares this page).
 export function outLink(url, text, cls = '') {
   return h('a' + cls, { href: url, target: '_blank', rel: 'noopener noreferrer' }, text);

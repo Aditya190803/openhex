@@ -1,5 +1,5 @@
 // /people: everyone with an account.
-import { h, mount, get, link, empty, icon, ApiError } from '../../ui.js';
+import { h, mount, get, link, empty, icon, ApiError, pageHead } from '../../ui.js';
 import { tabs, avatar, rolePill, statusPills, folderChip, personPath } from './common.js';
 import { addPersonDialog } from './dialogs.js';
 
@@ -10,7 +10,7 @@ export async function loadPeople(el) {
   } catch (err) {
     if (err instanceof ApiError && err.status === 403) {
       mount(el,
-        h('div.page-head', h('div', h('h1', 'People'), h('p', 'Everyone who can sign in to this NAS or open its shared folders.'))),
+        pageHead({ title: 'People', icon: 'users', text: 'Everyone who can sign in to this NAS or open its shared folders.', help: 'people' }),
         tabs('people', false),
         empty({ icon: 'lock-keyhole', title: 'Only administrators can manage people' }, err.message,
           link('/people/me', h('span.button.primary', icon('user-cog'), 'Open My account'))));
@@ -27,7 +27,11 @@ export function folderText(p, sharesKnown) {
   if (p.locked) return line('lock', 'Locked: can\'t sign in or open shared folders.');
   if (!p.smb) return line('folder-lock', 'File sharing is off for this person.');
   if (!p.folders.length) return line('folder', 'No shared folders open to them yet.');
-  return h('ul.pp-folder-chips', { 'aria-label': 'Shared folders' }, p.folders.map(folderChip));
+  // A few chips, then a count: someone who can open forty folders gets one line, not forty.
+  const shown = p.folders.slice(0, 4);
+  const more = p.folders.length - shown.length;
+  return h('ul.pp-folder-chips', { 'aria-label': 'Shared folders' }, shown.map(folderChip),
+    more > 0 ? h('li.pp-folder-more', link(personPath(p.username), `+${more} more`)) : null);
 }
 
 function stat(ic, tone, value, label) {
@@ -41,9 +45,10 @@ export async function renderPeople(el, ctx) {
   if (!data) return;
   const refresh = () => renderPeople(el, ctx);
   const add = () => addPersonDialog(data, refresh);
-  const head = h('div.page-head',
-    h('div', h('h1', 'People'), h('p', 'Everyone who can sign in to this NAS or open its shared folders.')),
-    h('div.actions', h('button.primary', { type: 'button', onclick: add }, icon('user-plus'), 'Add a person')));
+  const head = pageHead({
+    title: 'People', icon: 'users', text: 'Everyone who can sign in to this NAS or open its shared folders.', help: 'people',
+    actions: [h('button.primary', { type: 'button', onclick: add }, icon('user-plus'), 'Add a person')],
+  });
 
   const people = data.people;
   const admins = people.filter((p) => p.admin).length;
@@ -70,7 +75,7 @@ export async function renderPeople(el, ctx) {
       h('div.pp-person-foot',
         h('span.pp-foot-facts',
           p.groups.length
-            ? h('span.pp-foot-groups', icon('users-round'), p.groups.join(', '))
+            ? h('span.pp-foot-groups', { title: p.groups.join(', ') }, icon('users-round'), h('span.pp-foot-text', p.groups.join(', ')))
             : h('span.muted', icon('users-round'), 'No groups'),
           data.shares_known && folders ? h('span.muted', `${folders} folder${folders === 1 ? '' : 's'}`) : null),
         link(personPath(p.username), h('span.button.small', { 'aria-label': `Edit ${p.username}` }, icon('pencil'), 'Edit'))));

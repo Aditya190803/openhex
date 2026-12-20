@@ -52,7 +52,8 @@ the button at the bottom of the sidebar.
 | **Bring over data from another NAS**<br>![Bring over](docs/screenshots/13-bring-over.png) | **Virtual machines**<br>![Virtual machines](docs/screenshots/14-virtual-machines.png) |
 | **New virtual machine**<br>![New VM](docs/screenshots/15-new-vm.png) | **Settings**<br>![Settings](docs/screenshots/16-settings.png) |
 | **Network settings**<br>![Network](docs/screenshots/17-network.png) | **On a phone**<br>![Home on a phone](docs/screenshots/18-phone-home.png) |
-| **Home in dark mode**<br>![Home, dark](docs/screenshots/19-home-dark.png) | **App catalogue in dark mode**<br>![App catalogue, dark](docs/screenshots/20-app-catalog-dark.png) |
+| **Home in dark mode**<br>![Home, dark](docs/screenshots/19-home-dark.png) | **App catalog in dark mode**<br>![App catalog, dark](docs/screenshots/20-app-catalog-dark.png) |
+| **Activity**<br>![Activity](docs/screenshots/21-activity.png) | **Search (Ctrl+K)**<br>![Search](docs/screenshots/22-search.png) |
 
 ## Quick start (try it with no TrueNAS)
 

@@ -119,7 +119,7 @@ export async function stopDialog(s, refresh) {
 export async function deleteDialog(s, refresh) {
   const ok = await confirmDialog({ title: `Delete ${s.name} and its files?`,
     text: `Every file in ${s.name} (${bytes(s.used)}) will be deleted for good. Snapshots of it go too. This cannot be undone.`,
-    confirm: 'Delete for good', danger: true, typeToConfirm: s.name });
+    confirm: 'Delete folder and files', danger: true, typeToConfirm: s.name });
   if (!ok) return;
   const r = await del(`/api/shares/${enc(s.name)}`, { delete_files: true, confirm: s.name });
   toast(r.message || `${s.name} was deleted.`);

@@ -1,7 +1,7 @@
 // /storage/pools/<name>: one pool in detail, with repair, growth and the danger zone.
-import { h, mount, get, post, del, meter, link, toast, action, confirmDialog, followJob, go, bytes, icon } from '../../ui.js';
+import { h, mount, get, post, del, meter, link, toast, action, confirmDialog, followJob, go, bytes, icon, pageHead } from '../../ui.js';
 import {
-  healthPill, reasons, checkText, checkTone, scheduleText, tempTag, diskIcon, ring, layoutBar, layoutKey, parityOf, canFailText, tone, backLink,
+  healthPill, reasons, checkText, checkTone, scheduleText, tempTag, diskIcon, ring, layoutBar, layoutKey, parityOf, canFailText, tone,
   size, spaceSum,
 } from './common.js';
 import { replaceDialog, growDialog, spareDialog, scheduleDialog } from './dialogs.js';
@@ -20,17 +20,15 @@ export async function renderPool(el, ctx, name) {
     `${bytes(p.size)} in total`,
   ].join(' · ');
 
-  const head = h('div',
-    backLink('/storage', 'Storage'),
-    h('div.page-head.st-head',
-      h('div.st-head-main',
-        h('span.tone-tile.big' + (ht === 'warn' || ht === 'bad' ? '.' + ht : ''), icon('database')),
-        h('div',
-          h('div.st-head-title', h('h1', p.name), healthPill(p.health), p.apps_pool ? h('span.pill.info', 'Apps live here') : null),
-          h('p.muted', layoutLine))),
-      h('div.actions',
-        h('button', { type: 'button', onclick: action(() => spareDialog(p, refresh)) }, icon('life-buoy'), 'Add a spare'),
-        h('button.primary', { type: 'button', onclick: action(() => growDialog(p, refresh)) }, icon('plus'), 'Add space'))));
+  const head = pageHead({
+    title: p.name, icon: 'database', tone: ht === 'warn' || ht === 'bad' ? ht : null,
+    back: { href: '/storage', label: 'Storage' },
+    badges: [healthPill(p.health), p.apps_pool ? h('span.pill.info', 'Apps live here') : null],
+    text: layoutLine,
+    actions: [
+      h('button', { type: 'button', onclick: action(() => spareDialog(p, refresh)) }, icon('life-buoy'), 'Add a spare'),
+      h('button.primary', { type: 'button', onclick: action(() => growDialog(p, refresh)) }, icon('plus'), 'Add space')],
+  });
 
   const health = h('section.card.st-section.st-overview',
     h('div.card-head', h('div.card-title', h('span.tone-tile' + (ht === 'muted' ? '' : '.' + ht), icon(ht === 'ok' ? 'shield-check' : 'shield-alert')), h('h2', 'Health and space'))),
@@ -110,7 +108,7 @@ export async function renderPool(el, ctx, name) {
       h('div', h('strong', 'Delete this pool'),
         h('p.muted', 'Erases every file on it (', size(p.used), ') and frees its disks. Shared folders that use it are removed too. This cannot be undone.')),
       h('button.danger', { type: 'button', onclick: action(async () => {
-        const ok = await confirmDialog({ title: `Delete ${p.name} and all its files?`, text: 'Every file, shared folder, app and backup stored in this pool will be gone for good.', confirm: 'Delete forever', danger: true, typeToConfirm: p.name });
+        const ok = await confirmDialog({ title: `Delete ${p.name} and all its files?`, text: 'Every file, shared folder, app and backup stored in this pool will be gone for good.', confirm: 'Delete pool', danger: true, typeToConfirm: p.name });
         if (!ok) return;
         await followJob(await post(`/api/storage/pools/${enc(p.name)}/export`, { destroy: true, confirm: p.name }), 'Deleting the pool…');
         toast(`${p.name} was deleted.`);

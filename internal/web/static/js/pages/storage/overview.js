@@ -1,5 +1,5 @@
 // /storage: every pool at a glance, free disks and the boot drive.
-import { h, mount, get, post, meter, empty, link, toast, action, percent, icon } from '../../ui.js';
+import { h, mount, get, post, meter, empty, link, toast, action, percent, icon, pageHead } from '../../ui.js';
 import {
   healthPill, reasons, diskChip, checkText, checkTone, scheduleText, diskLabel, tempTag, diskIcon,
   ring, stat, layoutBar, layoutKey, parityOf, canFailText, tone, goLink, size, addUp, spaceSum,
@@ -14,13 +14,15 @@ export async function renderOverview(el, ctx) {
   const refresh = () => renderOverview(el, ctx);
   const unused = disks.filter((d) => d.unused);
 
-  const head = h('div.page-head',
-    h('div', h('h1', 'Storage'), h('p.muted', 'Your pools, the disks in them, and how healthy they are.')),
-    h('div.actions',
+  const head = pageHead({
+    title: 'Storage', icon: 'hard-drive', help: 'storage',
+    text: 'Your pools, the disks in them, and how healthy they are.',
+    actions: [
       link('/storage/disks', h('span.button', icon('hard-drive'), 'All disks')),
       h('button', { type: 'button', onclick: action(() => importDialog(refresh)) }, icon('hard-drive-download'), 'Bring back a pool'),
       // One way to make a pool: here when there are pools, in the empty state when there are none.
-      pools.length && unused.length ? link('/setup', h('span.button.primary', icon('plus'), 'New pool')) : null));
+      pools.length && unused.length ? link('/setup', h('span.button.primary', icon('plus'), 'New pool')) : null],
+  });
 
   const body = [];
   if (!pools.length) {

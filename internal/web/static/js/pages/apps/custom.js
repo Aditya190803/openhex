@@ -1,6 +1,6 @@
 // /apps/custom: install a custom app from a Docker Compose file (advanced).
-import { h, mount, get, post, followJob, toast, link, go, field, icon } from '../../ui.js';
-import { enc, backLink } from './common.js';
+import { h, mount, get, post, followJob, toast, link, go, field, icon, pageHead } from '../../ui.js';
+import { enc } from './common.js';
 
 const example = `services:
   web:
@@ -14,8 +14,10 @@ const example = `services:
 
 export async function renderCustom(el) {
   const data = await get('/api/apps');
-  const head = h('div.page-head', h('div', backLink('/apps', 'Apps'), h('h1', 'Custom app'),
-    h('p.muted', 'For apps that are not in the catalog. Paste a Docker Compose file, as you would use with docker compose up.')));
+  const head = pageHead({
+    title: 'Custom app', icon: 'code', back: { href: '/apps', label: 'Apps' }, help: 'apps',
+    text: 'For apps that are not in the catalog. Paste a Docker Compose file, as you would use with docker compose up.',
+  });
   if (!data.docker.pool) {
     return mount(el, head, h('div.notice.warn', h('p', 'Apps are not set up yet. ', link('/apps', 'Choose a pool for apps'), ' first.')));
   }

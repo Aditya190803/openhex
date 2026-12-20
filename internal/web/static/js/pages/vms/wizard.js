@@ -1,29 +1,21 @@
 // /vms/new: a step-by-step wizard that makes a virtual machine.
-import { h, mount, get, post, link, empty, toast, go, bytes, field, icon } from '../../ui.js';
+import { h, mount, get, post, link, empty, toast, go, bytes, field, icon, pageHead } from '../../ui.js';
 import { pickISO, isoHelp, memText, presetLook, chip, tile, cardHead } from './common.js';
 
 const STEPS = ['What for', 'Installer', 'Size', 'Network and screen', 'Check and create'];
 const STEP_ICONS = ['sparkles', 'disc-3', 'sliders-horizontal', 'network', 'list-checks'];
 const NAME_RE = /^[A-Za-z0-9_]+$/;
 
-function backLink() {
-  const a = link('/vms', icon('arrow-left'), 'Virtual machines');
-  a.className = 'back-link';
-  return a;
-}
-
-
 export async function renderWizard(el) {
   const opt = await get('/api/vms/options');
-  const back = backLink();
-  const headOf = (text) => h('div.page-head', h('div', h('h1', 'New virtual machine'), h('p', text)));
+  const headOf = (text) => pageHead({ title: 'New virtual machine', icon: 'monitor', back: { href: '/vms', label: 'Virtual machines' }, text, help: 'vms' });
   if (!opt.virtualization.supported) {
-    mount(el, back, headOf('Run Windows, Linux or Home Assistant OS right on your NAS.'),
+    mount(el, headOf('Run Windows, Linux or Home Assistant OS right on your NAS.'),
       h('div.notice.warn', h('strong', 'Virtual machines cannot run on this NAS yet. '), opt.virtualization.message));
     return;
   }
   if (!opt.pools.length) {
-    mount(el, back, headOf('Run Windows, Linux or Home Assistant OS right on your NAS.'),
+    mount(el, headOf('Run Windows, Linux or Home Assistant OS right on your NAS.'),
       empty({ icon: 'hard-drive', title: 'Set up storage first' }, 'A virtual machine keeps its disk in a storage pool. Make a pool, then come back here.',
         link('/setup', h('span.button.primary', icon('hard-drive'), 'Set up storage'))));
     return;
@@ -253,6 +245,6 @@ export async function renderWizard(el) {
     if (p) { st.iso = p; render(); }
   }
 
-  mount(el, back, headOf('A few short steps. Nothing is made until you check everything on the last step.'), frame);
+  mount(el, headOf('A few short steps. Nothing is made until you check everything on the last step.'), frame);
   render();
 }

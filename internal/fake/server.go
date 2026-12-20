@@ -632,7 +632,11 @@ func init() {
 		out := map[string]any{}
 		for _, d := range s.Disks {
 			if len(names) == 0 || contains(names, d.Name) {
-				out[d.Name] = d.Temp
+				if d.Temp > 0 {
+					out[d.Name] = d.Temp
+				} else {
+					out[d.Name] = nil // the disk reports no temperature (USB enclosures, some SAS disks)
+				}
 			}
 		}
 		return out, nil

@@ -1,18 +1,18 @@
 // Helpers shared by the settings pages and the home page.
-import { h, link, bytes, icon } from '../../ui.js';
+import { h, link, bytes, icon, pageHead } from '../../ui.js';
 
 // The settings sections, in menu order. icon and tone set the tile beside
 // each one; group sorts them on the overview.
 export const sections = [
-  { id: 'general', title: 'Name and time', about: 'Your NAS\'s name on the network and its time zone.', icon: 'server', tone: 'accent', group: 'This NAS' },
-  { id: 'network', title: 'Network', about: 'How the NAS connects: automatic or fixed address, router and DNS.', icon: 'network', tone: 'teal', group: 'This NAS' },
-  { id: 'updates', title: 'Updates', about: 'Check for a new TrueNAS version and install it.', icon: 'download', tone: 'violet', group: 'This NAS' },
-  { id: 'services', title: 'Services', about: 'Turn file sharing, remote access and UPS monitoring on or off.', icon: 'layers', tone: 'accent', group: 'This NAS' },
-  { id: 'alerts', title: 'Alerts', about: 'Everything TrueNAS has noticed, and what you dismissed.', icon: 'bell', tone: 'warn', group: 'Alerts' },
-  { id: 'email', title: 'Email', about: 'Get alerts by email.', icon: 'mail', tone: 'violet', group: 'Alerts' },
-  { id: 'ups', title: 'UPS', about: 'Shut down safely in a power cut when a battery backup is plugged in.', icon: 'battery-charging', tone: 'ok', group: 'Power and safety' },
-  { id: 'backup', title: 'Settings backup', about: 'Download a copy of all TrueNAS settings.', icon: 'save', tone: 'teal', group: 'Power and safety' },
-  { id: 'power', title: 'Restart or shut down', about: 'Restart the NAS or turn it off safely.', icon: 'power', tone: 'bad', group: 'Power and safety' },
+  { id: 'general', title: 'Name and time', about: 'Your NAS\'s name on the network and its time zone.', icon: 'server', tone: '', group: 'This NAS' },
+  { id: 'network', title: 'Network', about: 'How the NAS connects: automatic or fixed address, router and DNS.', icon: 'network', tone: '', group: 'This NAS' },
+  { id: 'updates', title: 'Updates', about: 'Check for a new TrueNAS version and install it.', icon: 'download', tone: '', group: 'This NAS' },
+  { id: 'services', title: 'Services', about: 'Turn file sharing, remote access and UPS monitoring on or off.', icon: 'layers', tone: '', group: 'This NAS' },
+  { id: 'alerts', title: 'Alerts', about: 'Everything TrueNAS has noticed, and what you dismissed.', icon: 'bell', tone: '', group: 'Alerts' },
+  { id: 'email', title: 'Email', about: 'Get alerts by email.', icon: 'mail', tone: '', group: 'Alerts' },
+  { id: 'ups', title: 'UPS', about: 'Shut down safely in a power cut when a battery backup is plugged in.', icon: 'battery-charging', tone: '', group: 'Power and safety' },
+  { id: 'backup', title: 'Settings backup', about: 'Download a copy of all TrueNAS settings.', icon: 'save', tone: '', group: 'Power and safety' },
+  { id: 'power', title: 'Restart or shut down', about: 'Restart the NAS or turn it off safely.', icon: 'power', tone: '', group: 'Power and safety' },
   { id: 'about', title: 'About', about: 'Versions, hardware and where OpenHex comes from.', icon: 'info', tone: '', group: 'Power and safety' },
 ];
 
@@ -42,28 +42,18 @@ export function head(current, title, text, ...actions) {
 
 function heading(current, title, text, actions) {
   const s = section(current);
-  return h('div.page-head.sys-head',
-    h('div.sys-head-main',
-      s ? tile(s.icon, s.tone, true) : null,
-      h('div', h('h1', title), text ? h('p.muted', text) : null)),
-    actions && actions.length ? h('div.actions', actions) : null);
+  return pageHead({ title, text, icon: s ? s.icon : 'settings', back: { href: '/system', label: 'Settings' }, actions,
+    help: current === 'updates' ? 'updates' : null });
 }
 
-// A whole settings page: menu, back link, heading and content.
+// A whole settings page: menu, heading and content.
 //   page('general', { title, text, actions: [button] }, card, card)
 export function page(current, { title, text, actions = [] }, ...content) {
   return h('div.sys-layout',
     subnav(current),
     h('div.sys-main',
-      backLink(),
       heading(current, title, text, actions),
       h('div.sys-body', content)));
-}
-
-function backLink() {
-  const a = link('/system', icon('chevron-left'), 'All settings');
-  a.className = 'back-link sys-back';
-  return a;
 }
 
 // A card with a header: cardHead('bell', 'warn', 'Title', 'muted line', right).

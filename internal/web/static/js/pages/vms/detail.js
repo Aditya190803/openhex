@@ -1,6 +1,6 @@
 // /vms/<id>: one virtual machine: power, screen, size, installer disc,
 // hardware (disks, network, USB, graphics card) and the danger zone.
-import { h, mount, get, post, put, del, link, toast, action, confirmDialog, modal, field, formData, go, bytes, loading, errorBox, followJob, empty, icon, pill } from '../../ui.js';
+import { h, mount, get, post, put, del, link, toast, action, confirmDialog, modal, field, formData, go, bytes, loading, errorBox, followJob, empty, icon, pill, pageHead, notFound } from '../../ui.js';
 import { statePill, powerButtons, memText, pickISO, enc, osLook, deviceLook, chip, tile, cardHead } from './common.js';
 
 export async function renderDetail(el, ctx, id) {
@@ -12,8 +12,7 @@ export async function renderDetail(el, ctx, id) {
     ]);
   } catch (err) {
     if (err.status !== 404) throw err;
-    mount(el, backLink(), h('h1', 'Not found'),
-      empty({ icon: 'monitor', title: 'This virtual machine does not exist' }, 'It may have been deleted.', link('/vms', h('span.button', icon('arrow-left'), 'Back to Virtual machines'))));
+    notFound(el, { back: { href: '/vms', label: 'Virtual machines' }, icon: 'monitor', title: 'This virtual machine does not exist', text: 'It may have been deleted.' });
     return;
   }
   const v = data.vm;
@@ -22,17 +21,17 @@ export async function renderDetail(el, ctx, id) {
   const look = osLook(v);
   const state = v.running ? 'is-running' : v.paused ? 'is-paused' : 'is-off';
 
-  const head = h('section.vm-hero.' + state,
-    h('span.vm-hero-os.' + look.tone, icon(look.icon)),
-    h('div.vm-hero-text',
-      h('div.vm-hero-title', h('h1', v.name), statePill(v)),
-      v.description ? h('p.vm-hero-desc', v.description) : null,
-      h('div.vm-chips',
+  const head = pageHead({
+    title: v.name, icon: look.icon, back: { href: '/vms', label: 'Virtual machines' },
+    badges: [statePill(v)],
+    text: [v.description ? h('span.vm-hero-desc', v.description) : null,
+      h('span.vm-chips',
         chip('cpu', `${v.cpus} ${v.cpus === 1 ? 'core' : 'cores'}`),
         chip('memory-stick', memText(v.memory_mib)),
         chip('shield-check', v.firmware + (v.secure_boot ? ' · Secure Boot' : '')),
-        v.autostart ? chip('zap', 'Starts with the NAS') : null)),
-    h('div.actions.vm-power', powerButtons(v, run, confirmDialog)));
+        v.autostart ? chip('zap', 'Starts with the NAS') : null)],
+    actions: [powerButtons(v, run, confirmDialog)],
+  });
 
   const notices = [];
   if (!data.virtualization.supported) notices.push(h('div.notice.warn', data.virtualization.message));
@@ -127,13 +126,7 @@ export async function renderDetail(el, ctx, id) {
         h('p.muted', 'Removes the virtual machine. You choose whether its disks, with everything installed on them, are erased too.')),
       h('button.danger', { type: 'button', onclick: action(() => deleteFlow(v)) }, icon('trash-2'), 'Delete')));
 
-  mount(el, backLink(), head, notices, h('div.vm-cols', screenCard, sizeCard), discCard, hwCard, danger);
-}
-
-function backLink() {
-  const a = link('/vms', icon('arrow-left'), 'Virtual machines');
-  a.className = 'back-link';
-  return a;
+  mount(el, head, notices, h('div.vm-cols', screenCard, sizeCard), discCard, hwCard, danger);
 }
 
 // A radio choice drawn as a card with an icon tile.
@@ -275,7 +268,7 @@ async function deleteFlow(v) {
   const ok = await confirmDialog({
     title: erase ? `Delete ${v.name} and erase its disks?` : `Delete ${v.name}?`,
     text: erase ? 'The virtual machine and everything installed in it will be gone for good.' : 'The virtual machine is removed. Its disks stay in the pool.',
-    confirm: erase ? 'Delete and erase' : 'Delete', danger: true, typeToConfirm: v.name,
+    confirm: erase ? 'Delete and erase' : 'Delete virtual machine', danger: true, typeToConfirm: v.name,
   });
   if (!ok) return;
   await followJob(await del(`/api/vms/${v.id}`, { confirm: v.name, delete_disks: erase }), `Deleting ${v.name}…`);

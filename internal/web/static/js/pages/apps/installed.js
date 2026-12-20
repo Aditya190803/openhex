@@ -1,6 +1,6 @@
 // /apps/installed/<name>: one installed app, its parts, folders and problems.
-import { h, mount, get, go, action, pill, icon, link } from '../../ui.js';
-import { enc, statusPill, avatar, portalLink, portalAddress, actionButtons, removeApp, pollWhile, isBusy, backLink, catLabel } from './common.js';
+import { h, mount, get, go, action, pill, icon, link, pageHead } from '../../ui.js';
+import { enc, statusPill, avatar, portalLink, portalAddress, actionButtons, removeApp, pollWhile, isBusy, catLabel } from './common.js';
 import { watchUsage, usagePanel } from './usage.js';
 
 const kinds = {
@@ -18,19 +18,15 @@ export async function renderInstalled(el, ctx, name) {
   const cat = (a.categories || [])[0];
   const running = a.state === 'RUNNING';
 
-  const hero = h('section.apps-hero',
-    avatar(a.catalog_app || a.name, a.title, 'big'),
-    h('div.apps-hero-text',
-      h('h1', a.title),
-      a.description ? h('p.apps-hero-desc', a.description) : null,
-      h('div.apps-hero-meta', statusPill(a.status),
-        a.version ? h('span.pill', `Version ${a.version}`) : null,
-        a.custom ? h('span.pill', 'Custom app') : null,
-        a.upgrade_available ? h('span.pill.info', 'Update available') : null,
-        a.title !== a.name ? h('span.hint', `Installed as ${a.name}`) : null)),
-    h('div.apps-hero-actions',
-      running ? a.portals.map((p) => portalLink(p, null, '.button.primary')) : null,
-      actionButtons(a, refresh, false)));
+  const hero = pageHead({
+    title: a.title, media: avatar(a.catalog_app || a.name, a.title, 'big'), back: { href: '/apps', label: 'Apps' },
+    badges: [statusPill(a.status),
+      a.version ? h('span.pill', `Version ${a.version}`) : null,
+      a.custom ? h('span.pill', 'Custom app') : null,
+      a.upgrade_available ? h('span.pill.info', 'Update available') : null],
+    text: [a.description || null, a.title !== a.name ? h('span.apps-hero-as', `Installed as ${a.name}`) : null],
+    actions: [actionButtons(a, refresh, false), running ? a.portals.map((p) => portalLink(p, null, '.button.primary')) : null],
+  });
 
   const notices = [];
   if (a.status.help) {
@@ -112,7 +108,7 @@ export async function renderInstalled(el, ctx, name) {
       h('button.danger', { type: 'button', onclick: action(async () => { if (await removeApp(a, true)) go('/apps'); }) }, 'Remove and delete')));
 
   const detail = h('div.apps-detail', h('div.apps-detail-main', main), side);
-  mount(el, backLink('/apps', 'Apps'), hero, notices, detail, danger);
+  mount(el, hero, notices, detail, danger);
   if (usage) {
     watchUsage(detail, (r) => {
       usage.update(r);

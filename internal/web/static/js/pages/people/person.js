@@ -1,5 +1,5 @@
 // /people/person/<username>: change one person's account.
-import { h, mount, get, put, field, toast, action, confirmDialog, link, pill, icon } from '../../ui.js';
+import { h, mount, get, put, field, toast, action, confirmDialog, link, pill, icon, pageHead, moreList } from '../../ui.js';
 import { avatar, rolePill, statusPills, accessNames, problemLine, settingRow, switchBox, cardHead, heroStats } from './common.js';
 import { resetPasswordDialog, removePersonDialog } from './dialogs.js';
 
@@ -63,10 +63,10 @@ export async function renderPerson(el, ctx, username) {
       p.smb && p.folders.length ? `${p.folders.length} folder${p.folders.length === 1 ? '' : 's'} open to them` : null),
     !p.smb ? folderNote('folder-lock', p.system ? 'This is TrueNAS\'s own administrator account, which is not used for shared folders. Add a person for yourself to open shared folders.'
       : 'File sharing is off, so they can\'t open shared folders.')
-      : p.folders.length ? h('ul.pp-folders', p.folders.map((f) => h('li',
+      : p.folders.length ? moreList('ul.pp-folders', p.folders, (f) => h('li',
         h('span.pp-folder-ico', icon('folder')),
         h('div.pp-folder-text', h('strong', f.name), f.path ? h('span.muted', f.path) : null),
-        h('span.pill.' + (accessTones[f.access] || 'muted') + '.pp-access-pill', icon(accessIcons[f.access] || 'eye'), accessNames[f.access] || f.access))))
+        h('span.pill.' + (accessTones[f.access] || 'muted') + '.pp-access-pill', icon(accessIcons[f.access] || 'eye'), accessNames[f.access] || f.access)))
         : folderNote('folder', 'No shared folders are open to them yet.'),
     h('p.hint.pp-foot-hint', 'Choose who can open each folder on the ', link('/shares', 'Shared folders'), ' page.'));
 
@@ -140,21 +140,16 @@ export async function renderPerson(el, ctx, username) {
     p.groups && p.groups.length ? h('span', icon('users-round'), p.groups.join(', ')) : null,
   ].filter(Boolean);
 
-  const back = link('/people', icon('arrow-left'), 'People');
-  back.className = 'back-link';
   mount(el,
-    back,
-    h('section.card.pp-hero',
-      avatar(name, p.username, 'xl'),
-      h('div.pp-hero-text',
-        h('h1', name),
-        h('p.pp-hero-facts', facts),
-        h('div.pp-pills', rolePill(p), statusPills(p))),
-      heroStats([
-        [p.smb ? p.folders.length : 0, p.smb && p.folders.length === 1 ? 'shared folder' : 'shared folders'],
-        [(p.groups || []).length, (p.groups || []).length === 1 ? 'group' : 'groups'],
-        [p.twofactor ? 'On' : 'Off', 'two-step sign-in', p.twofactor ? 'ok' : 'muted'],
-      ])),
+    pageHead({
+      title: name, media: avatar(name, p.username, 'lg'), back: { href: '/people', label: 'People' },
+      badges: [rolePill(p), statusPills(p)], text: h('span.pp-hero-facts', facts),
+    }),
+    h('div.pp-summary', heroStats([
+      [p.smb ? p.folders.length : 0, p.smb && p.folders.length === 1 ? 'shared folder' : 'shared folders'],
+      [(p.groups || []).length, (p.groups || []).length === 1 ? 'group' : 'groups'],
+      [p.twofactor ? 'On' : 'Off', 'two-step sign-in', p.twofactor ? 'ok' : 'muted'],
+    ])),
     h('div.pp-cols',
       h('div.pp-col', details, access, folders),
       h('div.pp-col', signIn, advanced)),

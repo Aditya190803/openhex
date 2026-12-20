@@ -53,11 +53,15 @@ func main() {
 	insecure := flag.Bool("insecure", env("OPENHEX_TRUENAS_INSECURE", "") == "1", "accept any TrueNAS certificate (not recommended)")
 	secure := flag.Bool("secure-cookies", env("OPENHEX_SECURE_COOKIES", "") == "1", "mark the sign-in cookie HTTPS-only (use when serving OpenHex over HTTPS)")
 	demo := flag.Bool("demo", env("OPENHEX_DEMO", "") == "1", "run against a built-in stand-in TrueNAS (sign in as truenas_admin / demo)")
+	demoBig := flag.Bool("demo-big", env("OPENHEX_DEMO_BIG", "") == "1", "like --demo, but the first stand-in TrueNAS is a big, well-used box (many pools, disks, folders, people, apps and alerts)")
 	name := flag.String("name", env("OPENHEX_NAME", "This NAS"), "name shown for the TrueNAS box when OpenHex manages more than one")
 	more := flag.String("more", env("OPENHEX_MORE_SERVERS", ""), "more TrueNAS boxes to manage, as Name=address or Name=address#fingerprint, separated by ;")
 	showFP := flag.Bool("show-fingerprint", false, "print the certificate fingerprint of the TrueNAS address and exit")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
+	if *demoBig {
+		*demo = true
+	}
 
 	if *showVersion {
 		fmt.Println("openhex", version)
@@ -75,10 +79,13 @@ func main() {
 
 	var servers []web.NAS
 	if *demo {
-		for _, n := range []struct{ name, host string }{{"Home NAS", ""}, {"Office NAS", "office-nas"}} {
+		for i, n := range []struct{ name, host string }{{"Home NAS", ""}, {"Office NAS", "office-nas"}} {
 			fs := fake.New()
 			if n.host != "" {
 				fs.Hostname = n.host
+			}
+			if *demoBig && i == 0 {
+				fs.SeedBig()
 			}
 			ts := httptest.NewServer(fs)
 			defer ts.Close()
@@ -86,6 +93,9 @@ func main() {
 		}
 		opts = servers[0].Options
 		log.Printf("demo mode: two stand-in TrueNAS boxes running; sign in as truenas_admin / demo")
+		if *demoBig {
+			log.Printf("demo mode: the first box is the big, busy one (--demo-big)")
+		}
 	} else if opts.URL == "" {
 		fmt.Fprintln(os.Stderr, "Set the TrueNAS address with --truenas or OPENHEX_TRUENAS_URL, or try --demo.")
 		os.Exit(2)

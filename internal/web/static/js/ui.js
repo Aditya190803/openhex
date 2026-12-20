@@ -8,9 +8,9 @@
 //   followJob(reply, title)      progress in the Tasks tray, resolves with the job result
 //   toast(text, kind, { action: { label, run } })
 //   modal, confirmDialog, action, field, formData
-//   pageHead({ title, text, icon, back: {href, label}, actions, help })
+//   pageHead({ title, text, icon, tone, media, badges, back: {href, label}, actions, help }), notFound(el, opts)
 //   skeleton('cards' | 'list' | 'page'), loading(), errorBox(err, retry)
-//   empty({ icon, title }, text, ...buttons), pill, meter
+//   empty({ icon, title }, text, ...buttons), pill, meter, moreList(tag, items, render, { shown })
 //   bytes(n), size(n), num(n, opts), percent(a, b), ago(date), dateTime(d, style)
 // Events on window: openhex:changed {method, path} after a write,
 // openhex:navigate, openhex:signed-out {message, reason}, openhex:offline,
@@ -338,13 +338,22 @@ export function action(fn) {
 
 // ---- page building blocks ----
 
-// pageHead({ title, text, icon, back: {href, label}, actions: [nodes], help: 'topic' })
-export function pageHead({ title, text, icon: ic, back, actions = [], help } = {}) {
+// pageHead({ title, text, icon, tone, media, badges, back: {href, label}, actions: [nodes], help: 'topic' })
+// The one page header every page uses:
+//   back     a link to the page above, over the title (sub-pages only)
+//   icon     the page's icon in a neutral tile; tone ('ok' | 'warn' | 'bad') colours it only
+//            when the page is about one thing whose health it shows (a pool, a disk)
+//   media    a node shown in place of the tile (an app's icon, a person's avatar)
+//   badges   pills beside the title (status, version)
+//   text     one muted line under the title (a string or nodes)
+//   actions  buttons on the right: secondary ones first, the primary one last
+//   help     a /help topic, shown as a quiet Help link before the actions
+export function pageHead({ title, text, icon: ic, tone, media, badges, back, actions = [], help } = {}) {
   const acts = [].concat(actions || []).filter(Boolean);
   if (help) {
     const a = link(`/help/${help}`, icon('circle-question-mark'), h('span', 'Help'));
     a.className = 'button ghost shell-help-link';
-    a.setAttribute('aria-label', `Help: ${title}`);
+    a.setAttribute('aria-label', `Help: ${typeof title === 'string' ? title : 'this page'}`);
     acts.unshift(a);
   }
   let backEl = null;
@@ -352,12 +361,44 @@ export function pageHead({ title, text, icon: ic, back, actions = [], help } = {
     backEl = link(back.href, icon('arrow-left'), back.label || 'Back');
     backEl.className = 'back-link';
   }
+  const t = ['ok', 'warn', 'bad'].includes(tone) ? '.' + tone : '';
+  const lead = media ? h('span.page-head-media', media) : ic ? h('span.tone-tile.page-head-tile' + t, icon(ic)) : null;
+  const pills = [].concat(badges || []).filter(Boolean);
   return h('div.page-head.shell-page-head',
     h('div.page-head-main',
       backEl,
-      h('div.page-head-title', ic ? h('span.tone-tile', icon(ic)) : null, h('h1', title)),
-      text ? h('p', text) : null),
-    acts.length ? h('div.actions', acts) : null);
+      h('div.page-head-title', lead,
+        h('div.page-head-text',
+          h('div.page-head-name', h('h1', title), pills.length ? h('span.page-head-badges', pills) : null),
+          text ? h('p.page-head-desc', text) : null))),
+    acts.length ? h('div.actions.page-head-actions', acts) : null);
+}
+
+// notFound(el, { back: {href, label}, icon, title, text }): the same "Not found" page everywhere.
+export function notFound(el, { back, icon: ic = 'search', title = 'There is nothing here', text = null } = {}) {
+  return mount(el, pageHead({ title: 'Not found', back }),
+    empty({ icon: ic, title }, text, back ? link(back.href, h('span.button', icon('arrow-left'), `Back to ${back.label}`)) : null));
+}
+
+// moreList('ul.list', items, render, { shown: 8 }): a long list shows its first
+// few rows and a "Show N more" button for the rest.
+export function moreList(tag, items, render, { shown = 8 } = {}) {
+  const list = h(tag, items.slice(0, shown).map(render));
+  if (items.length <= shown) return list;
+  const extra = items.slice(shown).map(render);
+  let open = false;
+  const btn = h('button.link.more-toggle', { type: 'button', 'aria-expanded': 'false' });
+  const paint = () => {
+    btn.setAttribute('aria-expanded', String(open));
+    mount(btn, icon(open ? 'chevron-down' : 'chevron-right'), open ? 'Show fewer' : `Show ${extra.length} more`);
+  };
+  btn.addEventListener('click', () => {
+    open = !open;
+    if (open) list.append(...extra); else extra.forEach((e) => e.remove());
+    paint();
+  });
+  paint();
+  return h('div.more-list', list, btn);
 }
 
 // skeleton('cards' | 'list' | 'page'): grey shapes where content is about to appear.

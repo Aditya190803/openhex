@@ -1,6 +1,6 @@
 // /vms: every virtual machine with its state and power buttons, plus Linux
 // containers on TrueNAS versions that have them.
-import { h, mount, get, post, link, empty, action, confirmDialog, followJob, toast, icon, meter } from '../../ui.js';
+import { h, mount, get, post, link, empty, action, confirmDialog, followJob, toast, icon, meter, pageHead } from '../../ui.js';
 import { statePill, powerButtons, memText, osLook, chip, tile, cardHead } from './common.js';
 
 export async function renderList(el, ctx) {
@@ -10,10 +10,11 @@ export async function renderList(el, ctx) {
   const canCreate = data.supported_api && data.virtualization.supported;
   const newButton = () => link('/vms/new', h('span.button.primary', icon('plus'), 'New virtual machine'));
 
-  const head = h('div.page-head',
-    h('div', h('h1', 'Virtual machines'),
-      h('p.vm-lead', 'A virtual machine is a whole computer running inside your NAS, with its own Windows or Linux. Use it for software that does not come as an app.')),
-    h('div.actions', canCreate ? newButton() : null));
+  const head = pageHead({
+    title: 'Virtual machines', icon: 'monitor', help: 'vms',
+    text: 'A virtual machine is a whole computer running inside your NAS, with its own Windows or Linux. Use it for software that does not come as an app.',
+    actions: [canCreate ? newButton() : null],
+  });
 
   const notices = [];
   if (!data.supported_api) notices.push(h('div.notice.warn', data.message));
@@ -84,7 +85,7 @@ function vmCard(v, run) {
     h('div.vm-card-top',
       h('span.vm-os.' + look.tone, icon(look.icon)),
       h('div.vm-card-name',
-        h('h2.vm-name', link(to, v.name)),
+        h('h2.vm-name', { title: v.name }, link(to, v.name)),
         h('p.vm-desc', v.description || look.label || 'Virtual machine')),
       statePill(v)),
     h('div.vm-chips',

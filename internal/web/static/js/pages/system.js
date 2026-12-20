@@ -10,7 +10,7 @@
 //   /system/backup      download the TrueNAS settings file
 //   /system/power       restart or shut down
 //   /system/about       versions and hardware
-import { h, mount, empty, link, get, icon } from '../ui.js';
+import { h, mount, empty, link, get, icon, notFound, pageHead } from '../ui.js';
 import { sections, tile, uptimeText } from './system/common.js';
 import { renderGeneral } from './system/general.js';
 import { renderNetwork } from './system/network.js';
@@ -44,8 +44,7 @@ export default {
     if (!section) return renderOverview(el, ctx);
     const fn = routes[section];
     if (fn) return fn(el, ctx);
-    mount(el, h('h1', 'Not found'), empty({ icon: 'circle-question-mark', title: 'There is nothing here' }, null,
-      link('/system', h('span.button', icon('arrow-left'), 'Back to Settings'))));
+    notFound(el, { back: { href: '/system', label: 'Settings' }, icon: 'settings' });
   },
 };
 
@@ -116,8 +115,7 @@ async function renderOverview(el, ctx) {
   const groups = [...new Set(sections.map((s) => s.group))];
 
   mount(el,
-    h('div.page-head',
-      h('div', h('h1', 'Settings'), h('p.muted', 'Everything about the NAS itself. Pick a section.'))),
+    pageHead({ title: 'Settings', icon: 'settings', text: 'Everything about the NAS itself. Pick a section.' }),
     hero(d, meta),
     h('div.sys-overview', groups.map((g) => h('section.sys-group',
       h('h2.sys-group-title', g),

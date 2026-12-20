@@ -78,10 +78,11 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
   const uploadBtn = data.uploads !== false
     ? h('button.small.primary.sh-upload-btn', { type: 'button', title: 'Upload files (or drop them onto the list)', onclick: pickFiles }, icon('upload'), h('span', 'Upload'))
     : null;
+  // Quiet actions first, the main one (Upload) last, as in every page header.
   const actionsBar = h('div.sh-actions',
-    uploadBtn,
+    h('button.small.ghost.sh-refresh', { type: 'button', title: 'Refresh', onclick: action(reload) }, icon('refresh-cw'), h('span.sh-tool-text', 'Refresh')),
     h('button.small', { type: 'button', onclick: action(() => newFolder(s, data.path, (name) => { memory.select = (data.path ? data.path + '/' : '') + name; renderFiles(box, s, data.path, { howTo }); })) }, icon('folder-plus'), 'New folder'),
-    h('button.small.ghost.sh-refresh', { type: 'button', title: 'Refresh', onclick: action(reload) }, icon('refresh-cw'), h('span.sh-tool-text', 'Refresh')));
+    uploadBtn);
 
   const search = h('input.sh-search-input', { type: 'search', placeholder: `Search in ${label}`, 'aria-label': `Search in ${label}`, autocomplete: 'off', spellcheck: 'false',
     oninput: () => { query = search.value.trim().toLocaleLowerCase(); clearBtn.hidden = !search.value; refilter(); },

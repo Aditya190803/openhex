@@ -1,7 +1,7 @@
 // /apps/catalog: browse and search the TrueNAS app catalog.
 // /apps/catalog/<name>: one app, with a short install form.
-import { h, mount, get, post, followJob, toast, action, empty, link, go, modal, field, icon } from '../../ui.js';
-import { enc, avatar, outLink, catIcon, catLabel, backLink } from './common.js';
+import { h, mount, get, post, followJob, toast, action, empty, link, go, modal, field, icon, pageHead } from '../../ui.js';
+import { enc, avatar, outLink, catIcon, catLabel } from './common.js';
 import { fieldInput, readValues, applyShowIf, defaultsOf, withShowIf } from './form.js';
 
 const PAGE = 48;
@@ -9,16 +9,17 @@ const PAGE = 48;
 export async function renderCatalog(el, ctx) {
   const data = await get('/api/apps/catalog');
   const refresh = () => renderCatalog(el, ctx);
-  const head = h('div.page-head',
-    h('div', backLink('/apps', 'Apps'), h('h1', 'App catalog'),
-      h('p.muted', `${data.apps.length} apps from the TrueNAS catalog. Pick one to see what it does and install it.`)),
-    h('div.actions',
+  const head = pageHead({
+    title: 'App catalog', icon: 'package', back: { href: '/apps', label: 'Apps' }, help: 'apps',
+    text: `${data.apps.length} apps from the TrueNAS catalog. Pick one to see what it does and install it.`,
+    actions: [
+      link('/apps/custom', h('span.button', icon('code'), 'Custom app')),
       h('button', { type: 'button', onclick: action(async () => {
         await followJob(await post('/api/apps/catalog/refresh'), 'Checking for new apps…');
         toast('The catalog is up to date.');
         refresh();
-      }) }, icon('refresh-cw'), 'Check for new apps'),
-      link('/apps/custom', h('span.button', icon('code'), 'Custom app'))));
+      }) }, icon('refresh-cw'), 'Check for new apps')],
+  });
 
   const notice = data.needs_pool ? h('div.notice.warn', h('p', 'Apps are not set up yet. You can look around, but choose a pool on the ',
     link('/apps', 'Apps page'), ' before installing.')) : null;
@@ -125,18 +126,14 @@ export async function renderCatalogApp(el, ctx, name) {
     const first = form.querySelector('input[name=app_name]');
     if (first) setTimeout(() => first.focus({ preventScroll: true }), 300);
   };
-  const hero = h('section.apps-hero',
-    avatar(a.name, a.title, 'big'),
-    h('div.apps-hero-text',
-      h('h1', a.title),
-      h('p.apps-hero-desc', a.description),
-      h('div.apps-hero-meta',
-        a.version ? h('span.pill', `Version ${a.version}`) : null,
-        a.categories.map((c) => h('span.apps-cat-tag', icon(catIcon(c)), catLabel(c))),
-        a.installed ? h('span.pill.ok', 'Already installed') : null)),
-    h('div.apps-hero-actions',
-      ready ? h('a.button.primary', { href: '#', onclick: toForm }, icon('download'), a.installed ? 'Install again' : 'Install') : null,
-      a.home ? outLink(a.home, [icon('external-link'), 'Project website'], '.button') : null));
+  const hero = pageHead({
+    title: a.title, media: avatar(a.name, a.title, 'big'), back: { href: '/apps/catalog', label: 'App catalog' },
+    badges: [a.version ? h('span.pill', `Version ${a.version}`) : null, a.installed ? h('span.pill.ok', 'Already installed') : null],
+    text: [a.description, a.categories.length ? h('span.apps-hero-cats', a.categories.map((c) => h('span.apps-cat-tag', icon(catIcon(c)), catLabel(c)))) : null],
+    actions: [
+      a.home ? outLink(a.home, [icon('external-link'), 'Project website'], '.button') : null,
+      ready ? h('a.button.primary', { href: '#', onclick: toForm }, icon('download'), a.installed ? 'Install again' : 'Install') : null],
+  });
 
   const facts = h('dl.kv.apps-facts',
     a.version ? [h('dt', 'Version'), h('dd', a.version)] : null,
@@ -160,7 +157,7 @@ export async function renderCatalogApp(el, ctx, name) {
   const similar = data.similar.length ? h('section.apps-similar',
     secHead('sparkles', 'Similar apps'), h('div.apps-tiles', data.similar.map(tile))) : null;
 
-  mount(el, backLink('/apps/catalog', 'App catalog'), hero,
+  mount(el, hero,
     a.warning ? h('div.notice.warn', h('p', a.warning)) : null,
     h('div.apps-detail', h('div.apps-detail-main', form), about),
     similar);

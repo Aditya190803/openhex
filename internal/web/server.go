@@ -17,6 +17,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -188,7 +189,8 @@ func New(cfg Config) *Server {
 			// Browsers and phones ask for these at the top level by habit.
 			r = r.Clone(r.Context())
 			r.URL.Path = "/img" + r.URL.Path
-		} else if r.URL.Path != "/" && !strings.Contains(r.URL.Path[strings.LastIndex(r.URL.Path, "/"):], ".") {
+		} else if r.URL.Path != "/" && !staticExists(sub, r.URL.Path) && !assetPath(r.URL.Path) {
+			// A page address (even one with a dot, like /people/person/maria.silva).
 			r = r.Clone(r.Context())
 			r.URL.Path = "/"
 		}
@@ -197,6 +199,23 @@ func New(cfg Config) *Server {
 	})
 	go s.reap()
 	return s
+}
+
+// staticExists reports whether a path names a real file among the static files.
+func staticExists(sub fs.FS, p string) bool {
+	st, err := fs.Stat(sub, strings.TrimPrefix(path.Clean(p), "/"))
+	return err == nil && !st.IsDir()
+}
+
+// assetPath reports whether a path points into the static file folders, where
+// a missing file should stay a 404 instead of becoming the app's page.
+func assetPath(p string) bool {
+	for _, dir := range []string{"/js/", "/css/", "/img/", "/fonts/"} {
+		if strings.HasPrefix(p, dir) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasRoute(all []route, pattern string) bool {

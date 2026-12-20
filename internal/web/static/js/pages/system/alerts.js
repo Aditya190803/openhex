@@ -1,6 +1,6 @@
 // /system/alerts: every alert TrueNAS raised, dismiss or bring back.
 // /system/email: send alerts by email.
-import { h, mount, get, put, post, field, formData, followJob, toast, action, pill, ago, link, icon, empty } from '../../ui.js';
+import { h, mount, get, put, post, field, formData, followJob, toast, action, pill, ago, link, icon, empty, moreList } from '../../ui.js';
 import { page, cardHead, settingRow, switchFor, cardFoot } from './common.js';
 
 const alertIcon = { bad: 'circle-x', warn: 'triangle-alert', info: 'info', ok: 'circle-check' };
@@ -44,11 +44,11 @@ export async function renderAlerts(el, ctx) {
       stat(dismissed.length, 'Dismissed', 'none')) : null,
     open.length ? h('section.card.sys-section',
       cardHead('bell', worst, `${open.length} open`, 'Newest first. Dismiss the ones you have dealt with.'),
-      h('ul.sys-alerts', open.map(row)))
+      moreList('ul.sys-alerts', open, row, { shown: 10 }))
       : empty({ icon: 'circle-check-big', title: 'Nothing open' }, 'No alerts right now.'),
     dismissed.length ? h('details.card.sys-section.sys-dismissed', { open: !open.length ? true : null },
       h('summary', h('span', 'Dismissed'), h('span.count-badge', String(dismissed.length))),
-      h('ul.sys-alerts', dismissed.map(row))) : null));
+      moreList('ul.sys-alerts', dismissed, row, { shown: 10 })) : null));
 }
 
 const levels = [

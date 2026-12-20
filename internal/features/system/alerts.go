@@ -48,14 +48,19 @@ var (
 	rePoolName = regexp.MustCompile(`(?i)pool\s+["'\x{201c}]?([A-Za-z0-9_.:-]+)["'\x{201d}]?`)
 	rePercent  = regexp.MustCompile(`(\d+(?:\.\d+)?)\s*%`)
 	reDays     = regexp.MustCompile(`(?i)(\d+)\s+days?`)
-	reDataset  = regexp.MustCompile(`(?i)dataset\s+["']?([A-Za-z0-9_./ :-]+?)["']?(?:[.,:]|\s|$)`)
+	// A quoted name may hold spaces ("tank/Time Machine"); an unquoted one ends at a space.
+	reDataset  = regexp.MustCompile(`(?i)dataset\s+(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_./:-]+?))(?:[.,:]|\s|$)`)
 	reRepr     = regexp.MustCompile(`:?\s*[\[{(][^\]})]*['"][^\]})]*[\]})]+`)
 	reStateWrd = regexp.MustCompile(`(?i)\bstate is ([A-Z_]+)`)
 )
 
 func firstMatch(re *regexp.Regexp, s string) string {
 	if m := re.FindStringSubmatch(s); m != nil {
-		return strings.TrimSpace(m[1])
+		for _, g := range m[1:] { // the first group that matched
+			if g != "" {
+				return strings.TrimSpace(g)
+			}
+		}
 	}
 	return ""
 }

@@ -1,7 +1,7 @@
 // /shares/<name>[/<sub>...]: one shared folder, its details and its files.
 // The file browser (files.js) lists, previews, downloads and uploads files
 // and makes folders; TrueNAS's API cannot rename, move or delete files.
-import { h, mount, get, link, go, modal, action, bytes, empty, icon } from '../../ui.js';
+import { h, mount, get, link, go, modal, action, bytes, empty, icon, pageHead, notFound } from '../../ui.js';
 import { enc, folderPath, sharePills, spaceBlock, whoLine, connectPanel, copyButton } from './common.js';
 import { renderFiles } from './files.js';
 import { editDialog, stopDialog, deleteDialog, nfsDialog } from './dialogs.js';
@@ -13,8 +13,7 @@ export async function renderFolder(el, ctx, name, rest) {
     info = await get(`/api/shares/${enc(name)}`);
   } catch (err) {
     if (err.status === 404) {
-      mount(el, backLink(), h('h1', 'Not found'), empty({ icon: 'folder', title: `There is no shared folder called ${name}` }, 'It may have been renamed or deleted.',
-        link('/shares', h('span.button', icon('arrow-left'), 'Back to Shared folders'))));
+      notFound(el, { back: { href: '/shares', label: 'Shared folders' }, icon: 'folder', title: `There is no shared folder called ${name}`, text: 'It may have been renamed or deleted.' });
       return;
     }
     throw err;
@@ -24,17 +23,14 @@ export async function renderFolder(el, ctx, name, rest) {
   const afterEdit = (v) => { if (v && v.name && v.name !== s.name) go(folderPath(v.name)); else reload(); };
   const gone = () => go('/shares');
 
-  const head = h('div.page-head.sh-head',
-    h('div.sh-head-main',
-      backLink(),
-      h('div.sh-head-title',
-        h('span.sh-folder-tile.sh-folder-big', icon(s.time_machine ? 'history' : 'folder')),
-        h('div',
-          h('div.row.sh-title-row', h('h1', s.name), sharePills(s)),
-          h('p.muted', s.description || `On pool ${s.pool}`)))),
-    h('div.actions',
+  const head = pageHead({
+    title: s.name, icon: s.time_machine ? 'history' : 'folder',
+    back: { href: '/shares', label: 'Shared folders' },
+    badges: sharePills(s), text: s.description || `On pool ${s.pool}`,
+    actions: [
       h('button', { type: 'button', onclick: action(() => connectDialog(s)) }, icon('monitor-smartphone'), 'How to connect'),
-      h('button.primary', { type: 'button', onclick: action(() => editDialog(s, null, afterEdit)) }, icon('pencil'), 'Edit')));
+      h('button.primary', { type: 'button', onclick: action(() => editDialog(s, null, afterEdit)) }, icon('pencil'), 'Edit')],
+  });
 
   const nfsOn = s.nfs && s.nfs.enabled;
   const facts = h('div.sh-facts',
@@ -49,7 +45,7 @@ export async function renderFolder(el, ctx, name, rest) {
       factHead('server', 'teal', 'On the NAS'),
       h('div.sh-path-chip', h('code', s.path), copyButton(s.path)),
       h('div.sh-fact-foot',
-        h('span.sh-nfs-state', h('span.dot' + (nfsOn ? '.ok' : '')), nfsOn ? 'Linux computers can mount it (NFS)' : 'NFS is off for this folder'),
+        h('span.sh-nfs-state', h('span.dot' + (nfsOn ? '.ok' : '')), nfsOn ? 'Linux computers can mount it (NFS)' : 'Linux computers (NFS) are off for this folder'),
         h('button.small', { type: 'button', onclick: action(() => nfsDialog(s, reload)) }, icon('square-terminal'), 'Linux (NFS)'))));
 
   const files = h('section.card.sh-section.sh-browser');
@@ -63,12 +59,6 @@ export async function renderFolder(el, ctx, name, rest) {
       h('button.danger', { type: 'button', onclick: action(() => deleteDialog(s, gone)) }, icon('trash-2'), 'Delete folder and files')) : null);
   mount(el, head, facts, files, danger);
   await renderFiles(files, s, rel, { howTo: () => connectDialog(s) });
-}
-
-function backLink() {
-  const a = link('/shares', icon('arrow-left'), 'Shared folders');
-  a.classList.add('back-link');
-  return a;
 }
 
 function factHead(ico, _tone, title) {

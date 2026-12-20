@@ -1,5 +1,5 @@
 // /people/me: my own account: password and two-step sign-in.
-import { h, mount, get, post, put, del, modal, confirmDialog, toast, field, action, pill, icon, link } from '../../ui.js';
+import { h, mount, get, post, put, del, modal, confirmDialog, toast, field, action, pill, icon, link, pageHead } from '../../ui.js';
 import { tabs, avatar, passwordField, cardHead, settingRow, switchBox, personPath } from './common.js';
 
 export async function renderMe(el, ctx) {
@@ -66,7 +66,7 @@ export async function renderMe(el, ctx) {
   }
 
   mount(el,
-    h('div.page-head', h('div', h('h1', 'My account'), h('p', 'Your own password and how you sign in.'))),
+    pageHead({ title: 'My account', icon: 'user-cog', text: 'Your own password and how you sign in.', help: 'people' }),
     tabs('me', me.admin),
     h('section.card.pp-hero.pp-hero-me',
       avatar(name, me.username, 'xl'),

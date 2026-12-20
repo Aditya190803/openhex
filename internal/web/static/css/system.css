@@ -141,7 +141,7 @@
 .sys-tiles > a:hover .sys-chev { color: var(--accent); transform: translateX(2px); }
 
 /* ---------- network ---------- */
-.sys-ports { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1rem; }
+.sys-ports { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 1rem; }
 .sys-port { display: flex; flex-direction: column; }
 .sys-port .sys-facts { flex: 1; align-content: start; }
 .sys-port:not(.up) { background: var(--panel-2); }
@@ -157,8 +157,8 @@
 .sys-choice-text .muted { font-size: .85rem; line-height: 1.45; }
 .sys-choice-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .3rem; font-weight: 580; }
 .sys-fixed { border-top: 1px solid var(--line); padding-top: 1rem; margin-top: .8rem; }
-.sys-two { display: grid; grid-template-columns: 1fr 2fr; gap: 0 1rem; align-items: start; }
-.sys-two.even { grid-template-columns: 1fr 1fr; }
+.sys-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 0 1rem; align-items: start; }
+.sys-two.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .sys-testing { display: flex; gap: 1rem; align-items: flex-start; }
 .sys-testing .spinner { width: 22px; height: 22px; margin-top: .1rem; }
 .sys-testing p { margin: 0 0 .25rem; }

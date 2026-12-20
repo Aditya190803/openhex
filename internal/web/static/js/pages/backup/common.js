@@ -1,5 +1,5 @@
 // Shared bits for the Backups pages.
-import { h, post, put, del, pill, link, empty, toast, action, followJob, confirmDialog, modal, field, bytes, ago, icon } from '../../ui.js';
+import { h, post, put, del, pill, link, empty, toast, action, followJob, confirmDialog, modal, field, bytes, ago, icon, pageHead } from '../../ui.js';
 
 export const enc = encodeURIComponent;
 
@@ -50,17 +50,12 @@ export function needPool(what) {
     buttonLink('/setup', 'sparkles', 'Set up storage', '.primary'));
 }
 
-// Page header with a back link to /backup. title may be { title, icon, tone }.
+// Page header with a back link (to /backup unless title.back says otherwise).
+// title may be { title, icon, back: {href, label} }.
 export function head(title, text, ...actions) {
   const t = typeof title === 'object' && title ? title : { title };
-  const back = link('/backup', icon('arrow-left'), 'Backups');
-  back.className = 'back-link';
-  return h('div.page-head.bk-head',
-    h('div.bk-head-main', back,
-      h('div.bk-head-row',
-        t.icon ? tile(t.icon, t.tone || 'accent', true) : null,
-        h('div', h('h1', t.title), text ? h('p.muted', text) : null))),
-    actions.length ? h('div.actions', actions) : null);
+  return pageHead({ title: t.title, icon: t.icon || 'history', back: t.back || { href: '/backup', label: 'Backups' },
+    text, actions, help: 'backups' });
 }
 
 export function hourSelect(name, value = 1) {

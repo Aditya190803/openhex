@@ -7,7 +7,7 @@ const STEPS = [
   { path: '/', title: 'Your NAS at a glance', text: 'Home shows what needs your attention, how busy the NAS is and how full your storage is.' },
   { path: '/storage', title: 'Disks and pools', text: 'Turn your disks into a pool, check their health, and add space when you need more.' },
   { path: '/shares', title: 'Folders for every device', text: 'Make shared folders and open them from Windows, a Mac or your phone, with access for the right people.' },
-  { path: '/apps', title: 'Apps on your NAS', text: 'Install a media server, a photo library and more from the catalogue, and open them from here.' },
+  { path: '/apps', title: 'Apps on your NAS', text: 'Install a media server, a photo library and more from the catalog, and open them from here.' },
 ];
 
 let open = null;

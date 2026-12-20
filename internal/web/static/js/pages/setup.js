@@ -1,7 +1,7 @@
 // Set up storage: a step-by-step wizard that turns free disks into a pool.
 // Owned by the storage feature.
-import { h, mount, get, post, empty, link, toast, confirmDialog, followJob, icon } from '../ui.js';
-import { healthPill, diskLabel, tempTag, diskIcon, layoutBar, layoutKey, parityOf, tone, size, backLink } from './storage/common.js';
+import { h, mount, get, post, empty, link, toast, confirmDialog, followJob, icon, pageHead } from '../ui.js';
+import { healthPill, diskLabel, tempTag, diskIcon, layoutBar, layoutKey, parityOf, tone, size } from './storage/common.js';
 
 const stepNames = ['Disks', 'Layout', 'Name', 'Done'];
 const namePattern = /^[A-Za-z][A-Za-z0-9_.:-]*$/;
@@ -38,12 +38,8 @@ export default {
 
 function header(st, steps = true) {
   return [
-    backLink('/storage', 'Storage'),
-    h('div.st-wizard-head',
-      h('span.st-wizard-ico', icon('sparkles')),
-      h('div',
-        h('h1', 'Set up storage'),
-        h('p.muted', st.hasPools ? 'Make another pool from free disks.' : 'A pool joins your disks together into one place for your files, apps and backups.'))),
+    pageHead({ title: 'Set up storage', icon: 'sparkles', back: { href: '/storage', label: 'Storage' }, help: 'storage',
+      text: st.hasPools ? 'Make another pool from free disks.' : 'A pool joins your disks together into one place for your files, apps and backups.' }),
     steps ? h('ol.steps.st-steps-bar', stepNames.map((n, i) => h('li' + (i < st.step || st.step === stepNames.length - 1 ? '.done' : i === st.step ? '.current' : ''), { 'aria-current': i === st.step ? 'step' : null }, n))) : null,
   ];
 }

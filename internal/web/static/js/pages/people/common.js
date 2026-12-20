@@ -24,8 +24,10 @@ export function tabs(current, canManage = true) {
 
 // Initials for the round badge next to a name.
 export function initials(name) {
-  const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
-  const letters = parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : (parts[0] || '?').slice(0, 2);
+  // Letters only: "External accountant (seasonal)" is EA, not E(.
+  const parts = String(name || '?').trim().split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}]/gu, '')).filter(Boolean);
+  const first = (w) => Array.from(w)[0];
+  const letters = parts.length > 1 ? first(parts[0]) + first(parts[parts.length - 1]) : Array.from(parts[0] || '?').slice(0, 2).join('');
   return letters.toUpperCase();
 }
 

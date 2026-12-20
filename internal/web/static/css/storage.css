@@ -140,7 +140,7 @@
 .st-stat-prot.warn .ico { color: var(--warn); }
 
 /* a row of stat blocks in one card */
-.card.st-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0; padding: 0; overflow: hidden; }
+.card.st-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); gap: 0; padding: 0; overflow: hidden; }
 .card.st-strip > .st-stat { padding: 1rem 1.25rem; border-left: 1px solid var(--line); }
 .card.st-strip > .st-stat:first-child { border-left: 0; }
 
@@ -278,13 +278,15 @@
 .card.st-tablecard .table th:last-child { border-top-right-radius: 12px; }
 .table.st-disks td { padding-top: .8rem; padding-bottom: .8rem; }
 .st-disk-cell { display: flex; align-items: center; gap: .8rem; min-width: 14rem; }
-.st-disk-cell > div { min-width: 0; }
+.st-disk-cell > div { min-width: 0; max-width: 17rem; }
+.table.st-disks .st-why { max-width: 18rem; }
 .st-disk-cell a { color: var(--text); }
 .st-disk-cell a:hover { color: var(--accent); }
 .table.st-disks td.st-go { text-align: right; width: 1%; }
 .table.st-disks td.st-go a:hover { text-decoration: none; }
 .st-unused .st-drive { border-style: dashed; }
-.st-use { display: inline-flex; align-items: center; gap: .4rem; font-size: .88rem; white-space: nowrap; }
+.st-use { display: inline-flex; align-items: center; gap: .4rem; font-size: .88rem; max-width: 100%; min-width: 0; }
+.st-use a { min-width: 0; max-width: 13rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-use .ico { width: 15px; height: 15px; color: var(--faint); }
 .st-use a { font-weight: 600; }
 
@@ -309,7 +311,7 @@
 .st-opt-uses { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .check.st-toggle { padding: .75rem .85rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); margin-bottom: 1rem; }
 .check.st-toggle > span { display: grid; gap: .05rem; }
-.st-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 .75rem; }
+.st-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 .75rem; }
 .st-fields .field:first-child { grid-column: 1 / -1; }
 .st-fields .field { margin-bottom: .5rem; }
 
@@ -351,12 +353,12 @@
 .button.st-cancel { color: var(--text-2); border-color: var(--line); background: transparent; }
 .button.st-cancel:hover { background: var(--panel-2); border-color: var(--line-strong); color: var(--text); }
 
-.st-layouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .75rem; }
+.st-layouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: .75rem; }
 .choice.st-layout { position: relative; margin: 0; padding: 1.05rem 1.1rem 1.1rem; display: flex; flex-direction: column; gap: .7rem; }
 .choice.st-layout > input { position: absolute; top: 1.1rem; right: 1.05rem; margin: 0; }
 .st-layout-head { display: flex; align-items: flex-start; gap: .5rem; padding-right: 1.8rem; min-height: 3.1rem; }
 .st-layout-head strong { font-size: 1rem; }
-.st-layout-facts { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.st-layout-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
 .st-fact { display: grid; gap: .1rem; padding: .65rem .75rem; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); min-width: 0; }
 .choice.st-layout:has(input:checked) .st-fact { background: var(--panel); }
 .st-fact .big-number { font-size: 1.35rem; }
@@ -404,15 +406,15 @@
 /* ---------- narrower screens ---------- */
 @media (max-width: 1100px) {
   .st-sums { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .st-pool-body { grid-template-columns: 1fr; }
+  .st-pool-body { grid-template-columns: minmax(0, 1fr); }
   .st-member { grid-template-columns: auto minmax(0, 1fr) auto; }
   .st-member-facts { grid-column: 2; grid-row: 2; }
   .st-member-end { grid-row: 1 / span 2; grid-column: 3; flex-direction: column; align-items: flex-end; }
 }
 @media (max-width: 860px) {
-  .st-pair, .st-pair.wide-left, .st-name-grid { grid-template-columns: 1fr; }
-  .st-disk-list { grid-template-columns: 1fr; }
-  .st-next { grid-template-columns: 1fr; }
+  .st-pair, .st-pair.wide-left, .st-name-grid { grid-template-columns: minmax(0, 1fr); }
+  .st-disk-list { grid-template-columns: minmax(0, 1fr); }
+  .st-next { grid-template-columns: minmax(0, 1fr); }
   .st-overview-body { flex-direction: column; align-items: stretch; gap: 1.25rem; }
   .st-overview-body .st-ring { align-self: center; }
   .st-overview-side { grid-template-columns: minmax(0, 1fr); }
@@ -420,17 +422,6 @@
   .st-space { max-width: none; }
 
   /* the disks table becomes a list of cards */
-  .card.st-tablecard { padding: .25rem 1rem; }
-  .table.st-disks thead { display: none; }
-  .table.st-disks, .table.st-disks tbody, .table.st-disks tr, .table.st-disks td { display: block; width: auto; }
-  .table.st-disks tr { padding: .85rem 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: .55rem 1rem; }
-  .table.st-disks tbody tr:last-child { border-bottom: 0; }
-  .table.st-disks tbody tr:hover { background: none; }
-  .table.st-disks td { padding: 0; border: 0; }
-  .table.st-disks td.st-disk-td { grid-column: 1 / -1; min-width: 0; }
-  .st-disk-cell { min-width: 0; }
-  .table.st-disks td[data-label]::before { content: attr(data-label); display: block; font-size: .68rem; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-weight: 620; margin-bottom: .15rem; }
-  .table.st-disks td.st-go { display: none; }
 }
 @media (max-width: 640px) {
   .st-sums { gap: .6rem; }
@@ -460,7 +451,7 @@
   .card.st-strip > .st-stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .st-head-main { gap: .8rem; }
   .page-head.st-head .actions { width: 100%; justify-content: flex-start; }
-  .st-layout-facts { grid-template-columns: 1fr 1fr; }
+  .st-layout-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .st-wizard-head { align-items: flex-start; }
   /* wizard footer sticks to the bottom of the screen while its step is in view */
   .card .actions.st-wizard-nav {
@@ -469,5 +460,36 @@
     border-radius: 0 0 var(--radius-lg) var(--radius-lg);
   }
   .st-wizard-ico { width: 44px; height: 44px; border-radius: 13px; }
-  .st-fields { grid-template-columns: 1fr; }
+  .st-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Disk filters on a box with many disks. */
+.act-filters.st-filters { margin: 0 0 .9rem; }
+.st-filters .st-filter-label { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The disk table becomes one block per disk where its columns no longer fit:
+   four facts across on tablets and narrow laptops, two on phones. */
+@media (max-width: 1180px) {
+  .card.st-tablecard { padding: .25rem 1rem; }
+  .table.st-disks thead { display: none; }
+  .table.st-disks, .table.st-disks tbody, .table.st-disks tr, .table.st-disks td { display: block; width: auto; }
+  .table.st-disks tr { padding: .85rem 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .55rem 1rem; }
+  .table.st-disks tbody tr:last-child { border-bottom: 0; }
+  .table.st-disks tbody tr:hover { background: none; }
+  .table.st-disks td { padding: 0; border: 0; }
+  .table.st-disks td.st-disk-td { grid-column: 1 / -1; min-width: 0; }
+  .st-disk-cell { min-width: 0; }
+  .table.st-disks td[data-label]::before { content: attr(data-label); display: block; font-size: .68rem; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); font-weight: 620; margin-bottom: .15rem; }
+  .table.st-disks td.st-go { display: none; }
+  .st-disk-cell > div { max-width: none; }
+  .table.st-disks .st-why { max-width: none; }
+}
+@media (max-width: 640px) {
+  .table.st-disks tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  /* One row of filters that scrolls sideways, not four rows of chips. */
+  .act-filters.st-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: -1rem; margin-right: -1rem; padding: 0 1rem 2px; }
+  .act-filters.st-filters::-webkit-scrollbar { display: none; }
+  .st-filters button.act-filter { flex: none; }
 }

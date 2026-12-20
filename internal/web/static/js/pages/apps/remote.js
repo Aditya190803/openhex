@@ -1,14 +1,16 @@
 // /apps/remote: reach your NAS and its apps when you are away from home.
 // Self-hosted: OpenHex installs the Tailscale app (or WireGuard through
 // wg-easy) from the TrueNAS catalog. Nothing is contacted until you press Install.
-import { h, mount, get, post, followJob, toast, link, field, action, icon } from '../../ui.js';
-import { enc, statusPill, portalLink, outLink, pollWhile, isBusy, backLink, avatar } from './common.js';
+import { h, mount, get, post, followJob, toast, link, field, action, icon, pageHead } from '../../ui.js';
+import { enc, statusPill, portalLink, outLink, pollWhile, isBusy, avatar } from './common.js';
 
 export async function renderRemote(el, ctx) {
   const data = await get('/api/apps/remote');
   const refresh = () => renderRemote(el, ctx);
-  const head = h('div.page-head', h('div', backLink('/apps', 'Apps'), h('h1', 'Access from anywhere'),
-    h('p.muted', 'Open your files and apps from your phone or laptop when you are away from home, without opening your NAS to the whole internet.')));
+  const head = pageHead({
+    title: 'Access from anywhere', icon: 'globe', back: { href: '/apps', label: 'Apps' }, help: 'remote',
+    text: 'Open your files and apps from your phone or laptop when you are away from home, without opening your NAS to the whole internet.',
+  });
   const ready = data.docker.pool;
   const body = [];
   if (!ready) body.push(h('div.notice.warn', h('p', 'Apps are not set up yet. ', link('/apps', 'Choose a pool for apps'), ' first: both options below run as an app.')));

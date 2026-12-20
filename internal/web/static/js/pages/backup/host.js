@@ -26,7 +26,7 @@ export async function renderHost(el, ctx) {
       h('div.bk-inline-form', h('label.bk-select', h('span.bk-end-label', 'Pool'), poolSel),
         h('button' + (ready ? '.small' : '.primary'), { type: 'button', onclick: action(async () => {
           const r = await post('/api/backup/host/folder', { pool: poolSel.value });
-          toast(`Ready: ${r.folder}`);
+          toast(`Ready. Backups from your buddy go into ${r.folder}.`);
           refresh();
         }) }, icon(ready ? 'plus' : 'folder-plus'), ready ? 'Add on this pool too' : 'Make room'))));
 

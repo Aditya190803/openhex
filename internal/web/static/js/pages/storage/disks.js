@@ -1,6 +1,6 @@
 // /storage/disks and /storage/disks/<name>.
-import { h, mount, get, post, link, toast, action, confirmDialog, followJob, bytes, ApiError, empty, icon } from '../../ui.js';
-import { healthPill, reasons, temp, tempTag, tempTone, diskKind, diskIcon, backLink, tone, stat, size } from './common.js';
+import { h, mount, get, post, link, toast, action, confirmDialog, followJob, bytes, ApiError, empty, icon, pageHead } from '../../ui.js';
+import { healthPill, reasons, temp, tempTag, tempTone, diskKind, diskIcon, tone, stat, size } from './common.js';
 import { replaceDialog } from './dialogs.js';
 
 const enc = encodeURIComponent;
@@ -10,7 +10,9 @@ function usedBy(d) {
   if (d.old_pool) return h('span.st-use.muted', icon('archive'), `Holds disconnected pool "${d.old_pool}"`);
   if (d.unused) return h('span.st-use.muted', icon('circle-dot'), 'Not in use');
   const role = d.role === 'spare' ? 'spare of ' : '';
-  return h('span.st-use', icon(d.role === 'spare' ? 'life-buoy' : 'database'), role, link(`/storage/pools/${enc(d.pool)}`, d.pool));
+  const a = link(`/storage/pools/${enc(d.pool)}`, d.pool);
+  a.title = d.pool;
+  return h('span.st-use', icon(d.role === 'spare' ? 'life-buoy' : 'database'), role, a);
 }
 
 export async function renderDisks(el) {
@@ -19,12 +21,14 @@ export async function renderDisks(el) {
   const inPools = disks.filter((d) => d.pool && !d.boot).length;
   const total = disks.reduce((a, d) => a + (d.size || 0), 0);
   const free = disks.filter((d) => d.unused).length;
+  const tbody = h('tbody');
   mount(el,
-    backLink('/storage', 'Storage'),
-    h('div.page-head', h('div', h('h1', 'Disks'),
-      h('p.muted', bad ? `${bad} of ${disks.length} disks need a look.` : `All ${disks.length} disks look healthy.`)),
-    // Only offered when there is something to make a pool from.
-    free ? h('div.actions', link('/setup', h('span.button', icon('plus'), 'New pool'))) : null),
+    pageHead({
+      title: 'Disks', icon: 'hard-drive', back: { href: '/storage', label: 'Storage' },
+      text: bad ? `${bad} of ${disks.length} disks need a look.` : `All ${disks.length} disks look healthy.`,
+      // Only offered when there is something to make a pool from.
+      actions: [free ? link('/setup', h('span.button', icon('plus'), 'New pool')) : null],
+    }),
     disks.length ? h('div.st-page',
       h('div.card.st-strip',
         stat(String(disks.length), disks.length === 1 ? 'disk connected' : 'disks connected'),
@@ -32,9 +36,42 @@ export async function renderDisks(el) {
         stat(String(inPools), 'in pools'),
         stat(String(free), 'free'),
         stat(h('span.st-stat-prot.' + (bad ? 'warn' : 'ok'), icon(bad ? 'triangle-alert' : 'shield-check'), String(bad)), bad === 1 ? 'needs a look' : 'need a look')),
+      filterBar(disks, tbody),
       h('div.card.st-section.st-tablecard', h('table.table.st-disks',
         h('thead', h('tr', h('th', 'Disk'), h('th', 'Health'), h('th', 'Size'), h('th', 'Temperature'), h('th', 'Used by'), h('th', h('span.sr-only', 'Open')))),
-        h('tbody', disks.map((d) => h('tr' + (d.unused ? '.st-unused' : ''),
+        tbody)))
+      : empty({ icon: 'hard-drive', title: 'No disks found' }, 'TrueNAS does not see any disks.'));
+  showDisks(tbody, disks, diskFilter);
+}
+
+// On a box with many disks, a row of filters: all, the ones that need a look,
+// free ones and one per pool.
+let diskFilter = 'all';
+const diskFilters = (disks) => [
+  ['all', 'All', () => true],
+  ['look', 'Need a look', (d) => d.verdict.level !== 'good'],
+  ['free', 'Not in a pool', (d) => d.unused],
+  ...[...new Set(disks.filter((d) => d.pool && !d.boot).map((d) => d.pool))].map((p) => [`pool:${p}`, p, (d) => d.pool === p && !d.boot]),
+];
+
+function filterBar(disks, tbody) {
+  if (disks.length < 10) return null;
+  const list = diskFilters(disks).filter(([id, , fn]) => id === 'all' || disks.some(fn));
+  if (!list.some(([id]) => id === diskFilter)) diskFilter = 'all';
+  const bar = h('div.act-filters.st-filters', { role: 'toolbar', 'aria-label': 'Show disks' });
+  const paint = () => mount(bar, list.map(([id, label, fn]) => h('button.act-filter', { type: 'button', 'aria-pressed': String(diskFilter === id), title: label,
+    onclick: () => { diskFilter = id; paint(); showDisks(tbody, disks, id); } }, h('span.st-filter-label', label), ' ', h('span.act-count', String(disks.filter(fn).length)))));
+  paint();
+  return bar;
+}
+
+function showDisks(tbody, disks, id) {
+  const f = (diskFilters(disks).find(([k]) => k === id) || [])[2] || (() => true);
+  mount(tbody, disks.filter(f).map(diskRow));
+}
+
+function diskRow(d) {
+  return h('tr' + (d.unused ? '.st-unused' : ''),
           h('td.st-disk-td', h('div.st-disk-cell', diskIcon(d), h('div',
             link(`/storage/disks/${enc(d.name)}`, h('strong', d.name)),
             h('div.st-row-sub', [d.model, d.serial].filter(Boolean).join(' · '))))),
@@ -42,8 +79,7 @@ export async function renderDisks(el) {
           h('td', { 'data-label': 'Size' }, h('strong.st-num', size(d.size)), h('div.st-row-sub', diskKind(d.type))),
           h('td', { 'data-label': 'Temperature' }, tempTag(d.temp, d.type)),
           h('td', { 'data-label': 'Used by' }, usedBy(d)),
-          h('td.st-go', link(`/storage/disks/${enc(d.name)}`, h('span.button.small.ghost', 'Open', icon('chevron-right'))))))))))
-      : empty({ icon: 'hard-drive', title: 'No disks found' }, 'TrueNAS does not see any disks.'));
+          h('td.st-go', link(`/storage/disks/${enc(d.name)}`, h('span.button.small.ghost', 'Open', icon('chevron-right')))));
 }
 
 export async function renderDisk(el, ctx, name) {
@@ -93,10 +129,10 @@ export async function renderDisk(el, ctx, name) {
   const sub = [`${bytes(d.size)} ${diskKind(d.type).toLowerCase()}`, d.model].filter(Boolean).join(' · ');
   const vt = tone(d.verdict);
   mount(el,
-    backLink('/storage/disks', 'Disks'),
-    h('div.page-head.st-head',
-      h('div.st-head-main', diskIcon(d, true),
-        h('div', h('div.st-head-title', h('h1', `Disk ${d.name}`), healthPill(d.verdict)), h('p.muted', sub)))),
+    pageHead({
+      title: `Disk ${d.name}`, icon: d.type === 'SSD' ? 'microchip' : 'hard-drive', tone: vt === 'warn' || vt === 'bad' ? vt : null,
+      back: { href: '/storage/disks', label: 'Disks' }, badges: [healthPill(d.verdict)], text: sub,
+    }),
     h('div.st-page',
       h('div.card.st-strip',
         stat(size(d.size), 'size'),

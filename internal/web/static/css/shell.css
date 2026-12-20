@@ -158,7 +158,7 @@ dialog.shell-sheet::backdrop { background: rgb(10 14 24 / 40%); }
 .sk { display: block; height: 12px; border-radius: 6px; background: var(--sunken); }
 .sk-head { margin: .2rem 0 1.6rem; display: grid; gap: .7rem; }
 .sk-title { height: 26px; width: min(240px, 60%); border-radius: 8px; }
-.sk-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.sk-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 1rem; margin-bottom: 1rem; }
 .sk-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 1.2rem 1.35rem; display: grid; gap: .7rem; }
 .sk-row { display: flex; align-items: center; gap: .75rem; }
 .sk-col { display: grid; gap: .45rem; flex: 1; }
@@ -171,16 +171,38 @@ dialog.shell-sheet::backdrop { background: rgb(10 14 24 / 40%); }
 .sk-list > .sk-row { padding: .85rem 0; border-bottom: 1px solid var(--line); }
 .sk-list > .sk-row:last-child { border-bottom: 0; }
 
-/* ---------- page header (pageHead) ---------- */
-.page-head-title { display: flex; align-items: center; gap: .75rem; min-width: 0; }
-.page-head-title h1 { margin: 0; overflow-wrap: anywhere; }
-.page-head-title .tone-tile { width: 40px; height: 40px; border-radius: 11px; }
-.page-head-title .tone-tile .ico { width: 20px; height: 20px; }
-.shell-page-head .page-head-main { min-width: 0; flex: 1 1 22rem; }
-.shell-page-head .page-head-main > .back-link { display: flex; width: fit-content; }
-.shell-page-head .page-head-main > p { color: var(--muted); margin: .45rem 0 0; max-width: 46rem; }
-.shell-page-head .actions { margin-top: .2rem; }
+/* ---------- page header (pageHead) ----------
+   Every page: [back link] / [tile] title + badges / muted line, actions on the right. */
+.page-head.shell-page-head { align-items: flex-start; gap: .75rem 1.5rem; margin-bottom: 1.5rem; }
+.shell-page-head .page-head-main { min-width: 0; flex: 1 1 24rem; }
+.shell-page-head .page-head-main > .back-link { display: flex; width: fit-content; margin-bottom: .7rem; }
+.page-head-title { display: flex; align-items: flex-start; gap: .9rem; min-width: 0; }
+.page-head-text { min-width: 0; flex: 1; padding-top: .1rem; }
+.page-head-name { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .6rem; min-width: 0; }
+.page-head-name h1 { margin: 0; overflow-wrap: anywhere; min-width: 0; }
+.page-head-badges { display: inline-flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
+.shell-page-head .page-head-desc { color: var(--muted); margin: .3rem 0 0; max-width: 46rem; overflow-wrap: anywhere; }
+.page-head-title > .tone-tile.page-head-tile { width: 44px; height: 44px; border-radius: 12px; }
+.page-head-title > .tone-tile.page-head-tile .ico { width: 22px; height: 22px; }
+.page-head-media { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
+.page-head-media > * { width: 44px !important; height: 44px !important; border-radius: 12px; font-size: 1rem; }
+.page-head-media .ico { width: 22px; height: 22px; }
+.page-head-media > .avatar { border-radius: 50%; }
+.shell-page-head .actions.page-head-actions { margin-top: 0; justify-content: flex-end; align-items: center; }
+.shell-page-head .page-head-main:has(> .back-link) + .actions { margin-top: 1.95rem; }
 .button.ghost.shell-help-link { color: var(--muted); padding-left: .65rem; padding-right: .75rem; }
+@media (max-width: 860px) {
+  /* The Help link becomes a small round button in the header's top corner. */
+  .page-head.shell-page-head:has(.shell-help-link) { position: relative; }
+  .page-head.shell-page-head:has(.shell-help-link) .page-head-main { padding-right: 2.75rem; }
+  .shell-page-head .button.ghost.shell-help-link { position: absolute; top: 0; right: 0; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); }
+  .shell-page-head .shell-help-link > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .shell-page-head .shell-help-link .ico { width: 18px; height: 18px; }
+  .shell-page-head .actions.page-head-actions:not(:has(> :not(.shell-help-link))) { display: contents; }
+  .shell-page-head .page-head-main { flex-basis: 100%; }
+  .page-head-title > .tone-tile.page-head-tile, .page-head-media, .page-head-media > * { width: 40px !important; height: 40px !important; }
+  .shell-page-head .actions.page-head-actions, .shell-page-head .page-head-main:has(> .back-link) + .actions { margin-top: 0; justify-content: flex-start; width: 100%; }
+}
 
 /* ---------- tasks tray ---------- */
 dialog.shell-tray {
@@ -291,7 +313,7 @@ dialog.modal.shell-wn-dialog { width: min(560px, 94vw); }
 
 /* ---------- help ---------- */
 .shell-help-tools { margin: -.4rem 0 1rem; max-width: 22rem; }
-.shell-help-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: .9rem; }
+.shell-help-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: .9rem; }
 a.card.shell-help-card { display: flex; align-items: flex-start; gap: .8rem; color: var(--text); padding: 1rem 1.05rem; }
 a.card.shell-help-card[hidden] { display: none; }
 .shell-help-card-text { display: grid; gap: .2rem; flex: 1; min-width: 0; }
@@ -326,8 +348,8 @@ a.card.shell-help-card > .ico { color: var(--faint); width: 16px; height: 16px; 
 .card.shell-help-side a:hover { background: var(--panel-2); text-decoration: none; color: var(--text); }
 .card.shell-help-side a .ico { color: var(--muted); width: 16px; height: 16px; }
 @media (max-width: 860px) {
-  .shell-help-layout { grid-template-columns: 1fr; }
+  .shell-help-layout { grid-template-columns: minmax(0, 1fr); }
   .card.shell-help-article { padding: 1.1rem 1.1rem; }
   .card.shell-help-side { position: static; }
-  .shell-help-grid { grid-template-columns: 1fr; }
+  .shell-help-grid { grid-template-columns: minmax(0, 1fr); }
 }

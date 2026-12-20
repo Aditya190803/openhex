@@ -116,7 +116,7 @@ export function pickISO() {
             h('p.hint', 'If you know where the file is, type its full path. It starts with /mnt/ and the pool name.'), typed))],
       actions: [{ label: 'Use typed path', onclick: () => {
         const p = typed.value.trim();
-        if (!p.startsWith('/mnt/') || !/\.(iso|img)$/i.test(p)) { toast('Type a path that starts with /mnt/ and ends in .iso', 'error'); return false; }
+        if (!p.startsWith('/mnt/') || !/\.(iso|img)$/i.test(p)) { toast('Type a path that starts with /mnt/ and ends in .iso or .img.', 'error'); return false; }
         chosen = p; resolve(p); return true;
       } }],
     });

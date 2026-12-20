@@ -22,7 +22,7 @@
 .sh-stat-value { font-size: 1.45rem; font-weight: 700; letter-spacing: -.025em; font-variant-numeric: tabular-nums; line-height: 1.2; }
 .sh-stat-note { font-size: .78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.sh-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.25rem; align-items: start; }
+.sh-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.25rem; align-items: stretch; }
 .card.sh-card { display: flex; flex-direction: column; gap: .95rem; padding: 1.15rem 1.2rem 1rem; transition: border-color .15s, box-shadow .15s; }
 .sh-card:hover { border-color: var(--line-strong); box-shadow: var(--shadow-md); }
 .sh-card.sh-off .sh-folder-tile { filter: grayscale(1); opacity: .7; }
@@ -44,6 +44,7 @@ a.sh-folder-tile:hover { text-decoration: none; border-color: var(--line-strong)
 
 .sh-space { display: grid; gap: .45rem; }
 .sh-space-line { display: flex; align-items: baseline; gap: .4rem; flex-wrap: wrap; font-size: .84rem; }
+.sh-space-line > .muted { flex: 1 1 10rem; min-width: 0; }
 .sh-space-used { font-size: 1.02rem; font-weight: 680; color: var(--text); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .sh-space-pct { margin-left: auto; font-weight: 620; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .sh-space .meter { margin: 0; height: 7px; }
@@ -70,7 +71,7 @@ a.sh-folder-tile:hover { text-decoration: none; border-color: var(--line-strong)
 .sh-how > summary:hover { color: var(--accent); }
 .sh-how > summary:hover .ico { color: var(--accent); }
 .sh-how[open] > summary { color: var(--text); margin-bottom: .2rem; }
-.sh-card-foot { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; border-top: 1px solid var(--line); margin: 0 -1.2rem; padding: .8rem 1.2rem 0; }
+.sh-card-foot { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; border-top: 1px solid var(--line); margin: auto -1.2rem 0; padding: .8rem 1.2rem 0; }
 .sh-card-foot > a:hover { text-decoration: none; }
 .sh-buttons { display: flex; gap: .1rem; flex-wrap: wrap; justify-content: flex-end; }
 .sh-buttons button.ghost { color: var(--muted); }
@@ -303,7 +304,7 @@ button.sh-more:hover, button.sh-more[aria-expanded="true"] { color: var(--text);
 .sh-sel .sh-icon { background: var(--panel); }
 
 /* picture grid */
-.sh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 1rem .9rem; }
+.sh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 1rem .9rem; }
 .sh-tile { position: relative; display: flex; flex-direction: column; min-width: 0; border-radius: 12px; }
 button.sh-tile-main {
   display: flex; flex-direction: column; align-items: stretch; gap: .5rem; padding: 0; text-align: left; white-space: normal;
@@ -455,17 +456,20 @@ button.sh-up-retry { color: var(--text-2); }
 
 /* ---------- narrow screens ---------- */
 @media (max-width: 1100px) {
-  .sh-facts { grid-template-columns: 1fr 1fr; }
+  .sh-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sh-facts > :last-child { grid-column: 1 / -1; }
 }
 @media (max-width: 960px) {
-  .sh-list { grid-template-columns: 1fr; }
+  .sh-list { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
-  .sh-stats { grid-template-columns: 1fr; gap: .6rem; }
-  .card.sh-stat { padding: .8rem 1rem; }
-  .sh-stat-value { font-size: 1.25rem; }
-  .sh-facts { grid-template-columns: 1fr; }
+  .sh-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+  .card.sh-stat .tone-tile { display: none; }
+  .sh-stat-value { font-size: 1.15rem; }
+  .sh-stat-note { white-space: normal; }
+  .card.sh-stat { padding: .7rem .75rem; }
+  .sh-stat-value { font-size: 1.15rem; }
+  .sh-facts { grid-template-columns: minmax(0, 1fr); }
   .sh-card-top { grid-template-columns: auto minmax(0, 1fr); }
   .sh-pills { grid-column: 1 / -1; justify-content: flex-start; }
   .sh-pills:empty { display: none; }
@@ -475,7 +479,7 @@ button.sh-up-retry { color: var(--text-2); }
   .sh-head-title { gap: .8rem; align-items: flex-start; }
   .sh-folder-big { width: 48px; height: 48px; border-radius: 14px; }
   .sh-folder-big .ico { width: 24px; height: 24px; }
-  .sh-two, .sh-checks { grid-template-columns: 1fr; }
+  .sh-two, .sh-checks { grid-template-columns: minmax(0, 1fr); }
   .sh-indent, .row.sh-limit { margin-left: 0; }
   .sh-danger-row { flex-direction: column; align-items: flex-start; gap: .6rem; }
   .sh-adv-content { padding-left: 0; }
@@ -518,8 +522,8 @@ button.sh-up-retry { color: var(--text-2); }
   .sh-table td { padding: .5rem .4rem; }
   .sh-foot { padding: .6rem .7rem; }
   .sh-browser-note { padding: 0 .7rem .7rem; }
-  .sh-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: .8rem .7rem; }
-  .kv.sh-props { grid-template-columns: 1fr; gap: .15rem; }
+  .sh-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 130px), 1fr)); gap: .8rem .7rem; }
+  .kv.sh-props { grid-template-columns: minmax(0, 1fr); gap: .15rem; }
   .sh-props dt { margin-top: .45rem; font-size: .8rem; }
   .sh-props dt:first-child { margin-top: 0; }
   .sh-menu { min-width: 14rem; }
@@ -527,3 +531,12 @@ button.sh-up-retry { color: var(--text-2); }
 
 /* Parts that are switched off stay hidden whatever their display. */
 .sh-people[hidden], .sh-indent[hidden], .sh-limit[hidden], .sh-nfs-box[hidden] { display: none !important; }
+
+/* Finding a folder on a box with many of them. */
+.sh-find { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem .75rem; margin: 0 0 1rem; }
+.sh-find-box { position: relative; flex: 1 1 18rem; max-width: 26rem; }
+.sh-find-box .ico { position: absolute; left: .75rem; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--muted); pointer-events: none; }
+.sh-find-box input { padding-left: 2.2rem; }
+.sh-find select { width: auto; max-width: min(18rem, 100%); }
+.sh-find-count { margin-left: auto; }
+.sh-find-none { flex-basis: 100%; margin: .5rem 0 0; }

@@ -100,7 +100,7 @@ export default {
         panel.hidden = !open;
         customise.setAttribute('aria-expanded', String(open));
         if (open) panel.querySelector('input')?.focus();
-      } }, icon('sliders-horizontal'), 'Customise');
+      } }, icon('sliders-horizontal'), 'Customize');
 
     mount(page,
       h('section.home-hero.' + tone,
@@ -167,9 +167,9 @@ function customisePanel(page) {
     });
     return h('label.home-cust-row', h('span.home-cust-ico', icon(ic)), h('span.home-cust-label', label), switchFor(input));
   });
-  const panel = h('section.card.home-customise#home-customise', { 'aria-label': 'Customise Home', hidden: true },
+  const panel = h('section.card.home-customise#home-customise', { 'aria-label': 'Customize the home page', hidden: true },
     h('div.card-head',
-      h('div', h('h2', 'Customise Home'), h('p.home-cust-sub', 'Choose which cards show. This follows you to any browser you sign in from.')),
+      h('div', h('h2', 'Customize the home page'), h('p.home-cust-sub', 'Choose which cards show. This follows you to any browser you sign in from.')),
       h('div.home-cust-actions',
         h('button.small.ghost', { type: 'button', onclick: () => {
           hidden.clear();
@@ -196,21 +196,61 @@ async function dismissAlert(id, refresh) {
   refresh();
 }
 
+// The same problem raised several times (one per folder, say) shows once, with
+// a count. A long list shows the worst few and a button for the rest.
+const ATT_SHOWN = 6;
+let attOpen = false;
+
+function groupAttention(items) {
+  const groups = new Map();
+  for (const a of items) {
+    const key = `${a.text}\u0000${a.hint || ''}\u0000${a.link || ''}`;
+    if (!groups.has(key)) groups.set(key, { ...a, ids: [], count: 0 });
+    const g = groups.get(key);
+    g.count++;
+    if (a.alert_id) g.ids.push(a.alert_id);
+  }
+  return [...groups.values()];
+}
+
+async function dismissAll(ids, refresh) {
+  if (ids.length === 1) return dismissAlert(ids[0], refresh);
+  for (const id of ids) await post(`/api/system/alerts/${encodeURIComponent(id)}/dismiss`);
+  toast(`${ids.length} alerts dismissed. You can bring them back from Activity.`);
+  refresh();
+}
+
 function attentionCard(items, tone, refresh) {
   if (!items.length) return null;
+  const groups = groupAttention(items);
+  const row = (a) => h('li.home-att',
+    h('span.home-att-dot.' + a.tone, { 'aria-hidden': 'true' }),
+    h('div.home-att-body',
+      h('p.home-att-text', a.text, a.count > 1 ? h('span.home-att-times', ` ${a.count} times`) : null),
+      a.hint ? h('p.home-att-hint', a.hint) : null,
+      detailsBox(a.details, 'home-details')),
+    h('div.home-att-actions',
+      a.ids.length ? h('button.small.ghost', { type: 'button', onclick: action(() => dismissAll(a.ids, refresh)) }, a.ids.length > 1 ? 'Dismiss all' : 'Dismiss') : null,
+      a.link ? link(a.link, h('span.button.small', 'Look', icon('chevron-right'))) : null));
+  const list = h('ul.list.home-att-list', groups.slice(0, ATT_SHOWN).map(row));
+  const rest = groups.slice(ATT_SHOWN);
+  const more = rest.length ? h('button.link.home-att-more', { type: 'button', 'aria-expanded': 'false', onclick: () => {
+    attOpen = !attOpen;
+    paint();
+  } }) : null;
+  const paint = () => {
+    if (!more) return;
+    list.querySelectorAll('.home-att-extra').forEach((li) => li.remove());
+    if (attOpen) rest.forEach((a) => { const li = row(a); li.classList.add('home-att-extra'); list.append(li); });
+    more.setAttribute('aria-expanded', String(attOpen));
+    mount(more, icon(attOpen ? 'chevron-down' : 'chevron-right'), attOpen ? 'Show fewer' : `Show ${rest.length} more`);
+  };
+  paint();
   return h('section.card.home-attention',
     h('div.card-head',
       h('div.card-title', h('span.tone-tile.' + tone, icon('triangle-alert')), h('h2', 'Needs your attention')),
       h('span.count-badge.' + tone, String(items.length))),
-    h('ul.list.home-att-list', items.map((a) => h('li.home-att',
-      h('span.home-att-dot.' + a.tone, { 'aria-hidden': 'true' }),
-      h('div.home-att-body',
-        h('p.home-att-text', a.text),
-        a.hint ? h('p.home-att-hint', a.hint) : null,
-        detailsBox(a.details, 'home-details')),
-      h('div.home-att-actions',
-        a.alert_id ? h('button.small.ghost', { type: 'button', onclick: action(() => dismissAlert(a.alert_id, refresh)) }, 'Dismiss') : null,
-        a.link ? link(a.link, h('span.button.small', 'Look', icon('chevron-right'))) : null)))));
+    list, more);
 }
 
 // ---- live numbers ----
@@ -423,10 +463,23 @@ function servicesCard(d) {
       countTile(d.vms, 'virtual machine', 'virtual machines', 'monitor', '/vms')),
     d.network.length ? h('div.home-net',
       h('div.row.spread', h('h3', 'Network'), link('/system/network', 'Settings')),
-      h('ul.list.home-counts', d.network.map((n) => h('li',
-        h('span.dot.' + (n.link ? 'ok' : 'muted'), { 'aria-hidden': 'true' }),
+      // Connected ports first; ports with no cable are summed up in one line.
+      h('ul.list.home-counts', d.network.filter((n) => n.link).slice(0, 4).map((n) => h('li',
+        h('span.dot.ok', { 'aria-hidden': 'true' }),
         h('span.grow', h('strong', n.name), ' ',
-          h('span.muted', n.link ? `${n.speed || 'connected'}${n.addresses.length ? ' · ' + n.addresses.join(', ') : ''}` : 'not connected')))))) : null);
+          h('span.muted', `${n.speed || 'connected'}${n.addresses.length ? ' · ' + n.addresses.join(', ') : ''}`)))),
+        netRest(d.network))) : null);
+}
+
+function netRest(ports) {
+  const up = ports.filter((n) => n.link);
+  const hidden = up.length > 4 ? up.length - 4 : 0;
+  const down = ports.filter((n) => !n.link);
+  if (!hidden && !down.length) return null;
+  const parts = [];
+  if (hidden) parts.push(`${hidden} more connected`);
+  if (down.length) parts.push(down.length === 1 ? `${down[0].name} not connected` : `${down.length} ports not connected`);
+  return h('li', h('span.dot.muted', { 'aria-hidden': 'true' }), h('span.grow.muted', parts.join(' · ')));
 }
 
 function factsCard(d) {

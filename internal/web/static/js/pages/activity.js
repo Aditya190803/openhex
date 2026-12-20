@@ -152,8 +152,7 @@ function head() {
   const settings = link('/system/alerts', icon('bell'), h('span', 'Alert settings'));
   settings.className = 'button ghost';
   const text = 'What happened on your NAS: problems, changes, apps, backups and updates.';
-  if (typeof ui.pageHead === 'function') return ui.pageHead({ title: 'Activity', text, icon: 'bell', actions: [settings, mark] });
-  return h('div.page-head', h('div', h('h1', 'Activity'), h('p', text)), h('div.actions', settings, mark));
+  return ui.pageHead({ title: 'Activity', text, icon: 'bell', actions: [settings, mark] });
 }
 
 function filters() {
