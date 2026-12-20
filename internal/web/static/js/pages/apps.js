@@ -15,7 +15,7 @@ import { renderRemote } from './apps/remote.js';
 export default {
   path: '/apps',
   title: 'Apps',
-  icon: '▦',
+  icon: 'layout-grid',
   nav: true,
   async render(el, ctx) {
     const [section, name] = ctx.parts || [];

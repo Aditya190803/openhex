@@ -9,7 +9,7 @@ const namePattern = /^[A-Za-z][A-Za-z0-9_.:-]*$/;
 export default {
   path: '/setup',
   title: 'Set up storage',
-  icon: '✦',
+  icon: 'sparkles',
   nav: false,
   async render(el) {
     const info = await get('/api/storage/setup');

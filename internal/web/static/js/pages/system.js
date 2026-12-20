@@ -37,7 +37,7 @@ const routes = {
 export default {
   path: '/system',
   title: 'Settings',
-  icon: '⚙',
+  icon: 'settings',
   nav: true,
   async render(el, ctx) {
     const [section] = ctx.parts || [];

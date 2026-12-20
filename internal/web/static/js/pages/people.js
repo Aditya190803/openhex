@@ -12,7 +12,7 @@ import { renderMe } from './people/me.js';
 export default {
   path: '/people',
   title: 'People',
-  icon: '☺',
+  icon: 'users',
   nav: true,
   async render(el, ctx) {
     const [section, name] = ctx.parts || [];

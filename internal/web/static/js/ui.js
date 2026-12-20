@@ -1,6 +1,9 @@
 // Shared helpers for every OpenHex page. Keep pages free of inline styles and
 // inline event handlers: the server's Content-Security-Policy blocks them.
 
+import { icon } from './icons.js';
+export { icon };
+
 // h('div.card#main', {onclick: fn, title: 'x'}, child, 'text', [more]) builds DOM.
 // Children may be strings, nodes, arrays, null or false. Text is never parsed as HTML.
 export function h(tag, attrs, ...children) {
@@ -196,9 +199,12 @@ export function meter(used, total) {
   return m;
 }
 
-// Empty-state block.
+// Empty-state block. empty('No apps yet', 'Text', button) or, with an icon,
+// empty({ icon: 'layout-grid', title: 'No apps yet' }, 'Text', button).
 export function empty(title, text, ...actions) {
-  return h('div.empty', h('h3', title), text ? h('p.muted', text) : null, actions.length ? h('div.actions', actions) : null);
+  const ic = typeof title === 'object' && title && !(title instanceof Node) ? title.icon : null;
+  const t = ic ? title.title : title;
+  return h('div.empty', ic ? h('div.empty-ico', icon(ic)) : null, h('h3', t), text ? h('p.muted', text) : null, actions.length ? h('div.actions', actions) : null);
 }
 
 // Loading placeholder while a page fetches data.

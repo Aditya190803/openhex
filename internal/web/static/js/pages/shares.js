@@ -7,7 +7,7 @@ import { renderFolder } from './shares/folder.js';
 export default {
   path: '/shares',
   title: 'Shared folders',
-  icon: '▤',
+  icon: 'folder-open',
   nav: true,
   async render(el, ctx) {
     const [name, ...rest] = ctx.parts || [];

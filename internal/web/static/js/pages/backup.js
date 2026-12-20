@@ -19,7 +19,7 @@ const sections = { buddy: renderBuddy, local: renderLocal, restore: renderRestor
 export default {
   path: '/backup',
   title: 'Backups',
-  icon: '⟲',
+  icon: 'history',
   nav: true,
   async render(el, ctx) {
     const [section, ...rest] = ctx.parts || [];
