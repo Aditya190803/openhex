@@ -1,141 +1,144 @@
-/* Virtual machine pages (/vms, /vms/new, /vms/<id>). See DESIGN.md: plain
-   sections, lists for things, a dot and a word for state, one accent for actions.
-   app.css loads after this file, so rules that change base classes are compound. */
+/* Virtual machine pages (/vms, /vms/new, /vms/<id>). Layout only: cards,
+   tables, lists, badges, buttons and menus come from the kit (css/app.css). */
 
-/* ---------- sections ---------- */
-.vm-section { margin-top: 2rem; }
-.vm-section > h2, .vm-section-head h2 { margin: 0 0 .75rem; }
-.vm-section > p { max-width: 68ch; }
-.vm-section-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .75rem; flex-wrap: wrap; }
-.vm-section-head h2 { margin: 0; }
-.vm-lead { color: var(--muted); max-width: 68ch; margin: -.25rem 0 .9rem; }
-.vm-note { font-size: .875rem; color: var(--muted); margin: .6rem 0 0; }
-.vm-buttons { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin-top: .5rem; }
 .vm-detail { color: var(--text-2); }
-code.vm-path { font-size: .875rem; overflow-wrap: anywhere; background: none; padding: 0; color: var(--text); }
+code.vm-path { font-family: var(--mono); font-size: 13px; background: none; padding: 0; color: var(--text); overflow-wrap: anywhere; }
+.vm-mono { font-family: var(--mono); font-size: 12px; line-height: 16px; color: var(--muted); }
+.vm-meta { font-variant-numeric: tabular-nums; }
 
-/* ---------- lists of things (VMs, containers, disc, hardware) ---------- */
-.card.vm-panel { padding: 0 1.25rem; }
-ul.list.vm-list > li { padding: .85rem 0; gap: .75rem 1.25rem; flex-wrap: nowrap; align-items: center; }
-.vm-item-main { flex: 1 1 auto; min-width: 0; display: grid; gap: .1rem; }
-.vm-item-main > a { justify-self: start; }
-.vm-item-name { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
-a .vm-item-name { color: var(--accent); }
-.vm-item-sub { font-size: .875rem; color: var(--muted); overflow-wrap: anywhere; }
-.vm-item-size { flex: 0 0 9.5rem; font-size: .875rem; color: var(--text-2); white-space: nowrap; }
-.vm-item-state { flex: 0 0 8rem; }
-.vm-item-act { flex: none; display: flex; gap: .5rem; justify-content: flex-end; min-width: 6rem; }
-.vm-cols .vm-item-act { flex: 0 0 6.5rem; }
-.vm-row-ico { flex: none; display: grid; place-items: center; color: var(--muted); align-self: flex-start; padding-top: .15rem; }
-.vm-row-ico .ico { width: 20px; height: 20px; }
-
-/* ---------- facts (size and start-up, the wizard's last step) ---------- */
-dl.vm-facts { display: grid; grid-template-columns: minmax(9rem, max-content) minmax(0, 1fr); margin: 0; }
-dl.vm-facts dt, dl.vm-facts dd { padding: .7rem 0; border-bottom: 1px solid var(--line); margin: 0; }
-dl.vm-facts dt { color: var(--muted); padding-right: 2rem; }
-dl.vm-facts dd { color: var(--text); overflow-wrap: anywhere; }
-dl.vm-facts dt:last-of-type, dl.vm-facts dd:last-of-type { border-bottom: 0; }
-.vm-step dl.vm-facts { margin: .25rem 0 1rem; }
-
-/* ---------- deleting ---------- */
-.vm-section.vm-danger { margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
-.vm-danger h2 { font-size: 1rem; }
-.vm-danger > p { margin: 0 0 .25rem; }
-button.vm-delete { color: var(--bad); border-color: var(--bad-line); }
-button.vm-delete:hover { background: var(--bad-bg); border-color: var(--bad); }
-
-/* ---------- menus (More, Add hardware) ---------- */
-details.vm-menu { position: relative; display: inline-block; }
-details.vm-menu > summary { list-style: none; gap: .35rem; }
-details.vm-menu > summary::before { display: none; }
-details.vm-menu > summary .ico { width: 15px; height: 15px; color: var(--muted); transition: transform .15s var(--ease); }
-details.vm-menu[open] > summary .ico { transform: rotate(180deg); }
-.vm-menu-list {
-  position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 15rem;
-  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
-  box-shadow: var(--shadow-lg); padding: .3rem; display: grid;
+/* ---------- list: the table ---------- */
+.vm-os { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; background: var(--hover); color: var(--muted); }
+.vm-os .ico { width: 18px; height: 18px; }
+.vm-name { display: grid; gap: 1px; min-width: 0; }
+.vm-name > a, .vm-name-text { font-weight: 500; color: var(--text); justify-self: start; overflow-wrap: anywhere; }
+.vm-name > a:hover { color: var(--accent); text-decoration: none; }
+.vm-sub { font-size: 13px; line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
+.vm-table td { height: 60px; }
+.vm-table .vm-col-size { width: 7.5rem; white-space: nowrap; color: var(--text-2); }
+.vm-table .vm-col-state { width: 9rem; }
+.vm-table .vm-col-act { width: 1%; text-align: right; white-space: nowrap; }
+.vm-table .vm-phone-size { display: none; }
+@media (max-width: 640px) {
+  .vm-table .vm-col-size, .vm-table .vm-col-state { display: none; }
+  .vm-table .vm-phone-size { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+  .vm-table td { padding-top: 12px; padding-bottom: 12px; }
+  .vm-table .cell-media { align-items: flex-start; }
 }
-button.vm-menu-item {
-  justify-content: flex-start; text-align: left; border: 0; background: none; border-radius: var(--radius-sm);
-  font-weight: 500; padding: .5rem .65rem; color: var(--text);
+
+/* ---------- one virtual machine ---------- */
+.vm-head-icon { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); }
+.vm-head-icon .ico { width: 20px; height: 20px; }
+.vm-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+.vm-detail-grid > :nth-child(n + 3) { grid-column: 1 / -1; }
+@media (max-width: 960px) { .vm-detail-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* the screen: a dark panel shaped like a small display */
+.vm-screen-card .card-body { display: grid; gap: 12px; align-content: start; }
+.vm-screen {
+  display: grid; place-items: center; align-content: center; gap: 8px; min-height: 168px; padding: 20px;
+  border-radius: 8px; background: #16181c; color: #9aa0ab; text-align: center;
 }
-button.vm-menu-item:hover, button.vm-menu-item:focus-visible { background: var(--sunken); }
-button.vm-menu-item.danger-text { color: var(--bad); }
-@media (prefers-reduced-motion: no-preference) {
-  details.vm-menu[open] > .vm-menu-list { animation: vm-menu-in .15s var(--ease); }
-}
-@keyframes vm-menu-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.vm-screen.on { background: #0f1f1e; color: #b6dcd8; }
+.vm-screen-ico .ico { width: 24px; height: 24px; }
+.vm-screen-state { font-size: 13px; line-height: 18px; font-weight: 500; }
+.vm-screen > .button, .vm-screen > button { margin-top: 4px; }
+.vm-screen > button:not(.primary) { background: #23262c; border-color: #383b42; color: #ededf0; box-shadow: none; }
+.vm-card-note { margin: 0; font-size: 13px; line-height: 18px; color: var(--muted); }
+
+/* deleting: a row in its own card */
+.vm-danger { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; }
+.vm-danger-text { flex: 1 1 20rem; min-width: 0; }
+.vm-danger-text h2 { margin: 0; color: var(--bad); }
+.vm-danger-text p { margin: 2px 0 0; color: var(--muted); font-size: 13px; line-height: 18px; }
+.danger-zone button.vm-delete { border-color: var(--bad-line); }
 
 /* ---------- dialogs ---------- */
-.vm-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1rem; align-items: start; }
-.vm-choices { display: grid; gap: .5rem; margin: .5rem 0 1rem; }
-label.choice.vm-opt { display: flex; gap: .75rem; align-items: flex-start; margin: 0; }
-label.choice.vm-opt input { margin: .2rem 0 0; }
-.vm-opt-text { display: grid; gap: .15rem; min-width: 0; }
-.vm-opt-text strong { font-weight: 600; }
-.vm-dialog .choice.vm-opt + .choice.vm-opt { margin-top: .5rem; }
-.vm-sub { font-size: 1rem; margin: 1.25rem 0 .5rem; }
-
-ul.list.vm-pass > li { padding: .65rem 0; }
-.vm-pass-pick { display: flex; gap: .75rem; align-items: flex-start; cursor: pointer; width: 100%; }
-.vm-pass-pick input { margin-top: .2rem; }
-.vm-pass-text { display: grid; gap: .15rem; min-width: 0; }
-.vm-mono { font-family: var(--mono); font-size: .8125rem; color: var(--muted); }
-.vm-problem { font-size: .875rem; color: var(--bad); }
-.vm-unavailable .vm-pass-pick { cursor: not-allowed; }
+.vm-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; align-items: start; }
+.vm-choices { display: grid; gap: 8px; }
+label.choice.vm-opt { display: flex; gap: 12px; align-items: flex-start; margin: 0; }
+label.choice.vm-opt input { margin: 2px 0 0; }
+.vm-opt-text { display: grid; gap: 2px; min-width: 0; }
+.vm-opt-text strong { font-weight: 500; color: var(--text); }
+.vm-opt-text .hint { font-size: 13px; line-height: 18px; }
+.modal-body > .choice.vm-opt + .choice.vm-opt { margin-top: 8px; }
+.vm-pass { display: grid; gap: 8px; margin-top: 12px; }
+.vm-problem { font-size: 13px; line-height: 18px; color: var(--bad); }
+.vm-unavailable { cursor: not-allowed; background: var(--panel-2); }
 .vm-unavailable strong { color: var(--muted); }
+.vm-add-body > p { margin: 0 0 16px; }
+.vm-add-body > .notice { margin: 0 0 16px; }
 
 /* installer file picker */
-.vm-where { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; padding-bottom: .5rem; border-bottom: 1px solid var(--line); }
-.vm-where p { margin: 0; font-weight: 600; }
-ul.list.vm-rows > li { padding: .6rem 0; flex-wrap: nowrap; }
-.vm-row-text { flex: 1; min-width: 0; display: grid; }
-.vm-row-name { overflow-wrap: anywhere; }
-.vm-row-sub { font-size: .875rem; color: var(--muted); }
-.vm-manual { margin-top: 1rem; }
-.vm-manual-body { padding-top: .5rem; }
+.vm-where { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.vm-where-text { display: grid; gap: 2px; min-width: 0; }
+.vm-where-text strong { color: var(--text); font-weight: 600; }
+.vm-picker-list { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; max-height: 340px; overflow-y: auto; }
+.vm-picker-list .list { --row-x: 14px; }
+.vm-picker-list .list-row { min-height: 52px; }
+.vm-picker-empty { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 18px; }
+.vm-manual { margin-top: 16px; }
+.vm-manual-body { padding-top: 10px; display: grid; gap: 6px; }
 
 /* ---------- wizard ---------- */
-.vm-wizard { max-width: 46rem; }
-.card.vm-step { padding: 1.5rem; }
-.card.vm-step > h2 { margin: 0 0 .5rem; font-size: 1.125rem; }
-.vm-group + .vm-group, .vm-step .field + .vm-group { margin-top: .5rem; }
-.vm-iso-help p { margin-top: 0; }
-ol.vm-howto { margin: .25rem 0 1.25rem; padding-left: 1.4rem; display: grid; gap: .35rem; }
-ol.vm-howto li { padding-left: .25rem; }
-.vm-iso-pick {
-  display: flex; align-items: center; justify-content: space-between; gap: .75rem 1rem; flex-wrap: wrap;
-  border-top: 1px solid var(--line); padding: .9rem 0 0;
+.vm-wizard { max-width: 760px; }
+.vm-steps { margin-bottom: 16px; }
+.vm-step .card-body > .field:last-child, .vm-step .card-body > .vm-group:last-child { margin-bottom: 0; }
+.vm-step .card-body > .notice { margin: 0; }
+.vm-step-lead { margin: 0 0 8px; color: var(--text-2); }
+
+/* step 1: the presets as option cards */
+.vm-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+label.choice.vm-preset {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "ico radio" "name name" "help help" "spec spec";
+  align-content: start; gap: 4px; margin: 0; padding: 16px; border-radius: 10px;
 }
-.vm-iso-pick .vm-buttons { margin-top: 0; }
-.vm-advanced { margin-top: .75rem; }
-.vm-advanced > summary { margin-bottom: .6rem; }
-.vm-wizard-nav { justify-content: space-between; align-items: center; border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1rem; }
-.vm-wizard-nav-end { display: flex; gap: .5rem; }
-.vm-step .error:empty { display: none; }
+.vm-preset > input { grid-area: radio; margin: 0; }
+.vm-preset-ico { grid-area: ico; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 9px; background: var(--hover); color: var(--muted); margin-bottom: 8px; transition: color var(--t), background var(--t); }
+.vm-preset-ico .ico { width: 20px; height: 20px; }
+.vm-preset:has(input:checked) .vm-preset-ico { background: var(--accent-soft); color: var(--accent); }
+.vm-preset-name { grid-area: name; font-size: 14px; line-height: 20px; font-weight: 600; }
+.vm-preset-help { grid-area: help; font-size: 13px; line-height: 18px; color: var(--text-2); }
+.vm-preset-spec { grid-area: spec; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* step 2: how to get an installer, then the picked file as a row */
+ol.vm-howto { margin: 0; padding-left: 20px; display: grid; gap: 4px; color: var(--text-2); }
+ol.vm-howto li { padding-left: 4px; }
+.card > .list.vm-iso-pick { border-top: 1px solid var(--line); }
+
+/* steps 3 and 4: groups of fields */
+fieldset.vm-group { border: 0; border-radius: 0; padding: 0; margin: 0 0 20px; min-width: 0; }
+fieldset.vm-group + fieldset.vm-group { border-top: 1px solid var(--line); padding-top: 20px; }
+fieldset.vm-group > legend { float: left; width: 100%; padding: 0; margin: 0 0 12px; font-size: 14px; line-height: 20px; font-weight: 600; }
+fieldset.vm-group > legend + * { clear: both; }
+.vm-group .vm-choices + .vm-fields { margin-top: 16px; }
+.vm-group .vm-fields .field { margin-bottom: 0; }
+.vm-advanced { margin-top: 12px; }
+.vm-advanced > summary { margin-bottom: 10px; font-size: 13px; }
+
+/* the foot: Cancel, the problem if any, Back and Next */
+.vm-msg-slot { flex: 1; min-width: 0; display: flex; justify-content: flex-end; }
+.vm-msg { margin: 0; min-height: 0; text-align: right; }
+.vm-msg:empty { display: none; }
 
 /* ---------- phones ---------- */
 @media (max-width: 760px) {
-  ul.list.vm-list > li { flex-wrap: wrap; }
-  .vm-item-main { flex: 1 1 100%; }
-  .vm-row-ico + .vm-item-main { flex: 1 1 calc(100% - 2.5rem); }
-  .vm-item-size { flex: 0 1 auto; }
-  .vm-item-state { flex: 1 1 auto; }
-  .vm-item-act, .vm-cols .vm-item-act { min-width: 0; flex: none; }
-  dl.vm-facts { grid-template-columns: minmax(0, 1fr); }
-  dl.vm-facts dt { padding: .65rem 0 0; border-bottom: 0; font-size: .875rem; }
-  dl.vm-facts dd { padding: .1rem 0 .65rem; }
-  dl.vm-facts dt:last-of-type { border-bottom: 0; }
   .vm-fields { grid-template-columns: minmax(0, 1fr); }
-  .card.vm-step { padding: 1rem; }
-  .vm-wizard-nav {
-    position: sticky; bottom: calc(var(--tabbar-h) + var(--safe-b)); background: var(--panel);
-    margin: 1rem -1rem -1rem; padding: .75rem 1rem; border-radius: 0 0 var(--radius) var(--radius);
-  }
-  .vm-menu-list { right: auto; left: 0; }
-  .vm-section-head .vm-menu-list, .page-head-actions .vm-menu-list { left: auto; right: 0; }
+  .vm-presets { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  label.choice.vm-preset { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "ico name radio" "ico help help" "ico spec spec"; column-gap: 12px; padding: 14px; }
+  .vm-preset-ico { margin-bottom: 0; }
+  .vm-preset-spec { margin-top: 4px; padding-top: 0; border-top: 0; }
+  .vm-steps li:not(.current) { font-size: 0; gap: 0; padding: 0 2px; }
+  .vm-step .list-sub { white-space: normal; overflow: visible; }
+  .vm-step > .card-foot { position: sticky; bottom: calc(var(--tabbar-h) + var(--safe-b)); z-index: 2; }
+  .vm-msg-slot { order: -1; flex-basis: 100%; justify-content: flex-start; }
+  .vm-msg { text-align: left; }
 }
-@media (max-width: 760px) {
-  .vm-row-ico ~ .vm-item-size, .vm-row-ico ~ .vm-item-act { margin-left: 2rem; }
-  .vm-row-ico ~ .vm-item-size + .vm-item-act { margin-left: 0; }
+.vm-picker-list .list > li:has(> button.list-row) { padding: 0; min-height: 0; }
+.vm-picker-list .list > li > button.list-row { border-top: 0; min-height: 52px; }
+@media (max-width: 640px) {
+  .vm-detail-grid .list-sub { white-space: normal; overflow: visible; }
+  .vm-screen { min-height: 120px; }
+}
+@media (max-width: 640px) {
+  .vm-name > a, .vm-name-text { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }

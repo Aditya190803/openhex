@@ -3,12 +3,12 @@
 // anything else as a card with its details and a Download button. PDFs
 // cannot be shown inside OpenHex: its security policy does not let the page
 // embed documents, so they are downloaded instead.
-import { h, get, modal, bytes, ago, icon, toast } from '../../ui.js';
-import { enc, kindIcon, typeLabel, when, netAddress, nasPath, download, copy } from './common.js';
+import { h, get, modal, bytes, ago, toast, kvList } from '../../ui.js';
+import { enc, kindIcon, typeLabel, when, netAddress, nasPath, download, copyField } from './common.js';
 
 // The muted line about what the browser cannot do.
 export function cannotNote(s, howTo) {
-  return h('p.hint.sh-cannot', 'To rename, move or delete files, open ', s.name, ' from a computer. ',
+  return h('p.sh-cannot', 'To rename, move or delete files, open ', s.name, ' from a computer. ',
     howTo ? h('button.link.sh-inline-link', { type: 'button', onclick: howTo }, 'How to connect') : null);
 }
 
@@ -82,13 +82,12 @@ export function properties(s, e, { canRead, howTo } = {}) {
   const net = netAddress(s, e.path);
   const where = nasPath(s, e.path);
   const parent = e.path.includes('/') ? e.path.slice(0, e.path.lastIndexOf('/')) : '';
-  const copyRow = (label, value, what) => [h('dt', label), h('dd.sh-prop-copy', h('code', value),
-    h('button.icon-btn.ghost.small', { type: 'button', title: `Copy ${label.toLowerCase()}`, 'aria-label': `Copy ${label.toLowerCase()}`, onclick: (ev) => copy(value, ev.currentTarget, what) }, icon('copy')))];
+  const copyRow = (label, value, what) => [label, copyField(value, what)];
   const rows = [
-    h('dt', 'Type'), h('dd', typeLabel(e)),
-    e.folder ? null : [h('dt', 'Size'), h('dd', bytes(e.size), e.size >= 1000 ? h('span.muted', ` (${Number(e.size).toLocaleString()} bytes)`) : null)],
-    e.modified ? [h('dt', 'Changed'), h('dd', when(e.modified), h('span.muted', ` (${ago(e.modified)})`))] : null,
-    h('dt', 'In'), h('dd', [s.name, ...(parent ? parent.split('/') : [])].join(' / ')),
+    ['Type', typeLabel(e)],
+    e.folder ? null : ['Size', h('span', bytes(e.size), e.size >= 1000 ? h('span.muted', ` (${Number(e.size).toLocaleString()} bytes)`) : null)],
+    e.modified ? ['Changed', h('span', when(e.modified), h('span.muted', ` (${ago(e.modified)})`))] : null,
+    ['In', [s.name, ...(parent ? parent.split('/') : [])].join(' / ')],
     copyRow('Path on the NAS', where, 'Path copied.'),
     net.windows ? copyRow('Windows address', net.windows, 'Windows address copied.') : null,
     net.other ? copyRow('Mac and Linux address', net.other, 'Address copied.') : null,
@@ -96,8 +95,9 @@ export function properties(s, e, { canRead, howTo } = {}) {
   const actions = [{ label: 'Close', cancel: true }];
   if (!e.folder && canRead && e.kind !== 'link') actions.push({ label: 'Download', primary: true, onclick: async () => { await download(s, e); toast(`Downloading ${e.name}.`); return false; } });
   const dlg = modal({ title: 'Properties', body: [
-    h('div.sh-props-head', kindIcon(e.kind), h('strong.sh-props-name', e.name)),
-    h('dl.kv.sh-props', rows),
+    h('div.sh-props-head', h('span.tone-tile.big', kindIcon(e.kind)),
+      h('div.sh-props-title', h('strong.sh-props-name', e.name), h('span.muted', [typeLabel(e), e.folder ? null : bytes(e.size)].filter(Boolean).join(', ')))),
+    h('div.sh-props', kvList(rows)),
     cannotNote(s, howTo && (() => { dlg.close(); howTo(); })),
   ], actions });
   dlg.el.classList.add('sh-props-dialog');

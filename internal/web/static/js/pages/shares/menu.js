@@ -20,15 +20,15 @@ export function openMenu({ items, heading, note, at, anchor, restore, label = 'A
   closeMenu();
   const buttons = [];
   const list = items.filter(Boolean).map((it) => {
-    if (it === '-') return h('div.sh-menu-sep', { role: 'separator' });
-    const b = h('button.sh-menu-item', { type: 'button', role: 'menuitem', tabindex: '-1',
+    if (it === '-') return h('div.menu-sep.sh-menu-sep', { role: 'separator' });
+    const b = h('button.menu-item.sh-menu-item', { type: 'button', role: 'menuitem', tabindex: '-1',
       onclick: () => { closeMenu(); it.run(); } },
-    h('span.sh-menu-ico', icon(it.icon || 'file')), h('span.sh-menu-label', it.label), it.hint ? h('span.sh-menu-hint', it.hint) : null);
+    icon(it.icon || 'file'), h('span.sh-menu-label', it.label), it.hint ? h('kbd.sh-menu-hint', it.hint) : null);
     buttons.push(b);
     return b;
   });
-  const el = h('div.sh-menu', { role: 'menu', 'aria-label': label },
-    heading ? h('div.sh-menu-head', h('strong', heading.title), heading.sub ? h('span', heading.sub) : null) : null,
+  const el = h('div.menu.sh-menu', { role: 'menu', 'aria-label': label },
+    heading ? h('div.sh-menu-head', h('strong', { title: heading.title }, heading.title), heading.sub ? h('span', heading.sub) : null) : null,
     list,
     note ? h('div.sh-menu-note', note) : null);
   document.body.append(el);

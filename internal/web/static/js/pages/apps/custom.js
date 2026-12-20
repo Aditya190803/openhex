@@ -1,6 +1,6 @@
 // /apps/custom: install a custom app from a Docker Compose file (advanced).
-import { h, mount, get, post, followJob, toast, link, go, field, pageHead } from '../../ui.js';
-import { enc, section } from './common.js';
+import { h, mount, get, post, followJob, toast, link, go, field, pageHead, card, notice, list, listRow } from '../../ui.js';
+import { enc } from './common.js';
 
 const example = `services:
   web:
@@ -19,13 +19,21 @@ export async function renderCustom(el) {
     text: 'For apps that are not in the catalog. Paste a Docker Compose file, as you would use with docker compose up.',
   });
   if (!data.docker.pool) {
-    return mount(el, h('div.apps-page', head, h('div.notice.warn', h('p', 'Apps are not set up yet. ', link('/apps', 'Choose a pool for apps'), ' first.'))));
+    return mount(el, h('div.apps-page', head, notice('warn', ['Apps are not set up yet. ', link('/apps', 'Choose a pool for apps'), ' first.'])));
   }
   const name = h('input', { name: 'app_name', placeholder: 'my-app', required: true, maxlength: 40, pattern: '[a-z]([\\-a-z0-9]*[a-z0-9])?', autocomplete: 'off', spellcheck: 'false' });
   const compose = h('textarea.apps-compose', { name: 'compose', rows: 16, required: true, spellcheck: 'false', placeholder: example });
-  const status = h('div', { role: 'status' });
+  const status = h('div.apps-status', { role: 'status' });
   const btn = h('button.primary', { type: 'submit' }, 'Install');
-  const form = h('form.card.apps-form', { onsubmit: async (e) => {
+  const form = card({
+    tag: 'form', title: 'Docker Compose file', sub: `It installs on the ${data.docker.pool} pool.`, cls: 'apps-custom-form',
+    foot: [h('span.grow', 'TrueNAS checks the file when you install.'), btn],
+  },
+  h('div.apps-custom-name', field('App name', name, 'Lowercase letters, numbers and hyphens, starting with a letter.')),
+  field('Compose file (YAML)', compose,
+    'Use paths under /mnt/<pool>/ for your files, never the hidden ix-apps folder. Publish a port (like "8088:80") to open the app in your browser.'),
+  status);
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
     btn.disabled = true;
     mount(status);
@@ -35,20 +43,22 @@ export async function renderCustom(el) {
       toast(`${reply.app_name} is installed.`);
       go(`/apps/installed/${enc(reply.app_name)}`);
     } catch (err) {
-      mount(status, h('div.notice.warn', h('p', h('strong', 'That did not work. '), err.message)));
+      mount(status, notice('warn', [h('strong', 'That did not work. '), err.message]));
     } finally { btn.disabled = false; }
-  } },
-  h('p.apps-form-intro', `It installs on the ${data.docker.pool} pool.`),
-  field('App name', name, 'Lowercase letters, numbers and hyphens, starting with a letter.'),
-  field('Docker Compose file (YAML)', compose,
-    'Use paths under /mnt/<pool>/ for your files, never the hidden ix-apps folder. Publish a port (like "8088:80") to open the app in your browser.'),
-  status,
-  h('div.apps-form-foot', btn));
-  mount(el, h('div.apps-page', head,
-    form,
-    section('Tips', h('ul.apps-plain-list',
-      h('li', 'Use a shared folder for anything you want to keep, so it survives removing and reinstalling the app.'),
-      h('li', 'Pick a port that no other app uses. Ports below 1024 may already be used by TrueNAS.'),
-      h('li', 'TrueNAS checks the file when you install. If something is wrong, its message shows above the Install button.'),
-      h('li', 'Most common apps are already in the ', link('/apps/catalog', 'app catalog'), ', with their settings filled in.')))));
+  });
+
+  const tip = (ic, title, sub) => {
+    const r = listRow({ media: ic, title, sub });
+    r.querySelector('.list-sub').classList.add('wrap');
+    return r;
+  };
+  const catalogLink = link('/apps/catalog', 'app catalog');
+  const tips = card({ title: 'Tips', cls: 'apps-tips' }, list([
+    tip('folder', 'Keep data in a shared folder', 'So it survives removing and reinstalling the app.'),
+    tip('plug', 'Pick a free port', 'One that no other app uses. Ports below 1024 may already be used by TrueNAS.'),
+    tip('circle-check', 'Checked when you install', 'If something is wrong, the message shows above the Install button.'),
+    tip('layout-grid', 'Look in the catalog first', h('span', 'Most common apps are already in the ', catalogLink, ', with their settings filled in.')),
+  ]));
+
+  mount(el, h('div.apps-page', head, h('div.apps-custom', form, tips)));
 }

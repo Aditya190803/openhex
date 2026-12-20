@@ -12,6 +12,11 @@
 //   skeleton('cards' | 'list' | 'page'), loading(), errorBox(err, retry)
 //   empty({ icon, title }, text, ...buttons), pill, meter, moreList(tag, items, render, { shown })
 //   bytes(n), size(n), num(n, opts), percent(a, b), ago(date), dateTime(d, style)
+// Component kit (DESIGN.md; styles in css/app.css):
+//   card({ title, sub, actions, foot }, ...body)   list(rows), listRow({ href, media, title, sub, side })
+//   badge(tone, text), stat({ label, value, sub }), notice(tone, text, ...actions)
+//   tabs(items, current), segmented(options, value, onPick), kvList(rows), meterRow(used, total, opts)
+//   iconButton(icon, label, onclick), openMenu(anchor, items), sectionHead(title, ...right)
 // Events on window: openhex:changed {method, path} after a write,
 // openhex:navigate, openhex:signed-out {message, reason}, openhex:offline,
 // openhex:online, openhex:prefs {key, value}, openhex:tasks {running}.
@@ -339,16 +344,16 @@ export function action(fn) {
 // ---- page building blocks ----
 
 // pageHead({ title, text, icon, tone, media, badges, back: {href, label}, actions: [nodes], help: 'topic' })
-// The one page header every page uses:
-//   back     a link to the page above, over the title (sub-pages only)
-//   icon     the page's icon in a neutral tile; tone ('ok' | 'warn' | 'bad') colours it only
-//            when the page is about one thing whose health it shows (a pool, a disk)
-//   media    a node shown in place of the tile (an app's icon, a person's avatar)
-//   badges   pills beside the title (status, version)
-//   text     one muted line under the title (a string or nodes)
-//   actions  buttons on the right: secondary ones first, the primary one last
-//   help     a /help topic, shown as a quiet Help link before the actions
+// The one page header every page uses (DESIGN.md "Page head"):
+//   back     a quiet link to the page above, over the title (sub-pages only)
+//   media    a node before the title (an app's icon, a person's avatar)
+//   badges   badges beside the title (status, version); strings become neutral badges
+//   text     one secondary line under the title (a string or nodes)
+//   actions  buttons on the right: secondary ones first, the one primary last
+//   help     a /help topic, shown as a quiet Help button before the actions
+//   icon, tone are accepted for older callers and not drawn.
 export function pageHead({ title, text, icon: ic, tone, media, badges, back, actions = [], help } = {}) {
+  void ic; void tone;
   const acts = [].concat(actions || []).filter(Boolean);
   if (help) {
     const a = link(`/help/${help}`, icon('circle-question-mark'), h('span', 'Help'));
@@ -361,13 +366,11 @@ export function pageHead({ title, text, icon: ic, tone, media, badges, back, act
     backEl = link(back.href, back.label || 'Back');
     backEl.className = 'back-link';
   }
-  const t = ['ok', 'warn', 'bad'].includes(tone) ? '.' + tone : '';
-  const lead = media ? h('span.page-head-media', media) : null; void ic; void t;
-  const pills = [].concat(badges || []).filter(Boolean);
+  const pills = [].concat(badges || []).filter(Boolean).map((b) => (typeof b === 'string' ? badge('neutral', b) : b));
   return h('div.page-head.shell-page-head',
     h('div.page-head-main',
       backEl,
-      h('div.page-head-title', lead,
+      h('div.page-head-title', media ? h('span.page-head-media', media) : null,
         h('div.page-head-text',
           h('div.page-head-name', h('h1', title), pills.length ? h('span.page-head-badges', pills) : null),
           text ? h('p.page-head-desc', text) : null))),
@@ -402,18 +405,18 @@ export function moreList(tag, items, render, { shown = 8 } = {}) {
 }
 
 // skeleton('cards' | 'list' | 'page'): grey shapes where content is about to
-// appear, shaped like the page head and the flat lists most pages show.
+// appear, shaped like a page head and the cards most pages show.
 export function skeleton(kind = 'page') {
   const bar = (cls) => h('span.sk.' + cls);
   const widths = ['sk-w40', 'sk-w60', 'sk-w50', 'sk-w70', 'sk-w40', 'sk-w60'];
-  const list = (n) => h('div.sk-list', Array.from({ length: n }, (_, i) =>
-    h('div.sk-row', h('div.sk-col', bar(widths[i % widths.length]), bar('sk-w30.sk-thin')), bar('sk-status'))));
+  const rows = (n) => Array.from({ length: n }, (_, i) =>
+    h('div.sk-row', bar('sk-dot'), h('div.sk-col', bar(widths[i % widths.length]), bar('sk-w30.sk-thin')), bar('sk-status')));
   const head = () => h('div.sk-head', bar('sk-title'), bar('sk-line'));
-  const section = (n) => h('div.sk-section', bar('sk-heading'), list(n));
+  const card = (n) => h('div.sk-card', h('div.sk-card-head', bar('sk-heading')), rows(n));
   const parts = {
-    cards: () => [head(), section(4)],
-    list: () => [head(), list(6)],
-    page: () => [head(), section(3), section(2)],
+    cards: () => [head(), h('div.sk-grid', card(3), card(3)), card(2)],
+    list: () => [head(), card(6)],
+    page: () => [head(), h('div.sk-grid', card(3), card(3)), card(2)],
   };
   return h('div.skeleton.loading', { 'aria-busy': 'true' }, h('span.sr-only', 'Loading…'), (parts[kind] || parts.page)());
 }
@@ -505,34 +508,199 @@ export function dateTime(d, style = 'full') {
   return fmt('date', opts).format(x);
 }
 
-// A coloured status pill: tone is ok | warn | bad | info | muted
-export function pill(text, tone = 'muted') { return h('span.pill.' + tone, text); }
+// A status badge (older name): tone is ok | warn | bad | info | muted. Same as badge(tone, text).
+export function pill(text, tone = 'muted') { return h('span.badge.pill.' + toneOf(tone), text); }
 
-// A usage bar.
+const toneOf = (t) => (['ok', 'warn', 'bad', 'info', 'accent'].includes(t) ? t : 'neutral');
+
+// badge('ok', 'Running'): the one status style, a coloured dot then the word.
+export function badge(tone, text) { return h('span.badge.' + toneOf(tone), text); }
+
+// A usage bar. warn from 80%, bad from 90%. Always write its numbers next to it (meterRow does).
 export function meter(used, total) {
   const p = percent(used, total);
   const m = h('div.meter' + (p >= 90 ? '.bad' : p >= 80 ? '.warn' : ''), { role: 'meter', 'aria-valuenow': p, 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('span'));
-  m.firstChild.style.width = `${p}%`; // CSSOM is allowed by the CSP, style attributes are not
+  m.firstChild.style.width = `${Math.min(100, p)}%`; // CSSOM is allowed by the CSP, style attributes are not
   return m;
 }
 
-// Empty-state block: words and an action. empty('No apps yet', 'Text', button) or
-// empty({ icon: 'layout-grid', title: 'No apps yet' }, 'Text', button).
+// meterRow(used, total, { label, right }): a meter with its numbers, "707 GB of 13.2 TB used" on the left.
+export function meterRow(used, total, { label, right } = {}) {
+  const words = label === undefined ? h('span', h('strong', bytes(used)), ` of ${bytes(total)} used`) : label;
+  return h('div.meter-row', h('div.meter-label', words, right === undefined ? h('span', `${percent(used, total)}%`) : right), meter(used, total));
+}
+
+// Empty state, centred: a 20px line icon, a title, one line and one button.
+// empty('No apps yet', 'Text', button) or empty({ icon: 'layout-grid', title: 'No apps yet' }, 'Text', button).
 export function empty(title, text, ...actions) {
   const obj = typeof title === 'object' && title && !(title instanceof Node);
   const ic = obj ? title.icon : null;
   const t = obj ? title.title : title;
-  void ic; // icons are accepted for compatibility; DESIGN.md keeps empty states to words and an action
-  return h('div.empty', h('h3', t), text ? h('p.muted', text) : null, actions.length ? h('div.actions', actions) : null);
+  return h('div.empty', ic ? h('div.empty-icon', icon(ic)) : null, h('h3', t), text ? h('p', text) : null,
+    actions.filter(Boolean).length ? h('div.actions', actions) : null);
 }
+
+// card({ title, sub, actions, foot, id, cls, tag }, ...body): a card with an optional head
+// (title, secondary line, right-side actions or link), body and foot. Lists and tables
+// in the body run edge to edge; anything else is padded in a .card-body.
+export function card({ title, sub, actions, foot, id, cls, tag = 'section', label } = {}, ...body) {
+  const acts = [].concat(actions || []).filter(Boolean);
+  const head = title || acts.length ? h('div.card-head',
+    h('div.card-head-text', title ? h('h2', title) : null, sub ? h('p', sub) : null),
+    acts.length ? h('div.card-head-actions', acts) : null) : null;
+  const parts = [];
+  let pad = null;
+  for (const c of body.flat(Infinity)) {
+    if (c === null || c === undefined || c === false) continue;
+    const edge = c instanceof Node && c.nodeType === 1 && (c.matches('.list, .table-wrap, table, .card-body, .kv-list, .more-list') || c.classList.contains('flush'));
+    if (edge) { pad = null; parts.push(c); continue; }
+    if (!pad) { pad = h('div.card-body'); parts.push(pad); }
+    pad.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  const f = [].concat(foot || []).filter(Boolean);
+  const attrs = { id: id || null, 'aria-label': label || (typeof title === 'string' ? title : null) };
+  return h(`${tag}.card${cls ? '.' + cls.split(/\s+/).join('.') : ''}`, attrs, head, parts, f.length ? h('div.card-foot', f) : null);
+}
+
+// sectionHead('Recent activity', link): a heading over content that is not in a card.
+export function sectionHead(title, ...right) {
+  return h('div.section-head', h('h2', title), right.filter(Boolean).length ? h('div.row', right) : null);
+}
+
+// list(rows, { dense }): rows (from listRow) in a <ul class="list">.
+export function list(rows, { dense = false, cls } = {}) {
+  return h('ul.list' + (dense ? '.dense' : '') + (cls ? '.' + cls : ''), [].concat(rows).filter(Boolean).map((r) => (r.tagName === 'LI' ? r : h('li', r))));
+}
+
+// listRow({ href, onclick, media, title, sub, side, chevron, cls }): one 56px row. With href
+// (an in-app path) or onclick the whole row is a link or button; side is meta, a badge or a button.
+export function listRow({ href, onclick, media, title, sub, side, chevron, cls, external } = {}) {
+  const parts = [
+    media ? h('span.list-media', typeof media === 'string' ? icon(media) : media) : null,
+    h('span.list-text', h('span.list-title', title), sub ? h('span.list-sub', sub) : null),
+    [].concat(side || []).filter(Boolean).length ? h('span.list-side', side) : null,
+    (chevron ?? !!(href || onclick)) ? h('span.list-chev', { 'aria-hidden': 'true' }, icon('chevron-right')) : null,
+  ];
+  let row;
+  if (href && external) row = h('a.list-row', { href, target: '_blank', rel: 'noopener noreferrer' }, parts);
+  else if (href) { row = link(href, parts); row.className = 'list-row'; }
+  else if (onclick) row = h('button.list-row', { type: 'button', onclick }, parts);
+  else row = h('div.list-row', parts);
+  if (cls) row.classList.add(...cls.split(/\s+/));
+  return h('li', row);
+}
+
+// stat({ label, value, sub }): a label, a big number and a secondary line. Only inside a card about it.
+export function stat({ label, value, sub, unit } = {}) {
+  return h('div.stat', h('span.stat-label', label), h('span.stat-value', value, unit ? h('small', unit) : null), sub ? h('span.stat-sub', sub) : null);
+}
+
+// notice('warn', 'Text or nodes', ...buttons): a tinted message with an icon and optional actions.
+export function notice(tone, text, ...actions) {
+  const t = ['ok', 'warn', 'bad', 'info'].includes(tone) ? tone : 'info';
+  const glyph = { ok: 'circle-check', warn: 'triangle-alert', bad: 'circle-alert', info: 'info' }[t];
+  return h('div.notice.' + t, icon(glyph), h('div.notice-text', text), actions.filter(Boolean).length ? h('div.notice-actions', actions) : null);
+}
+
+// tabs([{ href, label, count }], currentHref): text tabs with an accent underline on the current one.
+export function tabs(items, current, { label = 'Sections' } = {}) {
+  return h('nav.tabs', { 'aria-label': label }, items.map((it) => {
+    const a = link(it.href, it.label, it.count ? h('span.tab-count', String(it.count)) : null);
+    if (it.href === current) a.setAttribute('aria-current', 'page');
+    return a;
+  }));
+}
+
+// segmented([{ id, label }], value, onPick): a small switch between a few views or values.
+export function segmented(options, value, onPick, { label = 'Show' } = {}) {
+  const wrap = h('div.segmented', { role: 'group', 'aria-label': label });
+  const btns = options.map((o) => h('button', { type: 'button', 'aria-pressed': String(o.id === value), onclick: () => {
+    for (const b of btns) b.setAttribute('aria-pressed', String(b === btns[options.indexOf(o)]));
+    if (onPick) onPick(o.id);
+  } }, o.label));
+  wrap.append(...btns);
+  return wrap;
+}
+
+// kvList([[label, value], ...]): label/value rows split by hairlines (About this NAS, details).
+export function kvList(rows) {
+  return h('dl.kv-list', rows.filter((r) => r && r[1] !== null && r[1] !== undefined && r[1] !== '').map(([k, v]) => h('div', h('dt', k), h('dd', v))));
+}
+
+// iconButton('ellipsis', 'More', onclick): a 32px icon-only ghost button with a label and tooltip.
+export function iconButton(ic, label, onclick, { cls = '' } = {}) {
+  return h('button.ghost.icon-btn' + (cls ? '.' + cls : ''), { type: 'button', 'aria-label': label, 'data-tip': label, onclick }, icon(ic));
+}
+
+// openMenu(anchor, [{ label, icon, onclick, href, external, danger } | 'sep']): a small menu under a
+// button, closed by Escape, a click outside or picking an item. Returns { close }.
+let openMenuClose = null;
+export function openMenu(anchor, items, { align = 'end' } = {}) {
+  if (openMenuClose) openMenuClose();
+  const menu = h('div.menu.menu-pop', { role: 'menu' });
+  const close = () => {
+    if (!menu.isConnected) return;
+    menu.remove();
+    anchor.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', outside, true);
+    document.removeEventListener('keydown', keys, true);
+    window.removeEventListener('resize', close);
+    window.removeEventListener('scroll', close, true);
+    openMenuClose = null;
+  };
+  for (const it of items) {
+    if (it === 'sep') { menu.append(h('div.menu-sep', { role: 'separator' })); continue; }
+    if (!it) continue;
+    const kids = [it.icon ? icon(it.icon) : null, h('span', it.label)];
+    let el;
+    if (it.href && it.external) el = h('a.menu-item', { href: it.href, target: '_blank', rel: 'noopener noreferrer', role: 'menuitem', onclick: close }, kids);
+    else if (it.href) { el = link(it.href, kids); el.className = 'menu-item'; el.setAttribute('role', 'menuitem'); el.addEventListener('click', close); }
+    else el = h('button.menu-item', { type: 'button', role: 'menuitem', onclick: () => { close(); if (it.onclick) it.onclick(); } }, kids);
+    if (it.danger) el.classList.add('danger');
+    menu.append(el);
+  }
+  document.body.append(menu);
+  const r = anchor.getBoundingClientRect();
+  const mw = menu.offsetWidth; const mh = menu.offsetHeight;
+  let left = align === 'start' ? r.left : r.right - mw;
+  left = Math.max(8, Math.min(window.innerWidth - mw - 8, left));
+  let top = r.bottom + 4;
+  if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 4);
+  menu.style.left = `${left + window.scrollX}px`;
+  menu.style.top = `${top + window.scrollY}px`;
+  anchor.setAttribute('aria-expanded', 'true');
+  const focusables = () => [...menu.querySelectorAll('.menu-item')];
+  if (focusables()[0]) focusables()[0].focus();
+  function outside(e) { if (!menu.contains(e.target) && !anchor.contains(e.target)) close(); }
+  function keys(e) {
+    const f = focusables();
+    const i = f.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); anchor.focus(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); f[(i + 1) % f.length].focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); f[(i - 1 + f.length) % f.length].focus(); }
+    else if (e.key === 'Tab') close();
+  }
+  setTimeout(() => {
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', keys, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('scroll', close, true);
+  });
+  openMenuClose = close;
+  return { el: menu, close };
+}
+
+// True while a menu from openMenu is open (the shell holds live refreshes then).
+export function menuOpen() { return !!openMenuClose; }
 
 // Loading placeholder while a page fetches data.
 export function loading(text = 'Loading…') { return h('div.loading', h('span.spinner'), text); }
 
 // Show an error in place of page content.
 export function errorBox(err, retry) {
-  return h('div.notice.bad', h('strong', 'That did not work. '), err.message || String(err),
-    retry ? h('button', { type: 'button', onclick: retry }, 'Try again') : null);
+  return h('div.notice.bad', icon('circle-alert'),
+    h('div.notice-text', h('strong', 'That did not work. '), err.message || String(err)),
+    retry ? h('div.notice-actions', h('button', { type: 'button', onclick: retry }, 'Try again')) : null);
 }
 
 // ---- navigation ----

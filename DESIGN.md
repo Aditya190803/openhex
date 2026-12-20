@@ -1,157 +1,162 @@
-# OpenHex design
+# OpenHex design system (v4: product finish)
 
-This file is the design system. Every page follows it. It was written after
-reading Anthropic's frontend-design skill, Impeccable (pbakaus) and the Taste
-skill (Leonxlnx), and it replaces the earlier look, which those skills would call
-"the SaaS-card kit": Inter, an indigo accent, an icon tile on every card, a row of
-stat cards on every page, ALL-CAPS labels and middle-dot meta strings.
+The person who owns this NAS said the last pass "still looks like slop, no
+real polished UI feel". Pass 3 followed design-skill rules to the letter and
+came out reading like a text document: big body type, every block a bordered
+white box of equal weight, a font with slashed zeros, no colour from the apps
+themselves. v4 aims for the finish of a well-made commercial app (HexOS,
+Synology DSM 7, Apple's System Settings, Linear, Vercel's dashboard): calm,
+dense, precise, consistent, with the apps' own colourful logos as the main
+source of colour. It must not glow (no gradients, no neon, no coloured
+shadows, no blur effects) and it must not look like a generic AI dashboard
+(no row of four stat cards with icon squares, no purple, no emoji).
 
-## Subject, audience, job
+## What "polished" means here, concretely
 
-- **Subject:** a home storage box: disks, the files on them, the people who use
-  them, the apps that run on it.
-- **Audience:** a household's "tech person" who is not a storage engineer, and the
-  family members they add. They visit when something needs them, or to add a
-  folder, a person or an app.
-- **Job (Impeccable "Operate" mode):** answer "is everything all right?" in one
-  look, then let them do a task. The interface should disappear into the task:
-  earned familiarity, precision and restraint, not decoration.
+1. **One component kit, used everywhere.** Every page is built from the
+   shared components in `css/app.css` (below). Area CSS files only lay out
+   their page; they never restyle a button, card, table row, badge or field.
+   Inconsistency between pages is the biggest source of the cheap feel.
+2. **App-like type size.** 14px body, 13px secondary, 12px meta. Pages are
+   tools, not articles. Line length is short because content is in columns,
+   rows and cards, not paragraphs.
+3. **Precise alignment.** 4px grid. Card padding 20px, row padding 12px 16px,
+   gaps 8/12/16/24/32. Left edges line up down the page; numbers right-align
+   in tables; every row in a list has the same height.
+4. **Depth through layers, not lines.** Page background is a soft grey; cards
+   are white with a 1px hairline and a very small shadow. Inside a card,
+   sections are split by hairlines, never by nested boxes.
+5. **Colour from content.** The UI itself is near-neutral with one accent.
+   The colour on a page comes from app logos, status badges and charts.
+6. **Real states.** Every interactive thing has hover, active, focus-visible
+   and disabled states. Rows highlight on hover. Transitions are 120–160ms.
+7. **Words stay plain** (as before): sentence case, no jargon, no "→" in
+   buttons, numbers with units, times in the person's locale.
 
-## Point of view
+## Type
 
-A well-labelled shelf, not a dashboard. Plain sentences say how things are; lists
-and tables carry the detail; the one colour is kept for what you can do. Status
-colour appears only where something is actually wrong. Nothing is boxed unless the
-box groups things that belong together.
+- UI: **Geist** (variable, OFL, `fonts/geist.woff2`).
+- Data, paths, addresses, ports: **Geist Mono** (`fonts/geist-mono.woff2`).
+- `font-feature-settings: "tnum"` on tables and numbers. No slashed zero.
+- Scale (size/line-height/weight, letter-spacing):
+  - Page title: 24/32/600, -0.015em
+  - Card title / section heading: 15/22/600, -0.005em
+  - Body: 14/20/400
+  - Secondary: 13/18/400, `--text-2`
+  - Meta and table headers: 12/16/500, `--muted`
+  - Big number (only inside a card that is about that number): 28/32/600, -0.02em
 
-## Tokens
+## Colour tokens
 
-### Type
+Light (dark in brackets):
 
-- **Atkinson Hyperlegible Next** (variable, self-hosted, OFL), designed by the
-  Braille Institute for legibility: distinct letterforms suit an audience that is
-  not technical and reads disk names and serial numbers. One family for everything.
-- **Atkinson Hyperlegible Mono** for paths, addresses, serials and code only
-  (data, never as a "technical" costume).
-- Fixed rem scale, ratio about 1.2, sentence case everywhere:
-
-| Role | Size / weight | Use |
-|---|---|---|
-| title | 1.75rem / 700, -0.015em | page title (h1) |
-| heading | 1.125rem / 650 | panel and section headings (h2) |
-| subheading | 1rem / 650 | group headings inside a panel (h3) |
-| body | 1rem / 400, line-height 1.5 | everything readable |
-| small | 0.875rem / 400 | secondary lines, help text, table headers (600) |
-| meta | 0.8125rem / 400 | timestamps, counts |
-
-Body measure at most 72ch. Numbers use tabular figures. `text-wrap: balance` on
-headings, `pretty` on paragraphs.
-
-### Colour
-
-Restrained: neutrals carry the page; one accent for actions, focus and selection;
-status colours only for status. Accent is petrol, a deep blue-green taken from the
-idea of a cool, quiet machine room, not a preset purple.
-
-| Token | Light | Dark | Role |
+| token | light | dark | use |
 |---|---|---|---|
-| --bg | #f3f4f1 | #111413 | canvas |
-| --panel | #ffffff | #181c1b | panels, inputs |
-| --rail | #e9ebe6 | #0c0f0e | sidebar (second neutral layer) |
-| --sunken | #eceee9 | #1f2423 | wells, hovered rows |
-| --line | #dcdfd9 | #2a302e | hairlines |
-| --line-strong | #c3c8c1 | #3a4240 | control borders |
-| --text | #191c1b | #e7eae8 | primary text |
-| --text-2 | #3b4240 | #c4cac7 | secondary text |
-| --muted | #59625f | #9aa3a0 | help text, meta (AA on --bg and --panel) |
-| --accent | #136a6f | #63b6b2 | primary buttons, links, focus, selection |
-| --accent-ink | #ffffff | #0b1514 | text on accent |
-| --accent-soft | #e1eeed | #17302f | selected row, current nav |
-| --ok | #1c7a3d | #5cc483 | healthy |
-| --warn | #965700 | #e7a84a | needs a look |
-| --bad | #b3202f | #ff7c86 | failing, destructive |
+| `--bg` | #f5f6f8 | #0e0f11 | page |
+| `--panel` | #ffffff | #17181b | cards, sidebar, dialogs |
+| `--panel-2` | #fafbfc | #1c1d21 | table header row, inset rows |
+| `--hover` | #f2f4f7 | #222328 | row and ghost-button hover |
+| `--line` | #e6e8ec | #2a2c31 | hairlines, card border |
+| `--line-strong` | #d3d7de | #383b42 | inputs, secondary buttons |
+| `--text` | #111318 | #ededf0 | primary text |
+| `--text-2` | #4b5260 | #b4b8c2 | secondary text |
+| `--muted` | #7a828f | #868c98 | meta, headers, icons |
+| `--accent` | #0b6e6a | #3fb8ae | primary buttons, links, current nav |
+| `--accent-hover` | #095b58 | #5cc8bf | |
+| `--accent-soft` | #e7f3f2 | #13302e | current nav background, selected rows |
+| `--ok` / `--ok-soft` | #1a7f37 / #e8f5ec | #46c46b / #12301b |
+| `--warn` / `--warn-soft` | #9a5b00 / #fdf3e1 | #e5a53b / #33260f |
+| `--bad` / `--bad-soft` | #c4282f / #fdecec | #ff6b6b / #3a1618 |
+| `--info` / `--info-soft` | #2457c5 / #eaf0fc | #7aa2ff / #17223d |
 
-Status backgrounds (`--ok-bg`, `--warn-bg`, `--bad-bg`) are pale tints used only
-behind a status message, never as decoration. There is no "info" colour.
+Shadows: `--shadow-xs: 0 1px 2px rgba(16,19,24,.05)`, `--shadow-sm: 0 1px 2px
+rgba(16,19,24,.06), 0 1px 3px rgba(16,19,24,.04)`, `--shadow-pop: 0 8px 24px
+rgba(16,19,24,.12), 0 2px 6px rgba(16,19,24,.06)` (menus, dialogs, toasts
+only). Dark mode: cards lose the shadow and keep the border.
 
-### Shape and space
+Radius: 6px small controls and badges, 8px buttons and inputs, 12px cards
+and dialogs, 10px app icon tiles.
 
-- Radius: 6px for controls (buttons, inputs, chips), 10px for panels and dialogs.
-  Status chips are not pills; they are a dot and a word.
-- Spacing on a 4px base: 4, 8, 12, 16, 24, 32, 48. More space above a heading
-  than below it. Panels have 20px padding (16px on phones).
-- No shadows on panels. Dialogs and menus float with one soft offset shadow.
-- Motion: 150–200ms, ease-out, only for state changes (open, close, expand,
-  confirm). No page-load choreography, no hover lifts. Reduced motion respected.
+## Component kit (all in `css/app.css`, built by helpers in `js/ui.js`)
 
-## Layout
+- **Page head** `.page-head`: title (24px) and one secondary line under it;
+  actions on the right (at most one primary). 28px below it.
+- **Card** `.card`: white, 1px line, `--shadow-xs`, radius 12. Optional
+  `.card-head` (title 15px/600, optional secondary text, right-side actions
+  or a link), `.card-body` (padding 20px), `.card-foot` (hairline above,
+  `--panel-2`, small actions). Cards sit in a grid with 16px gaps.
+- **List** `.list` inside a card: rows 56px min (`.list-row`), 12px 16px
+  padding, hairline between, hover `--hover`, optional leading media
+  (32px app icon or 20px line icon in `--muted`), title 14/500, secondary
+  13px, right side: meta, badge, chevron or one small button.
+- **Table** `.table`: header row 36px, 12px/500 `--muted`, `--panel-2`
+  background, hairline under; rows 48px, hover; numbers right-aligned with
+  tabular figures; first column left with optional media.
+- **Badge** `.badge` (`.ok .warn .bad .info .neutral`): 20px tall, radius
+  6px, 12px/500, soft background, coloured 6px dot then the word. This is
+  the one status style. ("Running", "Healthy", "Needs a look".)
+- **Button** `.btn`: 32px, radius 8, 13px/500, 0 12px. `.primary` (accent
+  fill, white), default (white, `--line-strong` border, `--shadow-xs`),
+  `.ghost` (no border, hover background), `.danger` (red text, red border
+  on hover; red fill only in the confirm dialog). `.sm` 28px. Icon-only
+  buttons 32×32 with an `aria-label` and tooltip.
+- **Field** inputs/selects 36px, radius 8, `--line-strong` border, focus
+  ring `0 0 0 3px` accent at 20%. Labels 13px/500 above; hint 12px under.
+- **Meter** `.meter`: 6px track (`--hover`), radius 3, accent fill; warn
+  at 80%, bad at 90%. A meter always has its numbers written next to it.
+- **Stat** `.stat` (only inside a card that is about it, never a row of four
+  across the top of a page): label 12px `--muted`, value 28px/600, a
+  secondary line.
+- **Tabs** `.tabs`: text tabs with a 2px accent underline on the current one.
+- **Segmented** `.segmented`: `--hover` track, white raised current segment.
+- **Empty** `.empty`: centred in its card, 20px line icon in `--muted`,
+  title 14/600, one line, one button.
+- **Notice** `.notice.(warn|bad|info|ok)`: soft background, 1px line in the
+  same hue, radius 10, icon 16px, text, optional actions at the right.
+- **Menu / dialog / toast**: `--panel`, radius 12 (menu 10), `--shadow-pop`.
+- **App icon** `.app-icon`: the app's own full-colour logo, 40px in lists
+  (32px dense, 48px on an app page, 64px on the catalog detail head), drawn
+  on a white tile with a hairline and radius 10 so every logo sits on the
+  same shape. No logo: the first letter on a tinted tile picked from a
+  fixed palette by the name.
 
-```
-┌───────────┬──────────────────────────────────────────────────────┐
-│ OpenHex   │ Storage / tank                       (breadcrumb)     │
-│           │ tank                                 [Add a disk] [⋯] │
-│ Search ⌘K │ Mirror of 2 disks, 3.6 TB free of 8 TB               │
-│           │                                                        │
-│ Home      │ ┌ Capacity ───────────────────────────────────────┐   │
-│ Storage   │ │ ████████████░░░░░░░░░  4.4 TB used, 3.6 TB free  │   │
-│ Folders   │ └──────────────────────────────────────────────────┘   │
-│ Backups   │ Disks                                                  │
-│ Apps      │  sda   4 TB   WD Red   38 °C   Healthy            ›   │
-│ VMs       │  sdb   4 TB   WD Red   52 °C   ● Running warm     ›   │
-│ People    │                                                        │
-│ Settings  │                                                        │
-│ ───────── │                                                        │
-│ Home NAS  │                                                        │
-│ you ▾     │                                                        │
-└───────────┴──────────────────────────────────────────────────────┘
-```
+## Shell
 
-- **Sidebar** on the rail colour: wordmark, search, nav (icon + label, no group
-  labels; a hairline separates the admin items), NAS and person at the bottom.
-  Current item: panel-coloured background, accent icon, semibold text. Phones: top
-  bar plus bottom tab bar.
-- **Page head:** optional breadcrumb (sub-pages), title, one sentence of
-  description or status, actions on the right (secondary first, primary last). No
-  icon tile in page heads; an app's logo or a person's avatar may stand left of
-  the title because it is content.
-- **Body:** a single column of sections at most 1040px wide. A section is a
-  heading followed by its content: a list, a table, a form or a panel. Use a panel
-  (white, 1px line, 10px radius) only to group a list or form; never nest panels.
-- **Summary numbers** go into the page head's sentence or into the content they
-  describe, never into a row of stat cards.
-- **Lists:** rows with the name in body weight, a secondary line in small muted,
-  status as dot + word on the right, a chevron when the row opens something.
-- **Tables:** for things with several comparable columns (disks, files, plans).
-  Sentence-case small headers, no backgrounds on header rows, hairlines between rows.
-- **Status:** `● Healthy` style: a 8px dot in the status colour and the word in
-  text colour. Problems get a tinted message block with the fix as a button.
-- **Empty states** say what the place is for and offer the first action. No
-  illustration.
+- Sidebar 240px, `--panel` with a right hairline. Top: logo mark + "OpenHex"
+  wordmark (15/600). Search field (32px, `--hover` fill, "Search" + `Ctrl K`).
+- Nav items 32px, radius 8, 14/500, 16px line icon; hover `--hover`; current
+  `--accent-soft` background, accent icon and text. One hairline between the
+  main group and People/Settings.
+- Bottom: the NAS (name, status dot + "Connected") and the person (avatar,
+  name, menu button), as rows, no box.
+- Content: max width 1200px, 32px padding (16px on phones), on `--bg`.
+- Phone: top bar (logo, search, bell, avatar) and bottom tab bar on
+  `--panel` with a hairline.
 
-## Refused (do not use anywhere)
+## Home (the reference page)
 
-Taken from the three skills; each is a template default, not a choice for this product.
+1. Page head: the NAS's name as the title, with a badge for overall status
+   ("Healthy" / "2 things need a look"), and one line: "TrueNAS 25.10.9 ·
+   on for 3 days" written as "Runs TrueNAS 25.10.9, on for 3 days".
+2. If anything needs the person: a notice list card at the top, each item a
+   row with its fix button.
+3. A two-column grid (one column on phones):
+   - **Storage** card: big number "12.5 TB free", a meter per pool with
+     "707 GB of 13.2 TB used", the pool's health badge, disk count and
+     temperature line; link "Manage" in the head.
+   - **System** card: processor and memory as stats with a small labelled
+     line chart each (last hour, time labels), network in/out as text.
+   - **Apps** card spanning both columns: the installed apps as a launcher
+     grid of tiles (48px icon, name, badge if not running; click opens the
+     app's address, a menu offers the app's page). "Browse apps" in the head.
+   - **Recent activity** card: 5 rows, "All activity" link.
+   - **Virtual machines** card when any exist.
+4. "About this NAS" as a card of label/value rows at the end.
 
-- Icon tiles (icon in a tinted square) in card or page headers; icon + heading +
-  text card grids as page structure; nested cards.
-- Rows of stat cards ("hero metric": big number, small label, supporting stats).
-- Sparklines, progress rings and decorative charts. A chart is allowed only when
-  it has labelled axes or times and answers a question.
-- ALL-CAPS labels, eyebrows/kickers above headings, section numbers unless the
-  content is a real sequence (wizard steps are).
-- Meta strings joined with middle dots (A · B · C); write a short sentence or use
-  labelled facts.
-- Arrows appended to button or link text ("Sign in →", "Look ›"). A chevron is
-  allowed at the end of a navigable row.
-- Pills and badges as decoration; one-sided accent bars on boxes; gradients,
-  glows, blur, coloured shadows; hover lifts.
-- Purple or indigo accents, neon, cream backgrounds, tinted near-black.
-- Unicode glyphs or emoji as icons; illustrations in empty states.
-- Greetings ("Good morning, …") and cheerleading copy.
+## Refused (still)
 
-## Words
-
-Plain verbs, sentence case, the user's vocabulary (folders, not datasets; disks,
-not vdevs, unless on an expert page). A button says what happens ("Add a
-person"), and the toast repeats the verb ("Person added"). Errors say what
-happened and how to fix it, without apology.
+Gradients, glows, glass/blur, coloured shadows, purple, emoji, ALL-CAPS
+eyebrows, rows of identical stat cards with icon squares across the top of a
+page, decorative illustrations, sparklines without labels, middle-dot meta
+strings, arrows in button text, more than one primary button in a view,
+nested bordered boxes.

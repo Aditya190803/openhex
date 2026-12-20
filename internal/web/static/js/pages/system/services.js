@@ -1,14 +1,18 @@
 // /system/services: file sharing, remote access and UPS monitoring on or off.
-import { h, mount, get, put, followJob, toast, pill, link, ApiError } from '../../ui.js';
-import { page, panel, switchFor } from './common.js';
+import { h, mount, get, put, followJob, toast, badge, link, ApiError, card, list } from '../../ui.js';
+import { page, switchFor, staticRow } from './common.js';
+
+const icons = { cifs: 'folder-open', smb: 'folder-open', nfs: 'folder', ssh: 'terminal', ups: 'battery-charging' };
 
 export async function renderServices(el, ctx) {
-  const list = await get('/api/system/services');
+  const all = await get('/api/system/services');
   const refresh = () => renderServices(el, ctx);
-  const on = list.filter((s) => s.enabled).length;
-  mount(el, page('services', { title: 'Services', text: `Parts of TrueNAS that run in the background, each on only when you need it. ${on ? `${on} of ${list.length} are turned on.` : 'All are turned off.'}` },
-    panel(h('ul.sys-list', list.map((s) => serviceRow(s, refresh)))),
-    h('p.sys-note', 'Turning a service on also starts it every time the NAS starts. Shared folders themselves are set up under ', link('/shares', 'Shared folders'), '.')));
+  const on = all.filter((s) => s.enabled).length;
+  const sharesLink = link('/shares', 'Shared folders');
+  mount(el, page('services', { title: 'Services', text: 'Parts of TrueNAS that run in the background, each on only when you need it.' },
+    card({ title: 'Background services', sub: on ? `${on} of ${all.length} turned on. A service that is on also starts every time the NAS starts.` : 'All turned off.',
+      foot: h('span.grow', 'Shared folders themselves are set up under ', sharesLink, '.'), cls: 'sys-services' },
+    list(all.map((s) => serviceRow(s, refresh))))));
 }
 
 function serviceRow(s, refresh) {
@@ -27,12 +31,9 @@ function serviceRow(s, refresh) {
       refresh();
     }
   });
-  const state = s.running ? pill('Running', 'ok') : s.enabled ? pill('Not running', 'warn') : pill('Off', 'muted');
-  return h('li.sys-item',
-    h('div.sys-item-main',
-      h('span.sys-item-title', s.title),
-      h('span.sys-item-sub', s.about),
-      s.name === 'ups' ? link('/system/ups', 'Set up the UPS') : null),
-    h('span.sys-item-state', state),
-    h('label.sys-item-act', switchFor(toggle)));
+  const state = s.running ? badge('ok', 'Running') : s.enabled ? badge('warn', 'Not running') : badge('neutral', 'Off');
+  let setup = null;
+  if (s.name === 'ups') { setup = link('/system/ups', 'Set up'); setup.className = 'button sm ghost'; }
+  return staticRow({ media: icons[s.name] || 'cog', title: s.title, sub: s.about,
+    side: [state, setup, h('label.sys-switch-wrap', switchFor(toggle))], cls: 'sys-wrap' });
 }

@@ -1,10 +1,12 @@
 // Set up storage: a step-by-step wizard that turns free disks into a pool.
 // Owned by the storage feature.
-import { h, mount, get, post, empty, link, toast, confirmDialog, followJob, pageHead, bytes } from '../ui.js';
-import { healthPill, diskLabel, tempText, tone, size, andList, goLink } from './storage/common.js';
+import { h, mount, get, post, empty, link, toast, confirmDialog, followJob, pageHead, bytes, card, kvList, list, listRow, badge, icon } from '../ui.js';
+import { healthPill, diskLabel, tempText, tone, size, andList, layoutBar, layoutKey } from './storage/common.js';
+import { radioRows } from './storage/dialogs.js';
 
 const stepNames = ['Disks', 'Layout', 'Name', 'Done'];
 const namePattern = /^[A-Za-z][A-Za-z0-9_.:-]*$/;
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 export default {
   path: '/setup',
@@ -24,12 +26,15 @@ export default {
       appsPool: info.apps_pool,
       created: null,
     };
-    const show = () => mount(el, h('div.st-wizard', header(st), body(st, show)));
+    const show = () => {
+      mount(el, h('div.st-wizard', header(st), body(st, show)));
+      if (st.step && document.scrollingElement) document.scrollingElement.scrollTop = 0;
+    };
     if (!st.disks.length) {
-      mount(el, h('div.st-wizard', header(st, false), empty({ title: 'No free disks' },
+      mount(el, h('div.st-wizard', header(st, false), card({}, empty({ icon: 'hard-drive', title: 'No free disks' },
         st.hasPools ? 'Every connected disk is already in use. Connect more disks to make another pool.'
           : 'TrueNAS does not see any free disk. Connect one or more disks to your NAS and try again.',
-        link('/storage', h('span.button', 'Go to Storage')))));
+        link('/storage', h('span.button', 'Go to Storage'))))));
       return;
     }
     show();
@@ -37,10 +42,16 @@ export default {
 };
 
 function header(st, steps = true) {
+  const done = st.step === stepNames.length - 1;
   return [
     pageHead({ title: 'Set up storage', back: { href: '/storage', label: 'Storage' }, help: 'storage',
       text: st.hasPools ? 'Make another pool from free disks.' : 'A pool joins your disks together into one place for your files, apps and backups.' }),
-    steps ? h('ol.steps.st-steps-bar', { 'aria-label': 'Steps' }, stepNames.map((n, i) => h('li' + (i < st.step || st.step === stepNames.length - 1 ? '.done' : i === st.step ? '.current' : ''), { 'aria-current': i === st.step ? 'step' : null }, n))) : null,
+    steps ? h('ol.st-stepper', { 'aria-label': 'Steps' }, stepNames.map((n, i) => {
+      const state = i < st.step || done ? 'done' : i === st.step ? 'current' : 'todo';
+      return h('li.st-stepper-item.' + state, { 'aria-current': i === st.step ? 'step' : null },
+        h('span.st-stepper-dot', { 'aria-hidden': 'true' }, state === 'done' ? icon('check') : String(i + 1)),
+        h('span.st-stepper-name', n, state === 'done' ? h('span.sr-only', ' (done)') : null));
+    })) : null,
   ];
 }
 
@@ -48,21 +59,18 @@ function body(st, show) {
   return [stepDisks, stepLayout, stepName, stepDone][st.step](st, show);
 }
 
-// The footer of every step: Cancel on the left as a quiet button, then Back
-// and the step's main button on the right. On phones it sticks to the bottom.
-function nav(back, next) {
-  return h('div.actions.st-wizard-nav',
-    link('/storage', h('span.button.ghost.st-cancel', 'Cancel')),
-    h('div.st-wizard-nav-end', back, next));
+// The foot of every step's card: a summary on the left, then Cancel, Back
+// and the step's one primary button on the right.
+function foot(summary, back, next) {
+  return [
+    h('span.grow.st-wizard-summary', { 'aria-live': 'polite' }, summary),
+    link('/storage', h('span.button.ghost', 'Cancel')),
+    back, next,
+  ];
 }
 
 function backButton(st, show, step) {
   return h('button', { type: 'button', onclick: () => { st.step = step; show(); } }, 'Back');
-}
-
-// A step's heading and one line under it.
-function stepHead(title, text) {
-  return [h('h2', title), text ? h('p.st-sec-text', text) : null];
 }
 
 // A table row that toggles its input when clicked anywhere but on the input itself.
@@ -76,29 +84,42 @@ function clickRow(tr, input) {
 
 // ---- 1. disks ----
 function stepDisks(st, show) {
-  const msg = h('p.error', { role: 'alert' });
+  const msg = h('span.error.st-wizard-error', { role: 'alert' });
+  const boxes = [];
   const rows = st.disks.map((d) => {
     const id = `st-disk-${d.name}`;
     const box = h('input', { type: 'checkbox', name: 'disk', value: d.name, id, checked: st.selected.has(d.name),
       onchange: (e) => { if (e.target.checked) st.selected.add(d.name); else st.selected.delete(d.name); paint(); } });
+    boxes.push(box);
     const t = tone(d.verdict);
-    return clickRow(h('tr.st-pick',
+    const tr = clickRow(h('tr.st-pick',
       h('td.st-pick-box', box),
-      h('td.st-name',
-        h('label', { for: id }, h('strong', d.name)),
-        h('span.st-row-sub.n', [diskLabel(d), d.model].filter(Boolean).join(', ')),
-        t === 'warn' || t === 'bad' ? h('span.st-why.n.' + t, d.verdict.reasons[0] || d.verdict.title) : null),
-      h('td.w.st-num', size(d.size)),
-      h('td.w', d.model || 'Unknown model'),
-      h('td.w', tempText(d.temp, d.type)),
-      h('td.w', healthPill(d.verdict), (t === 'warn' || t === 'bad') && d.verdict.reasons.length ? h('span.st-why.' + t, d.verdict.reasons[0]) : null)), box);
+      h('td',
+        h('div.cell-media',
+          h('span.list-media', icon('hard-drive')),
+          h('span.st-cell-text',
+            h('label.st-cell-title', { for: id }, d.name),
+            h('span.st-cell-sub.w', diskLabel(d)),
+            h('span.st-cell-sub.n', [diskLabel(d), d.model].filter(Boolean).join(', ')),
+            t === 'warn' || t === 'bad' ? h('span.st-why.' + t, d.verdict.reasons[0] || d.verdict.title) : null))),
+      h('td.w.num', size(d.size)),
+      h('td.w.st-model', d.model || 'Unknown model'),
+      h('td.w.num', tempText(d.temp, d.type)),
+      h('td', healthPill(d.verdict))), box);
+    tr.dataset.disk = d.name;
+    return tr;
   });
-  const count = h('p.st-count', { 'aria-live': 'polite' });
+  const all = h('input', { type: 'checkbox', 'aria-label': 'Pick every disk', onchange: () => {
+    for (const b of boxes) if (b.checked !== all.checked) { b.checked = all.checked; b.dispatchEvent(new Event('change')); }
+  } });
+  const summary = h('span');
   const paint = () => {
     const picked = st.disks.filter((d) => st.selected.has(d.name));
-    count.replaceChildren(picked.length
-      ? h('span', h('strong', `${picked.length} disk${picked.length === 1 ? '' : 's'} picked`), ', ', size(picked.reduce((a, d) => a + d.size, 0)), ' in total.')
-      : 'No disk picked yet.');
+    all.checked = picked.length === st.disks.length;
+    all.indeterminate = picked.length > 0 && picked.length < st.disks.length;
+    summary.replaceChildren(picked.length
+      ? h('span', h('strong', `${plural(picked.length, 'disk', 'disks')} picked`), ', ', size(picked.reduce((a, d) => a + d.size, 0)), ' in total')
+      : 'No disk picked yet');
   };
   paint();
   const next = h('button.primary', { type: 'button', onclick: async () => {
@@ -112,49 +133,50 @@ function stepDisks(st, show) {
       show();
     } catch (e) { msg.textContent = e.message; next.disabled = false; }
   } }, 'Next');
-  return h('section.st-sec.st-step',
-    stepHead('Which disks should the pool use?', 'We picked every free disk of the same kind. Everything on the disks you pick will be erased.'),
-    h('div.card.st-panel.st-table-panel',
-      h('table.table.st-table.st-pick-table',
-        h('thead', h('tr', h('th', h('span.sr-only', 'Use')), h('th', 'Disk'), h('th.w', 'Size'), h('th.w', 'Model'), h('th.w', 'Temperature'), h('th.w', 'Health'))),
-        h('tbody', rows)),
-      h('div.st-panel-foot', count)),
-    msg,
-    nav(null, next));
+  return card({
+    title: 'Which disks should the pool use?', cls: 'st-wizard-card',
+    sub: 'We picked every free disk of the same kind. Everything on the disks you pick will be erased.',
+    foot: foot([summary, msg], null, next),
+  },
+  h('div.table-wrap', h('table.table.st-pick-table',
+    h('thead', h('tr', h('th.st-pick-box', all), h('th', 'Disk'), h('th.w.num', 'Size'), h('th.w', 'Model'), h('th.w.num', 'Temperature'), h('th', 'Health'))),
+    h('tbody', rows))));
 }
 
 // ---- 2. layout ----
+function failText(n) { return n === 1 ? '1 disk can fail' : n ? `${n} disks can fail` : 'No disk can fail'; }
+
 function stepLayout(st, show) {
   const opts = st.advice.options;
-  const rows = opts.map((o) => {
-    const id = `st-layout-${o.id}`;
-    const radio = h('input', { type: 'radio', name: 'layout', value: o.id, id, checked: o.id === st.layout, onchange: () => { st.layout = o.id; } });
-    const fail = o.can_fail === 1 ? '1 disk' : o.can_fail ? `${o.can_fail} disks` : 'None';
-    return clickRow(h('tr.st-pick',
-      h('td.st-pick-box', radio),
-      h('td.st-name',
-        h('label', { for: id }, h('strong', o.title), o.recommended ? h('span.st-rec', 'Recommended') : null),
-        h('span.st-row-sub', `${o.summary} ${o.protection}`),
-        h('span.st-row-sub.n', `${bytes(o.usable)} of space, ${fail === 'None' ? 'no disk' : fail} can fail.`),
-        o.warning ? h('span.st-why.bad', o.warning) : null),
-      h('td.w.st-num', size(o.usable)),
-      h('td.w' + (o.can_fail ? '' : '.st-warn-text'), fail)), radio);
-  });
-  return h('section.st-sec.st-step',
-    stepHead('How should the disks work together?', 'Protection uses some space so the pool survives a broken disk. Space is shown before the small amount TrueNAS keeps for itself.'),
-    st.advice.warnings.map((w) => h('div.notice.warn', h('p', w))),
-    h('div.card.st-panel.st-table-panel',
-      h('table.table.st-table.st-pick-table',
-        h('thead', h('tr', h('th', h('span.sr-only', 'Choose')), h('th', 'Layout'), h('th.w', 'Space'), h('th.w', 'Disks that can fail'))),
-        h('tbody', rows))),
-    nav(backButton(st, show, 0),
-      h('button.primary', { type: 'button', onclick: () => { st.step = 2; show(); } }, 'Next')));
+  const picked = Math.max(0, opts.findIndex((o) => o.id === st.layout));
+  const strip = (o) => h('span.st-option-strip', { 'aria-hidden': 'true' },
+    (o.vdevs || []).map((v) => layoutBar(v.type, v.disks.length)), (o.spares || []).length ? layoutBar('SPARE', 0, o.spares.length) : null);
+  const choices = radioRows('layout', opts.map((o) => ({
+    value: o.id,
+    title: o.title,
+    badge: o.recommended ? badge('accent', 'Recommended') : null,
+    fact: h('span.st-option-num', h('strong', size(o.usable)), h('span', failText(o.can_fail))),
+    text: `${o.summary} ${o.protection}`,
+    extra: strip(o),
+    warning: o.warning,
+  })), picked);
+  choices.classList.add('flush');
+  choices.addEventListener('change', (e) => { if (e.target.name === 'layout') st.layout = e.target.value; });
+  const anyProt = opts.some((o) => o.can_fail > 0);
+  return card({
+    title: 'How should the disks work together?', cls: 'st-wizard-card',
+    sub: 'Protection uses some space so the pool survives a broken disk. Space is shown before the small amount TrueNAS keeps for itself.',
+    foot: foot(anyProt ? layoutKey({ prot: true, spare: opts.some((o) => (o.spares || []).length) }) : null, backButton(st, show, 0),
+      h('button.primary', { type: 'button', onclick: () => { st.step = 2; show(); } }, 'Next')),
+  },
+  st.advice.warnings.length ? h('div.card-body.st-wizard-notes', st.advice.warnings.map((w) => h('p.st-note.warn', w))) : null,
+  choices);
 }
 
 // ---- 3. name and create ----
 function stepName(st, show) {
   const opt = st.advice.options.find((o) => o.id === st.layout) || st.advice.options[0];
-  const input = h('input', { name: 'name', id: 'st-pool-name', value: st.name, autocomplete: 'off', maxlength: '50', 'aria-describedby': 'pool-name-help' });
+  const input = h('input', { name: 'name', id: 'st-pool-name', value: st.name, autocomplete: 'off', maxlength: '50', spellcheck: 'false', 'aria-describedby': 'pool-name-help' });
   const msg = h('p.error', { role: 'alert' });
   const check = () => {
     const v = input.value.trim();
@@ -188,35 +210,37 @@ function stepName(st, show) {
     st.step = 3;
     show();
   } }, 'Create pool');
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); create.click(); } });
   const picked = [...st.selected];
-  return h('section.st-sec.st-step',
-    stepHead('Name your pool', 'Check what will be made, then create the pool.'),
-    h('div.card.st-panel',
-      h('div.st-block',
-        h('label.field', { for: 'st-pool-name' }, h('span.label', 'Pool name'), input,
-          h('small.muted#pool-name-help', 'Short and simple, like "storage" or "tank". You will see it in folder paths.')),
-        msg),
-      h('div.st-block',
-        h('h3', 'What will be made'),
-        h('dl.st-facts',
-          h('dt', 'Layout'), h('dd', opt.title),
-          h('dt', 'Space'), h('dd', 'About ', size(opt.usable)),
-          h('dt', 'Disks that can fail'), h('dd', opt.can_fail === 1 ? '1 disk' : opt.can_fail ? `${opt.can_fail} disks` : 'None'),
-          h('dt', 'Disks'), h('dd', `${andList(picked)}. Everything on them will be erased.`)))),
-    nav(backButton(st, show, 1), create));
+  return card({
+    title: 'Name your pool', cls: 'st-wizard-card',
+    sub: 'Check what will be made, then create the pool.',
+    foot: foot(h('span.st-warn-text', 'The picked disks are erased when you create the pool.'), backButton(st, show, 1), create),
+  },
+  h('div.card-body.st-name-body',
+    h('label.field', { for: 'st-pool-name' }, h('span.label', 'Pool name'), input,
+      h('small.muted#pool-name-help', 'Short and simple, like "storage" or "tank". You will see it in folder paths.')),
+    msg),
+  kvList([
+    ['Layout', opt.title],
+    ['Space', h('span', 'About ', size(opt.usable))],
+    ['Disks that can fail', opt.can_fail === 1 ? '1 disk' : opt.can_fail ? `${opt.can_fail} disks` : 'None'],
+    ['Disks', `${andList(picked)}. Everything on them will be erased.`],
+  ]));
 }
 
 // ---- 4. done ----
 function stepDone(st) {
-  const next = (path, title, text) => h('li.st-row',
-    h('div.st-row-main', h('strong', link(path, title)), h('span.st-row-text', text)),
-    goLink(path, title));
-  return h('section.st-sec.st-step.st-done',
-    h('h2', `Your pool "${st.created}" is ready`),
-    h('p.st-sec-text', st.appsPool === st.created ? 'Apps will be stored on it too.' : 'You can see it on the Storage page at any time.'),
-    h('h3.st-next-title', 'What next?'),
-    h('div.card.st-panel', h('ul.list.st-rows',
-      next('/shares', 'Make a shared folder', 'Let your computers and phones store files on the NAS.'),
-      next('/backup', 'Set up backups', 'Keep a copy of your files somewhere else too.'),
-      next('/storage', 'See your storage', 'Check its health at any time.'))));
+  const next = (path, ic, title, text) => listRow({ href: path, media: ic, title, sub: text });
+  return card({ cls: 'st-wizard-card st-done' },
+    h('div.card-body.st-done-head',
+      h('span.st-done-icon', icon('circle-check')),
+      h('div',
+        h('h2', `Your pool "${st.created}" is ready`),
+        h('p', st.appsPool === st.created ? 'Apps will be stored on it too. Here is what you can do next.' : 'You can see it on the Storage page at any time. Here is what you can do next.'))),
+    list([
+      next('/shares', 'folder-plus', 'Make a shared folder', 'Let your computers and phones store files on the NAS.'),
+      next('/backup', 'history', 'Set up backups', 'Keep a copy of your files somewhere else too.'),
+      next('/storage', 'hard-drive', 'See your storage', 'Check its health at any time.'),
+    ]));
 }

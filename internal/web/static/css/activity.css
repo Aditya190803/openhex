@@ -1,66 +1,58 @@
-/* Activity (and the activity rows on Home and the Alerts page). Owned by
-   the system feature. A calm list grouped by day; filters as tabs. */
-.act-page { max-width: 1040px; }
+/* Activity (and the activity rows on Home and the Alerts page): layout only.
+   Tabs, cards and list rows are the kit's (app.css). */
+.act-tabs { margin-bottom: 20px; }
+.act-days { display: grid; gap: 16px; }
 
-/* filters: tabs over the list */
-.act-tabs { display: flex; gap: .25rem; border-bottom: 1px solid var(--line); margin: 0 0 1.75rem; overflow-x: auto; scrollbar-width: none; }
-.act-tabs::-webkit-scrollbar { display: none; }
-button.act-tab {
-  flex: none; display: inline-flex; align-items: baseline; gap: .4rem;
-  padding: .6rem .75rem; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
-  background: none; color: var(--muted); font-size: .9375rem; font-weight: 600;
-}
-button.act-tab:hover { background: none; color: var(--text); border-color: transparent; border-bottom-color: var(--line-strong); }
-button.act-tab[aria-pressed="true"] { color: var(--text); border-bottom-color: var(--accent); }
-button.act-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
-.act-tab-n { font-size: .8125rem; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
-
-/* days */
-.act-days { display: grid; gap: 2rem; }
-.act-day > h2 { margin: 0 0 .6rem; font-size: 1rem; }
-ul.card.act-list { list-style: none; margin: 0; padding: .25rem 1.25rem; }
+/* rows: an icon, the event and its line, the time on the right */
 .act-list { list-style: none; margin: 0; padding: 0; }
-
-/* rows */
-.act-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem 1.25rem; align-items: start; padding: .85rem 0; }
-.act-item + .act-item { border-top: 1px solid var(--line); }
-.act-body { min-width: 0; }
-.act-title { margin: 0; display: flex; align-items: baseline; gap: .5rem; color: var(--text); line-height: 1.45; }
-.act-title > .dot { transform: translateY(-1px); }
-.act-name { color: var(--text); font-weight: 500; text-decoration: none; }
+.act-list > li.act-item, li.act-item { display: flex; align-items: flex-start; gap: 12px; padding-top: 12px; padding-bottom: 12px; }
+.act-ico { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 8px; background: var(--hover); color: var(--muted); }
+.act-ico .ico { width: 15px; height: 15px; }
+.act-ico.warn { background: var(--warn-soft); color: var(--warn); }
+.act-ico.bad { background: var(--bad-soft); color: var(--bad); }
+.act-body { flex: 1; min-width: 0; padding-top: 4px; }
+.act-title { margin: 0; min-width: 0; color: var(--text); }
+.act-name { color: var(--text); font-weight: 500; text-decoration: none; min-width: 0; overflow-wrap: anywhere; }
 a.act-name:hover { text-decoration: underline; }
-.act-item.unread .act-name { font-weight: 650; }
-.act-new { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; display: inline-block; transform: translateY(-2px); }
-.act-text { margin: .15rem 0 0; color: var(--muted); font-size: .875rem; text-wrap: pretty; }
-.act-side { display: flex; align-items: center; gap: .75rem; }
-.act-time { font-size: .8125rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; padding-top: .15rem; }
-.act-actions { display: flex; gap: .35rem; align-items: center; }
+.act-item.unread .act-name { font-weight: 600; }
+.act-new { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 6px; vertical-align: 2px; }
+.act-text { margin: 2px 0 0; color: var(--muted); font-size: 13px; line-height: 18px; }
+.act-side { flex: none; display: flex; align-items: center; gap: 12px; margin-left: auto; padding-top: 4px; }
+.act-time { font-size: 12px; line-height: 20px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.act-actions { display: flex; gap: 6px; align-items: center; margin-top: -4px; }
 .act-item.archived .act-name { color: var(--text-2); }
-details.act-details { margin-top: .35rem; }
-details.act-details > summary { font-size: .8125rem; color: var(--muted); font-weight: 500; }
-details.act-details > p { margin: .4rem 0 0; padding: .55rem .7rem; border-radius: var(--radius-sm); background: var(--panel-2); border: 1px solid var(--line); font-family: var(--mono); font-size: .8125rem; color: var(--text-2); overflow-wrap: anywhere; }
+details.act-details { margin-top: 6px; }
+details.act-details > summary { font-size: 12px; line-height: 16px; color: var(--muted); }
+details.act-details > p {
+  margin: 6px 0 0; padding: 8px 10px; border-radius: var(--r); background: var(--panel-2); border: 1px solid var(--line);
+  font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--text-2); overflow-wrap: anywhere;
+}
+/* the compact rows on Home */
+.home-act-list > li.act-item { align-items: center; padding-top: 10px; padding-bottom: 10px; }
+.home-act-list .act-body, .home-act-list .act-side { padding-top: 0; }
+.home-act-list .act-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-act-list .act-name { overflow-wrap: normal; }
+.home-act-list .act-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.act-more { display: flex; justify-content: center; margin: 1.5rem 0 0; }
-details.act-archive { margin-top: 2.5rem; border-top: 1px solid var(--line); padding-top: 1rem; }
-details.act-archive > summary { font-size: 1rem; font-weight: 650; color: var(--text); width: fit-content; }
-.act-archive-note { margin: .5rem 0 .75rem; color: var(--muted); font-size: .875rem; }
+.act-more { display: flex; justify-content: center; margin: 20px 0 0; }
+details.act-archive { margin-top: 28px; }
+details.act-archive > summary { font-size: 14px; font-weight: 500; color: var(--text-2); margin-bottom: 12px; }
 
 /* Filter pills that Storage's disk and pool lists still use. */
-.act-filters { display: flex; gap: .35rem; flex-wrap: wrap; }
-button.act-filter {
-  padding: .38rem .8rem; border-radius: 999px; font-size: .86rem; font-weight: 560;
-  background: var(--panel); color: var(--text-2); border: 1px solid var(--line);
-}
-button.act-filter:hover { background: var(--panel-2); border-color: var(--line-strong); }
-button.act-filter[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
-.act-count { min-width: 1.35rem; height: 1.35rem; padding: 0 .35rem; border-radius: 999px; display: inline-grid; place-items: center; font-size: .72rem; font-weight: 650; background: var(--sunken); color: var(--muted); font-variant-numeric: tabular-nums; }
+.act-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+button.act-filter { height: 28px; padding: 0 10px; border-radius: 14px; font-size: 13px; box-shadow: none; }
+button.act-filter[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.act-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--hover); color: var(--muted); font-variant-numeric: tabular-nums; }
 button.act-filter[aria-pressed="true"] .act-count { background: var(--panel); color: var(--accent); }
 
-@media (max-width: 860px) {
-  ul.card.act-list { padding: .1rem 1rem; }
-  .act-tabs { margin-left: -1rem; margin-right: -1rem; padding: 0 1rem; }
-  .act-item { grid-template-columns: minmax(0, 1fr); }
-  .act-side { justify-content: space-between; flex-wrap: wrap; }
-  .act-side .act-time { padding-top: 0; }
-  .card.act-list.home-act-list .act-item { grid-template-columns: minmax(0, 1fr) auto; }
+@media (max-width: 640px) {
+  .act-list > li.act-item { flex-wrap: wrap; }
+  .act-side { flex-basis: 100%; margin-left: 40px; padding-top: 0; justify-content: space-between; }
+  .home-act-list > li.act-item { flex-wrap: nowrap; }
+  .home-act-list .act-side { flex-basis: auto; margin-left: auto; }
 }
+
+/* older callers: a <ul class="card act-list"> of rows */
+ul.card.act-list { padding: 0; }
+ul.card.act-list > li.act-item { padding: 12px 20px; border-top: 1px solid var(--line); }
+ul.card.act-list > li.act-item:first-child { border-top: 0; }

@@ -1,37 +1,38 @@
-// Home page: is everything all right, and what is on the NAS. Owned by the
-// system feature. It reads everything from GET /api/home, starts the "Last
-// hour" charts from GET /api/home/history and, while the page is visible,
-// adds live numbers from GET /api/home/stats every few seconds. Recent
-// activity comes from GET /api/activity. Sections can be hidden with
-// Customize (prefs key "home.hidden"); each problem shows once: under the
-// problems at the top, or as a note from TrueNAS, never both.
+// Home page: is everything all right, and what is on the NAS. The reference
+// page for DESIGN.md v4. It reads everything from GET /api/home, the apps'
+// web addresses from GET /api/apps, starts the "last hour" charts from
+// GET /api/home/history and, while the page is visible, adds live numbers
+// from GET /api/home/stats every few seconds. Recent activity comes from
+// GET /api/activity. Cards can be hidden with Customize (prefs key
+// "home.hidden"); each problem shows once: in the attention card, or as a
+// note from TrueNAS, never both.
 //
-// Order: the status sentence as the title, the problems with their fixes,
-// notes, storage, battery backup, apps and virtual machines, the last hour,
-// recent activity and a "Details" disclosure about the NAS.
+// Layout: the NAS's name with its status badge; the attention card; then a
+// two-column grid: Storage and System, Apps (both columns), Recent activity
+// and Virtual machines, notes and battery backup; About this NAS at the end.
 import * as ui from '../ui.js';
-import { h, mount, get, post, meter, pill, link, bytes, action, toast, icon, percent, dateTime } from '../ui.js';
-import { uptimeText, rate } from './system/common.js';
+import { h, mount, get, post, link, bytes, action, toast, icon, percent, dateTime, card, badge, list, listRow, stat, openMenu } from '../ui.js';
 import { activityRow, detailsBox } from './activity.js';
 import { appIcon } from './apps/icons.js';
 
 const POLL_MS = 4000;
 const SPAN_S = 3600; // the charts show the last hour
-const RUN_SHOWN = 8; // apps and machines listed before "more in Apps"
+const APPS_SHOWN = 16; // launcher tiles before "and N more"
 let timer = null;
 
 const healthTone = { good: 'ok', attention: 'warn', failing: 'bad' };
 const NS = 'http://www.w3.org/2000/svg';
 
-// The home sections, in page order, for Customize: id (the stored pref) and label.
+// The home cards, in page order, for Customize: id (the stored pref) and label.
 export const CARDS = [
-  ['attention', 'Problems that need your attention'],
+  ['attention', 'Things that need a look'],
   ['alerts', 'Notes from TrueNAS'],
   ['storage', 'Storage'],
-  ['ups', 'Battery backup'],
-  ['services', 'Apps and virtual machines'],
-  ['stats', 'Last hour'],
+  ['stats', 'System'],
+  ['apps', 'Apps'],
   ['activity', 'Recent activity'],
+  ['vms', 'Virtual machines'],
+  ['ups', 'Battery backup'],
   ['about', 'About this NAS'],
 ];
 
@@ -46,7 +47,13 @@ const prefs = {
     try { localStorage.setItem('openhex.pref.' + key, JSON.stringify(value)); } catch { /* private mode */ }
   },
 };
-const hiddenCards = () => { const v = prefs.get('home.hidden', []); return Array.isArray(v) ? v : []; };
+// "services" was one card for apps and virtual machines before they split.
+const hiddenCards = () => {
+  const v = prefs.get('home.hidden', []);
+  const list = Array.isArray(v) ? v.slice() : [];
+  if (list.includes('services')) list.push('apps', 'vms');
+  return list.filter((x) => x !== 'services');
+};
 
 function svg(tag, attrs, ...kids) {
   const el = document.createElementNS(NS, tag);
@@ -55,30 +62,65 @@ function svg(tag, attrs, ...kids) {
   return el;
 }
 
-// A section Customize can hide.
-function slot(id, node) {
+// A card Customize can hide.
+function slot(id, node, cls) {
   if (!node) return null;
   node.dataset.card = id;
+  if (cls) node.classList.add(...cls.split(' '));
   return node;
 }
 
 function applyHidden(root, hidden = new Set(hiddenCards())) {
   for (const el of root.querySelectorAll('[data-card]')) el.hidden = hidden.has(el.dataset.card);
+  // A pair in the grid whose partner is hidden takes the whole row.
+  // The right-hand column of small cards counts as hidden when all of them are.
+  for (const side of root.querySelectorAll('.home-side')) side.hidden = ![...side.children].some((c) => !c.hidden);
+  const grid = root.querySelector('.home-grid');
+  if (grid) {
+    const shown = [...grid.children].filter((c) => !c.hidden);
+    let col = 0;
+    for (const c of shown) {
+      c.classList.remove('home-alone');
+      if (c.classList.contains('span-2')) { col = 0; continue; }
+      const next = shown[shown.indexOf(c) + 1];
+      if (col === 0 && (!next || next.classList.contains('span-2'))) c.classList.add('home-alone');
+      col = col === 0 ? 1 : 0;
+    }
+  }
 }
 
-// A section heading with an optional link on the right.
-function sectionHead(title, ...right) {
-  return h('div.home-sec-head', h('h2', title), right.filter(Boolean).length ? h('div.home-sec-links', right) : null);
+// "3 days", "5 hours": the largest whole unit, for the line under the title.
+function onFor(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const [n, w] = s >= 86400 ? [Math.floor(s / 86400), 'day'] : s >= 3600 ? [Math.floor(s / 3600), 'hour'] : [Math.max(1, Math.floor(s / 60)), 'minute'];
+  return `${n} ${w}${n === 1 ? '' : 's'}`;
 }
+// "3 days, 1 hour" for About.
+function uptimeLong(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const d = Math.floor(s / 86400); const hr = Math.floor((s % 86400) / 3600); const m = Math.floor((s % 3600) / 60);
+  const part = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  if (d) return hr ? `${part(d, 'day')}, ${part(hr, 'hour')}` : part(d, 'day');
+  if (hr) return m ? `${part(hr, 'hour')}, ${part(m, 'minute')}` : part(hr, 'hour');
+  return part(m, 'minute');
+}
+const rate = (n) => (n === null || n === undefined ? '–' : `${bytes(n)}/s`);
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-// One plain sentence of facts under the title.
+// "Runs TrueNAS 25.10.9, on for 3 days".
 function factsLine(f) {
-  const name = f.hostname || 'This NAS';
   const parts = [];
-  if (f.version) parts.push(`runs TrueNAS ${f.version}`);
-  if (f.uptime_seconds) parts.push(`has been on for ${uptimeText(f.uptime_seconds)}`);
-  if (!parts.length) return f.hostname ? `${name}.` : '';
-  return `${name} ${parts.join(' and ')}.`;
+  if (f.version) parts.push(`Runs TrueNAS ${f.version}`);
+  if (f.uptime_seconds) parts.push(parts.length ? `on for ${onFor(f.uptime_seconds)}` : `On for ${onFor(f.uptime_seconds)}`);
+  return parts.join(', ');
+}
+
+// The one status badge beside the NAS's name.
+function statusBadge(d) {
+  const n = groupAttention(d.attention || []).length;
+  if (!n) return badge('ok', 'Healthy');
+  const bad = (d.attention || []).some((a) => a.tone === 'bad');
+  return badge(bad ? 'bad' : 'warn', n === 1 ? '1 thing needs a look' : `${n} things need a look`);
 }
 
 export default {
@@ -88,12 +130,14 @@ export default {
   nav: true,
   async render(el, ctx) {
     if (timer) { clearTimeout(timer); timer = null; }
-    const [d, history] = await Promise.all([
+    const [d, history, appsList] = await Promise.all([
       get('/api/home'),
       get(`/api/home/history?minutes=${SPAN_S / 60}`).catch(() => null),
+      get('/api/apps').catch(() => null),
     ]);
-    const refresh = () => this.render(el, ctx);
-    const live = lastHour(d.stats, history);
+    const refresh = () => (ctx && ctx.refresh ? ctx.refresh() : this.render(el, ctx));
+    const f = d.facts || {};
+    const sys = systemCard(d.stats, history);
 
     const page = h('div.home-page');
     const panel = customisePanel(page);
@@ -103,24 +147,23 @@ export default {
         panel.hidden = !open;
         customise.setAttribute('aria-expanded', String(open));
         if (open) panel.querySelector('input')?.focus();
-      } }, 'Customize');
+      } }, icon('sliders-horizontal'), 'Customize');
 
     mount(page,
-      ui.pageHead({ title: d.headline, text: factsLine(d.facts || {}), actions: [customise] }),
+      ui.pageHead({ title: f.hostname || 'Your NAS', badges: [statusBadge(d)], text: factsLine(f) || d.headline, actions: [customise] }),
       panel,
-      d.problems.length ? h('div.notice.warn', h('p', `Some details could not be read just now: ${d.problems.join(', ')}. The rest is up to date.`)) : null,
-      d.setup_needed ? h('section.home-setup',
-        h('h2', 'Set up your storage'),
-        h('p', 'Your NAS has no storage pool yet. A pool joins your disks together so you can keep files, apps and backups on them. It takes a couple of minutes.'),
-        link('/setup', h('span.button.primary', 'Set up storage'))) : null,
-      slot('attention', problems(d.attention, refresh)),
-      slot('alerts', notesSection(d.notes || [], refresh)),
-      slot('storage', storageSection(d)),
-      slot('ups', upsSection(d.ups)),
-      slot('services', runningSection(d)),
-      slot('stats', live.el),
-      slot('activity', activitySection()),
-      slot('about', aboutSection(d)));
+      d.problems && d.problems.length ? ui.notice('warn', `Some details could not be read just now: ${d.problems.join(', ')}. The rest is up to date.`) : null,
+      slot('attention', attentionCard(d.attention || [], refresh)),
+      h('div.grid.stretch.home-grid',
+        slot('storage', storageCard(d)),
+        slot('stats', sys.el),
+        slot('apps', appsCard(d, appsList), 'span-2'),
+        slot('activity', activityCard()),
+        h('div.home-side',
+          slot('vms', vmsCard(d)),
+          slot('alerts', notesCard(d.notes || [], refresh)),
+          slot('ups', upsCard(d.ups))),
+        slot('about', aboutCard(d), 'span-2')));
     applyHidden(page);
     mount(el, page);
     loadActivity(page);
@@ -130,7 +173,7 @@ export default {
       timer = null;
       if (!el.isConnected) return;
       if (!document.hidden) {
-        try { live.update(await get('/api/home/stats')); } catch { /* keep the last numbers */ }
+        try { sys.update(await get('/api/home/stats')); } catch { /* keep the last numbers */ }
       }
       if (el.isConnected) timer = setTimeout(tick, POLL_MS);
     };
@@ -143,9 +186,9 @@ export default {
 function customisePanel(page) {
   const hidden = new Set(hiddenCards());
   const save = async () => {
-    const list = CARDS.map((c) => c[0]).filter((id) => hidden.has(id));
+    const ids = CARDS.map((c) => c[0]).filter((id) => hidden.has(id));
     applyHidden(page, hidden);
-    try { await prefs.set('home.hidden', list); } catch (err) { toast(err.message, 'error'); }
+    try { await prefs.set('home.hidden', ids); } catch (err) { toast(err.message, 'error'); }
   };
   const rows = CARDS.map(([id, label]) => {
     const input = h('input', { type: 'checkbox', name: `show-${id}`, checked: !hidden.has(id) });
@@ -160,23 +203,22 @@ function customisePanel(page) {
     const b = page.querySelector('.home-customise-btn');
     if (b) { b.setAttribute('aria-expanded', 'false'); b.focus(); }
   };
-  const panel = h('section.card.home-customise#home-customise', { 'aria-label': 'Customize the home page', hidden: true },
-    h('fieldset.home-cust-set',
-      h('legend', 'Show on Home'),
-      h('p.home-cust-help', 'Hidden sections stay hidden in any browser you sign in from.'),
-      h('div.home-cust-grid', rows)),
-    h('div.home-cust-actions',
+  const panel = card({ title: 'Show on Home', sub: 'Hidden cards stay hidden in any browser you sign in from.', id: 'home-customise', cls: 'home-customise',
+    foot: [
       h('button', { type: 'button', onclick: () => {
         hidden.clear();
         for (const i of panel.querySelectorAll('input[type=checkbox]')) i.checked = true;
         save();
       } }, 'Show all'),
-      h('button.primary', { type: 'button', onclick: close }, 'Done')));
+      h('button.primary', { type: 'button', onclick: close }, 'Done')] },
+  h('fieldset.home-cust-set', h('legend.sr-only', 'Show on Home'), h('div.home-cust-grid', rows)));
+  panel.hidden = true;
+  panel.setAttribute('aria-label', 'Customize the home page');
   panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
   return panel;
 }
 
-// ---- problems and notes ----
+// ---- things that need a look ----
 
 async function dismissAlert(id, refresh) {
   await post(`/api/system/alerts/${encodeURIComponent(id)}/dismiss`);
@@ -190,7 +232,10 @@ async function dismissAlert(id, refresh) {
 async function dismissAll(ids, refresh) {
   if (ids.length === 1) return dismissAlert(ids[0], refresh);
   for (const id of ids) await post(`/api/system/alerts/${encodeURIComponent(id)}/dismiss`);
-  toast(`${ids.length} alerts dismissed. You can bring them back from Activity.`);
+  toast(`${ids.length} alerts dismissed. You can bring them back from Activity.`, 'ok', { action: { label: 'Undo', run: async () => {
+    for (const id of ids) await post(`/api/system/alerts/${encodeURIComponent(id)}/restore`);
+    refresh();
+  } } });
   refresh();
 }
 
@@ -216,6 +261,8 @@ function fixLabel(path) {
   return 'Open';
 }
 
+const buttonLink = (href, text, cls = '') => { const a = link(href, text); a.className = 'button small' + (cls ? ' ' + cls : ''); return a; };
+
 // The same problem raised several times (one per folder, say) shows once,
 // with a count. A long list shows the first few and a button for the rest.
 const ATT_SHOWN = 5;
@@ -229,179 +276,135 @@ function groupAttention(items) {
     const g = groups.get(key);
     g.count++;
     if (a.alert_id) g.ids.push(a.alert_id);
+    if (a.tone === 'bad') g.tone = 'bad';
   }
   return [...groups.values()];
 }
 
-function problemRow(a, refresh) {
-  return h('li.home-prob',
-    h('span.dot.' + (a.tone === 'bad' ? 'bad' : 'warn'), { 'aria-hidden': 'true' }),
-    h('div.home-prob-body',
-      h('p.home-prob-text', a.text, a.count > 1 ? h('span.home-prob-times', ` (${a.count} times)`) : null),
-      a.hint ? h('p.home-prob-hint', a.hint) : null,
-      detailsBox(a.details, 'home-details')),
-    h('div.home-prob-actions',
-      a.ids && a.ids.length ? h('button.small.ghost', { type: 'button', onclick: action(() => dismissAll(a.ids, refresh)) }, a.ids.length > 1 ? 'Dismiss all' : 'Dismiss') : null,
-      a.link ? link(a.link, h('span.button.small', fixLabel(a.link))) : null));
+// One row: a status icon, the problem and what to do, then Dismiss and the fix.
+function attentionRow(a, refresh, { note = false } = {}) {
+  const tone = note ? 'info' : a.tone === 'bad' ? 'bad' : 'warn';
+  const glyph = { info: 'info', warn: 'triangle-alert', bad: 'circle-alert' }[tone];
+  const ids = note ? [a.id] : (a.ids || []);
+  const go = a.link && !(note && a.link === '/system/alerts') ? buttonLink(a.link, fixLabel(a.link)) : null;
+  return h('li.home-att.' + tone,
+    h('span.home-att-ico', { 'aria-hidden': 'true' }, icon(glyph)),
+    h('div.home-att-body',
+      h('p.home-att-text', a.text, a.count > 1 ? h('span.home-att-times', ` (${a.count} times)`) : null),
+      a.hint ? h('p.home-att-hint', a.hint) : null,
+      detailsBox(a.details && a.details !== a.text ? a.details : '', 'home-details')),
+    h('div.home-att-actions',
+      ids.length ? h('button.small.ghost', { type: 'button', onclick: action(() => (note ? dismissAlert(a.id, refresh) : dismissAll(ids, refresh))) },
+        ids.length > 1 ? 'Dismiss all' : 'Dismiss') : null,
+      go));
 }
 
-function problems(items, refresh) {
+function attentionCard(items, refresh) {
   if (!items.length) return null;
-  const tone = items.some((a) => a.tone === 'bad') ? 'bad' : 'warn';
   const groups = groupAttention(items);
-  const list = h('ul.home-prob-list', groups.slice(0, ATT_SHOWN).map((a) => problemRow(a, refresh)));
+  const rows = list(groups.slice(0, ATT_SHOWN).map((a) => attentionRow(a, refresh)), { cls: 'home-att-list' });
   const rest = groups.slice(ATT_SHOWN);
-  const more = rest.length ? h('button.link.home-prob-more', { type: 'button', 'aria-expanded': 'false', onclick: () => { attOpen = !attOpen; paint(); } }) : null;
+  const more = rest.length ? h('button.link.home-att-more', { type: 'button', 'aria-expanded': 'false', onclick: () => { attOpen = !attOpen; paint(); } }) : null;
   const paint = () => {
     if (!more) return;
-    list.querySelectorAll('.home-prob-extra').forEach((li) => li.remove());
-    if (attOpen) rest.forEach((a) => { const li = problemRow(a, refresh); li.classList.add('home-prob-extra'); list.append(li); });
+    rows.querySelectorAll('.home-att-extra').forEach((li) => li.remove());
+    if (attOpen) rest.forEach((a) => { const li = attentionRow(a, refresh); li.classList.add('home-att-extra'); rows.append(li); });
     more.setAttribute('aria-expanded', String(attOpen));
     more.textContent = attOpen ? 'Show fewer' : `Show ${rest.length} more`;
   };
   paint();
-  return h('section.home-problems.' + tone, { 'aria-label': 'Problems that need your attention' }, list, more);
+  const bad = groups.some((g) => g.tone === 'bad');
+  const c = card({ title: groups.length === 1 ? 'One thing needs a look' : `${groups.length} things need a look`,
+    sub: 'Each one says what to do about it.', cls: 'home-attention' + (bad ? ' bad' : ' warn'), label: 'Things that need a look',
+    actions: [link('/activity/problems', 'All problems')], foot: more ? [more] : null }, rows);
+  if (more) c.querySelector('.card-foot').classList.add('start');
+  return c;
 }
 
-function notesSection(notes, refresh) {
+function notesCard(notes, refresh) {
   if (!notes.length) return null;
-  const row = (a) => h('li.home-note',
-    h('div.home-prob-body',
-      h('p.home-prob-text', a.text),
-      a.hint ? h('p.home-prob-hint', a.hint) : null,
-      detailsBox(a.details !== a.text ? a.details : '', 'home-details')),
-    h('div.home-prob-actions',
-      h('button.small.ghost', { type: 'button', onclick: action(() => dismissAlert(a.id, refresh)) }, 'Dismiss'),
-      // The heading already links to Alerts.
-      a.link && a.link !== '/system/alerts' ? link(a.link, h('span.button.small', fixLabel(a.link))) : null));
-  return h('section.home-section',
-    sectionHead('Notes from TrueNAS', link('/system/alerts', notes.length > 3 ? `All ${notes.length} alerts` : 'All alerts')),
-    h('ul.list.card.home-list', notes.slice(0, 3).map(row)));
+  return card({ title: 'Notes from TrueNAS', sub: plural(notes.length, 'note', 'notes'), cls: 'home-notes',
+    actions: [link('/system/alerts', 'All alerts')] },
+  list(notes.slice(0, 3).map((a) => attentionRow(a, refresh, { note: true })), { cls: 'home-att-list' }));
 }
 
 // ---- storage ----
 
-function storageSection(d) {
-  const rows = d.pools.map((p) => {
-    const pct = percent(p.used, p.size);
-    return h('li.home-pool',
-      h('div.home-pool-top',
-        link(`/storage/pools/${encodeURIComponent(p.name)}`, h('strong', p.name)),
-        pill(p.health.title, healthTone[p.health.level] || 'muted')),
-      meter(p.used, p.size),
-      h('p.home-pool-words',
-        h('span', `${bytes(p.used)} used (${pct}%)`),
-        h('span', `${bytes(p.free)} free of ${bytes(p.size)}`)));
-  });
-  if (d.disks) {
+function storageCard(d) {
+  const pools = d.pools || [];
+  const actions = [link('/storage', 'Manage')];
+  const disks = d.disks;
+  let diskLine = null;
+  if (disks) {
     // Warm disks are listed with the problems; here a calm summary.
-    const warm = d.disks.warm && d.disks.warm.length;
-    const text = warm && d.disks.max_temp !== null && d.disks.max_temp !== undefined
-      ? `${d.disks.count} disks. The warmest, ${d.disks.warmest}, is at ${Math.round(d.disks.max_temp)} °C.`
-      : d.disks.text;
-    const tone = healthTone[d.disks.level];
-    rows.push(h('li.home-disks',
-      tone && tone !== 'ok' ? h('span.dot.' + tone, { 'aria-hidden': 'true' }) : null,
-      h('span.grow', text),
-      link('/storage/disks', 'Disks')));
+    const warm = disks.warm && disks.warm.length && disks.max_temp !== null && disks.max_temp !== undefined;
+    const tone = healthTone[disks.level];
+    diskLine = [
+      h('span.home-foot-text', icon('hard-drive'),
+        h('span', warm ? `${plural(disks.count, 'disk', 'disks')}. The warmest, ${disks.warmest}, is at ${Math.round(disks.max_temp)} °C.` : disks.text)),
+      tone && tone !== 'ok' ? badge(tone, tone === 'bad' ? 'Too hot' : 'Warm') : null,
+      link('/storage/disks', 'Disks'),
+    ];
   }
-  let body;
-  if (!d.pools.length && !d.disks) body = h('p.muted', d.setup_needed ? 'No storage pool yet.' : 'Storage details could not be read just now.');
-  else body = h('ul.list.card.home-list', d.pools.length ? null : h('li.muted', d.setup_needed ? 'No storage pool yet.' : 'Pool details could not be read just now.'), rows);
-  return h('section.home-section', sectionHead('Storage', link('/storage', 'Manage storage')), body);
-}
-
-function upsSection(u) {
-  if (!u) return null;
-  const tone = u.tone && u.tone !== 'ok' && u.tone !== 'muted' ? u.tone : null;
-  return h('section.home-section',
-    sectionHead('Battery backup', link('/system/ups', 'UPS settings')),
-    h('p.home-ups', tone ? h('span.dot.' + tone, { 'aria-hidden': 'true' }) : null, h('span', u.text)));
-}
-
-// ---- apps and virtual machines ----
-
-function countWords(c, one, many) {
-  if (!c) return `${many[0].toUpperCase() + many.slice(1)} could not be read`;
-  if (!c.total) return `no ${many}`;
-  if (c.total === 1) return c.running ? `1 ${one}, running` : `1 ${one}, not running`;
-  return `${c.running} of ${c.total} ${many} running`;
-}
-
-function runRow(it) {
-  const pic = it.kind === 'app'
-    ? appIcon(it.catalog_app || it.name, it.title || it.name, { size: 'sm' })
-    : h('span.home-run-ico', { 'aria-hidden': 'true' }, icon(it.kind === 'vm' ? 'monitor' : 'box'));
-  const kind = it.kind === 'app' ? 'App' : it.kind === 'vm' ? 'Virtual machine' : 'Container';
-  const title = (it.kind === 'app' && it.title) || it.name;
-  const other = title.toLowerCase() !== String(it.name).toLowerCase();
-  const a = link(it.link || '/apps',
-    pic,
-    h('span.home-run-name', h('span.home-run-title', title), h('span.home-run-kind', other ? `${kind}, installed as ${it.name}` : kind)),
-    pill(it.text || 'Unknown', it.tone || 'muted'),
-    h('span.home-chev', { 'aria-hidden': 'true' }, icon('chevron-right')));
-  a.className = 'home-run';
-  return h('li', a);
-}
-
-function runningSection(d) {
-  const items = [...((d.apps && d.apps.items) || []), ...((d.vms && d.vms.items) || [])];
-  const sentence = `${countWords(d.apps, 'app', 'apps')}; ${countWords(d.vms, 'virtual machine', 'virtual machines')}.`;
-  const head = sectionHead('Apps and virtual machines', link('/apps', 'Apps'), link('/vms', 'Virtual machines'));
-  if (!items.length) {
-    return h('section.home-section', head,
-      ui.empty('Nothing installed yet', 'Apps add things like a media server or photo library to your NAS. Virtual machines run a whole other computer on it.',
-        link('/apps/catalog', h('span.button', 'Browse apps'))));
+  if (!pools.length) {
+    const body = ui.empty({ icon: 'database', title: d.setup_needed ? 'No storage pool yet' : 'Pools could not be read' },
+      d.setup_needed ? 'A pool joins your disks so you can keep files, apps and backups on them. It takes a couple of minutes.'
+        : 'Storage details could not be read just now. They will show here when TrueNAS answers.',
+      d.setup_needed ? buttonLink('/setup', 'Set up storage', 'primary') : null);
+    return card({ title: 'Storage', sub: d.setup_needed ? 'No pool yet' : 'Pools could not be read', actions, cls: 'home-storage', foot: diskLine }, body);
   }
-  // Problems first, then running, then the rest; by name within each.
-  const rank = { bad: 0, warn: 1, ok: 2, info: 2 };
-  const sorted = items.slice().sort((a, b) => (rank[a.tone] ?? 3) - (rank[b.tone] ?? 3));
-  const rest = sorted.length - RUN_SHOWN;
-  return h('section.home-section',
-    head,
-    h('p.home-sec-text', sentence[0].toUpperCase() + sentence.slice(1)),
-    h('ul.card.home-run-list', sorted.slice(0, RUN_SHOWN).map(runRow)),
-    rest > 0 ? h('p.home-more', `And ${rest} more in `, link('/apps', 'Apps'), ' and ', link('/vms', 'Virtual machines'), '.') : null);
+  const size = pools.reduce((s, p) => s + (p.size || 0), 0);
+  const free = pools.reduce((s, p) => s + (p.free || 0), 0);
+  const used = pools.reduce((s, p) => s + (p.used || 0), 0);
+  const top = h('div.home-storage-top',
+    stat({ label: 'Free space', value: bytes(free).replace(/ (\S+)$/, ''), unit: `${bytes(free).split(' ').pop()} free`,
+      sub: pools.length === 1 ? `of ${bytes(size)} in ${pools[0].name}` : `of ${bytes(size)} across ${pools.length} pools` }),
+    h('span.home-storage-pct', `${percent(used, size)}% used`));
+  const poolRows = pools.map((p) => h('li.home-pool',
+    h('div.home-pool-top',
+      link(`/storage/pools/${encodeURIComponent(p.name)}`, p.name),
+      badge(healthTone[p.health && p.health.level] || 'neutral', (p.health && p.health.title) || p.status || 'Unknown')),
+    ui.meterRow(p.used, p.size, { label: h('span', h('strong', bytes(p.used)), ` of ${bytes(p.size)} used`), right: h('span', `${bytes(p.free)} free`) })));
+  const sub = [plural(pools.length, 'pool', 'pools'), disks ? plural(disks.count, 'disk', 'disks') : null].filter(Boolean).join(', ');
+  return card({ title: 'Storage', sub, actions, cls: 'home-storage', foot: diskLine }, top, list(poolRows, { cls: 'home-pools' }));
 }
 
-// ---- the last hour ----
+// ---- system: processor and memory over the last hour ----
 
-// A line chart over the last hour. The SVG stretches to its box; labels are
-// HTML beside it so they never stretch. series: [{ cls, points: [[t, v]] }]
+// A small line chart over the last hour with a scale and time labels. The SVG
+// stretches to its box; labels are HTML so they never stretch.
 function chart(label) {
-  const W = 600; const H = 80;
+  const W = 600; const H = 64;
   const ticks = svg('g', {});
   const grid = svg('g', { class: 'home-chart-grid' }, ticks,
     svg('line', { class: 'top', x1: '0', x2: String(W), y1: '0.5', y2: '0.5' }),
+    svg('line', { class: 'mid', x1: '0', x2: String(W), y1: String(H / 2), y2: String(H / 2) }),
     svg('line', { class: 'base', x1: '0', x2: String(W), y1: String(H - 0.5), y2: String(H - 0.5) }));
   const layer = svg('g', {});
   const cursor = svg('line', { class: 'home-chart-cursor', y1: '0', y2: String(H), x1: '-10', x2: '-10' });
   const el = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', class: 'home-chart', role: 'img', 'aria-label': label }, grid, layer, cursor);
-  let last = { series: [], end: Date.now() / 1000 };
-  const draw = (series, top, end) => {
+  let last = { points: [], end: Date.now() / 1000 };
+  const draw = (points, top, end) => {
     const start = end - SPAN_S;
-    last = { series, end };
+    last = { points, end };
     const x = (t) => ((t - start) / SPAN_S) * W;
-    const y = (v) => H - 1 - (Math.min(Math.max(0, v), top) / top) * (H - 4);
+    const y = (v) => H - 1 - (Math.min(Math.max(0, v), top) / top) * (H - 3);
     ticks.replaceChildren(...quarterHours(end).map((t) => svg('line', { class: 'v', x1: x(t).toFixed(1), x2: x(t).toFixed(1), y1: '0', y2: String(H) })));
     layer.replaceChildren();
-    for (const s of series) {
-      const pts = s.points.filter((p) => p[0] >= start - 60);
-      if (!pts.length) continue;
-      const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)} ${y(p[1]).toFixed(1)}`).join(' ');
-      if (s.fill) layer.append(svg('path', { class: 'home-chart-area ' + s.cls, d: `${d} L${x(pts[pts.length - 1][0]).toFixed(1)} ${H} L${x(pts[0][0]).toFixed(1)} ${H} Z` }));
-      layer.append(svg('path', { class: 'home-chart-line ' + s.cls, d, fill: 'none', 'vector-effect': 'non-scaling-stroke' }));
-    }
+    const pts = points.filter((p) => p[0] >= start - 60);
+    if (!pts.length) return;
+    const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)} ${y(p[1]).toFixed(1)}`).join(' ');
+    layer.append(
+      svg('path', { class: 'home-chart-area', d: `${d} L${x(pts[pts.length - 1][0]).toFixed(1)} ${H} L${x(pts[0][0]).toFixed(1)} ${H} Z` }),
+      svg('path', { class: 'home-chart-line', d, fill: 'none', 'vector-effect': 'non-scaling-stroke' }));
   };
-  // The values nearest to time t, and the cursor drawn there.
+  // The value nearest to time t, and the cursor drawn there.
   const at = (t) => {
     const cx = ((t - (last.end - SPAN_S)) / SPAN_S) * W;
     cursor.setAttribute('x1', cx.toFixed(1)); cursor.setAttribute('x2', cx.toFixed(1));
-    return last.series.map((s) => {
-      let best = null;
-      for (const p of s.points) if (!best || Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
-      return best && Math.abs(best[0] - t) < 300 ? best[1] : null;
-    });
+    let best = null;
+    for (const p of last.points) if (!best || Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
+    return best && Math.abs(best[0] - t) < 300 ? best[1] : null;
   };
   const leave = () => { cursor.setAttribute('x1', '-10'); cursor.setAttribute('x2', '-10'); };
   return { el, draw, at, leave };
@@ -425,14 +428,12 @@ function quarterHours(end) {
   return out;
 }
 
-function lastHour(stats, history) {
-  const hist = { cpu: [], mem: [], netIn: [], netOut: [] };
+function systemCard(stats, history) {
+  const hist = { cpu: [], mem: [] };
   let memTotal = (stats && stats.mem_total) || (history && history.mem_total) || 0;
   if (history && history.source === 'live') {
-    hist.cpu = history.cpu.slice();
-    hist.mem = history.mem.slice();
-    hist.netIn = history.net_in.slice();
-    hist.netOut = history.net_out.slice();
+    hist.cpu = (history.cpu || []).slice();
+    hist.mem = (history.mem || []).slice();
   }
   const push = (arr, t, v) => {
     if (v === null || v === undefined || isNaN(v)) return;
@@ -443,100 +444,82 @@ function lastHour(stats, history) {
   };
   const peak = (arr) => arr.reduce((m, p) => Math.max(m, p[1]), 0);
   let now = { cpu: null, mem: null, netIn: null, netOut: null };
-
-  // One row: the name, the current value and a note on the left; the chart
-  // with its scale on the right.
-  const row = (name, chartLabel) => {
-    const value = h('p.home-lh-value', '–');
-    const note = h('p.home-lh-note', '');
-    const top = h('span.home-lh-top', '');
-    const c = chart(chartLabel);
-    const el = h('div.home-lh-row',
-      h('div.home-lh-label', h('h3', name), value, note),
-      h('div.home-lh-plot', top, c.el));
-    return { el, value, note, top, c };
-  };
-  const cpu = row('Processor', 'Processor use over the last hour');
-  const mem = row('Memory in use', 'Memory in use over the last hour');
-  const net = row('Network', 'Network traffic over the last hour, in and out');
-  const netIn = h('span', '–');
-  const netOut = h('span', '–');
-  net.value.replaceChildren(
-    h('span.home-lh-series', h('span.home-key.in', { 'aria-hidden': 'true' }), netIn),
-    h('span.home-lh-series', h('span.home-key.out', { 'aria-hidden': 'true' }), netOut));
-  const rows = [cpu, mem, net];
-
-  const axis = h('div.home-lh-axis', { 'aria-hidden': 'true' });
-  const note = h('p.home-sec-text', '');
-  const plots = h('div.home-lh', rows.map((r) => r.el), h('div.home-lh-row.home-lh-axisrow', h('div'), axis));
-
   let end = Date.now() / 1000;
-  // Labels at the quarter hours, and Now at the right edge. A label too
-  // close to an edge is left out so none overlap.
+
+  // One half: a stat (label, value, a note) over its chart, its scale and time labels.
+  const half = (name, chartLabel) => {
+    const value = h('span.stat-value', '–');
+    const note = h('span.stat-sub', '');
+    const top = h('span.home-chart-top', '');
+    const c = chart(chartLabel);
+    const axis = h('div.home-chart-axis', { 'aria-hidden': 'true' });
+    const el = h('div.home-sys-half',
+      h('div.stat', h('span.stat-label', name), value, note),
+      h('div.home-chart-box', top, c.el, axis));
+    return { el, value, note, top, c, axis };
+  };
+  const cpu = half('Processor', 'Processor use over the last hour');
+  const mem = half('Memory', 'Memory in use over the last hour');
+  const halves = [cpu, mem];
+  const netIn = h('span.home-net-val', '–');
+  const netOut = h('span.home-net-val', '–');
+  const source = h('span.home-sys-source', '');
+
+  // Time labels: an hour ago, half an hour ago, now.
   const paintAxis = () => {
-    const spans = quarterHours(end)
-      .map((t) => ({ t, f: (t - (end - SPAN_S)) / SPAN_S }))
-      .filter((q) => q.f > 0.06 && q.f < 0.86)
-      .map((q, i) => {
-        const s = h('span' + (i % 2 ? '.odd' : ''), clock(q.t));
-        s.style.left = `${(q.f * 100).toFixed(2)}%`;
-        return s;
-      });
-    axis.replaceChildren(...spans, h('span.now', 'Now'));
+    for (const x of halves) {
+      x.axis.replaceChildren(h('span', clock(end - SPAN_S)), h('span', clock(end - SPAN_S / 2)), h('span', 'Now'));
+    }
   };
 
-  const fill = (vals, when) => {
-    const [c, m, i, o] = vals;
+  const fill = (c, m, when) => {
     cpu.value.textContent = c === null ? '–' : `${Math.round(c)}%`;
-    mem.value.textContent = m === null ? '–' : memTotal ? `${bytes(m)} of ${bytes(memTotal)}` : bytes(m);
-    netIn.textContent = i === null ? '–' : `${rate(i)} in`;
-    netOut.textContent = o === null ? '–' : `${rate(o)} out`;
+    mem.value.replaceChildren(m === null ? '–' : bytes(m));
     if (when) {
-      for (const r of rows) r.note.textContent = `At ${clock(when)}`;
+      cpu.note.textContent = `At ${clock(when)}`;
+      mem.note.textContent = `At ${clock(when)}`;
     } else {
-      cpu.note.textContent = hist.cpu.length ? `Peak ${Math.round(peak(hist.cpu))}% this hour` : '';
-      mem.note.textContent = 'Spare memory is used as a cache, so a high number is normal.';
-      net.note.textContent = hist.netIn.length ? `Peak ${rate(peak(hist.netIn))} coming in this hour` : '';
+      cpu.note.textContent = hist.cpu.length ? `Peak ${Math.round(peak(hist.cpu))}% in the last hour` : 'In use now';
+      mem.note.textContent = memTotal ? `In use of ${bytes(memTotal)}; spare memory is cache` : 'In use now';
     }
   };
 
   let pointing = null;
   const render = () => {
     end = Date.now() / 1000;
-    const netTop = niceTop(Math.max(peak(hist.netIn), peak(hist.netOut)));
     const memTop = memTotal || niceTop(peak(hist.mem));
-    cpu.c.draw([{ cls: 'cpu', points: hist.cpu, fill: true }], 100, end);
-    mem.c.draw([{ cls: 'mem', points: hist.mem, fill: true }], memTop, end);
-    net.c.draw([{ cls: 'in', points: hist.netIn, fill: true }, { cls: 'out', points: hist.netOut }], netTop, end);
+    cpu.c.draw(hist.cpu, 100, end);
+    mem.c.draw(hist.mem, memTop, end);
     cpu.top.textContent = '100%';
     mem.top.textContent = bytes(memTop);
-    net.top.textContent = rate(netTop);
     paintAxis();
-    if (pointing === null) fill([now.cpu, now.mem, now.netIn, now.netOut]);
+    if (pointing === null) fill(now.cpu, now.mem);
+    netIn.textContent = rate(now.netIn);
+    netOut.textContent = rate(now.netOut);
   };
 
-  // Pointing at any chart reads all three at that time.
-  plots.addEventListener('pointermove', (e) => {
-    const box = e.target.closest && e.target.closest('.home-lh-plot');
+  const body = h('div.home-sys', halves.map((x) => x.el));
+  // Pointing at either chart reads both at that time.
+  body.addEventListener('pointermove', (e) => {
+    const box = e.target.closest && e.target.closest('.home-chart-box');
     if (!box) return;
     const r = box.querySelector('svg').getBoundingClientRect();
     if (!r.width) return;
-    const f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
-    const t = end - SPAN_S + f * SPAN_S;
+    const fr = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+    const t = end - SPAN_S + fr * SPAN_S;
     pointing = t;
-    const [c] = cpu.c.at(t); const [m] = mem.c.at(t); const [i, o] = net.c.at(t);
-    fill([c, m, i, o], t);
-    plots.classList.add('pointing');
+    fill(cpu.c.at(t), mem.c.at(t), t);
+    body.classList.add('pointing');
   });
-  plots.addEventListener('pointerleave', () => {
+  body.addEventListener('pointerleave', () => {
     pointing = null;
-    for (const r of rows) r.c.leave();
-    plots.classList.remove('pointing');
-    fill([now.cpu, now.mem, now.netIn, now.netOut]);
+    for (const x of halves) x.c.leave();
+    body.classList.remove('pointing');
+    fill(now.cpu, now.mem);
   });
 
   const update = (s) => {
-    if (!s) { note.textContent = 'Live numbers are not available right now.'; render(); return; }
+    if (!s) { source.textContent = 'Live numbers are not available right now.'; render(); return; }
     const t = s.at ? new Date(s.at).getTime() / 1000 : Date.now() / 1000;
     if (s.mem_total) memTotal = s.mem_total;
     const has = (v) => v !== null && v !== undefined;
@@ -548,69 +531,139 @@ function lastHour(stats, history) {
     };
     push(hist.cpu, t, now.cpu);
     push(hist.mem, t, now.mem);
-    push(hist.netIn, t, now.netIn);
-    push(hist.netOut, t, now.netOut);
-    note.textContent = s.source === 'estimate'
-      ? 'TrueNAS reporting is not answering, so the processor number is an estimate.'
-      : 'Point at a chart to read an earlier time. Updates every few seconds.';
+    source.textContent = s.source === 'estimate' ? 'TrueNAS reporting is not answering, so the processor number is an estimate.' : '';
     render();
   };
   update(stats);
-  const el = h('section.home-section.home-last-hour',
-    sectionHead('Last hour'),
-    note,
-    h('div.card.home-lh-card', plots));
+  const el = card({ title: 'System', sub: 'The last hour. Point at a chart to read an earlier time.', cls: 'home-system',
+    actions: [link('/system/about', 'Details')],
+    foot: [h('span.home-foot-text', icon('network'), h('span', 'Network')),
+      h('span.home-net', h('span.home-net-key.in', { 'aria-hidden': 'true' }), netIn, h('span.home-net-dir', 'in')),
+      h('span.home-net', h('span.home-net-key.out', { 'aria-hidden': 'true' }), netOut, h('span.home-net-dir', 'out')),
+      source] }, body);
+  el.querySelector('.card-foot').classList.add('start');
   return { el, update };
+}
+
+// ---- apps: a launcher ----
+
+// The app's own web page, when it is running and has one.
+function portalOf(app) {
+  if (!app || app.state !== 'RUNNING') return null;
+  const p = (app.portals || []).find((x) => x && /^https?:\/\//.test(x.url || ''));
+  return p ? p.url : null;
+}
+
+function appTile(it, app) {
+  const title = (it.title || (app && app.title) || it.name);
+  const page = it.link || `/apps/installed/${encodeURIComponent(it.name)}`;
+  const url = portalOf(app);
+  const running = it.tone === 'ok' || (app && app.state === 'RUNNING');
+  const pic = appIcon(it.catalog_app || (app && app.catalog_app) || it.name, title, { size: 'lg' });
+  const kids = [pic, h('span.home-app-name', title),
+    running ? null : h('span.home-app-state', badge(it.tone || 'neutral', it.text || 'Unknown'))];
+  let tile;
+  if (url) tile = h('a.home-app', { href: url, target: '_blank', rel: 'noopener noreferrer', title: `Open ${title}` }, kids);
+  else { tile = link(page, kids); tile.className = 'home-app'; tile.title = `${title}: app page`; }
+  const more = h('button.home-app-more.ghost.icon-btn.small', { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': `More for ${title}`, 'data-tip': 'More' },
+    icon('ellipsis'));
+  more.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openMenu(more, [
+      url ? { label: `Open ${title}`, icon: 'external-link', href: url, external: true } : null,
+      { label: 'App page', icon: 'layout-grid', href: page },
+    ]);
+  });
+  return h('li.home-app-cell', tile, more);
+}
+
+function appsCard(d, appsList) {
+  const items = ((d.apps && d.apps.items) || []).filter((i) => i.kind !== 'vm');
+  const byName = new Map(((appsList && appsList.apps) || []).map((a) => [a.name, a]));
+  const c = d.apps;
+  const sub = !c ? 'Apps could not be read just now' : !c.total ? 'Nothing installed yet'
+    : c.total === 1 ? (c.running ? '1 app, running' : '1 app, not running') : `${c.running} of ${c.total} running`;
+  const actions = [link('/apps', 'Manage'), link('/apps/catalog', 'Browse apps')];
+  if (!items.length) {
+    return card({ title: 'Apps', sub, actions: [link('/apps/catalog', 'Browse apps')], cls: 'home-apps' },
+      ui.empty({ icon: 'layout-grid', title: 'No apps yet' }, 'Apps add a media server, a photo library and more to your NAS.',
+        buttonLink('/apps/catalog', 'Browse apps')));
+  }
+  // Problems first, then running, then the rest, by name within each.
+  const rank = { bad: 0, warn: 1, ok: 2, info: 2 };
+  const sorted = items.slice().sort((a, b) => (rank[a.tone] ?? 3) - (rank[b.tone] ?? 3)
+    || String(a.title || a.name).localeCompare(String(b.title || b.name)));
+  const rest = sorted.length - APPS_SHOWN;
+  return card({ title: 'Apps', sub, actions, cls: 'home-apps',
+    foot: rest > 0 ? [h('span.grow', `And ${plural(rest, 'more app', 'more apps')}.`), buttonLink('/apps', 'See all apps')] : null },
+  h('ul.home-launcher', sorted.slice(0, APPS_SHOWN).map((it) => appTile(it, byName.get(it.name)))));
+}
+
+// ---- virtual machines and battery backup ----
+
+function vmsCard(d) {
+  const items = ((d.vms && d.vms.items) || []);
+  if (!items.length) return null;
+  const c = d.vms;
+  const sub = c.total === 1 ? (c.running ? '1 machine, running' : '1 machine, turned off') : `${c.running} of ${c.total} running`;
+  return card({ title: 'Virtual machines', sub, actions: [link('/vms', 'All machines')], cls: 'home-vms' },
+    list(items.slice(0, 5).map((v) => listRow({ href: v.link || '/vms', media: 'monitor', title: v.name, sub: 'Virtual machine',
+      side: badge(v.tone || 'neutral', v.text || 'Unknown') }))));
+}
+
+function upsCard(u) {
+  if (!u) return null;
+  const tone = u.tone && u.tone !== 'muted' ? u.tone : 'neutral';
+  return card({ title: 'Battery backup', sub: 'UPS', actions: [link('/system/ups', 'Settings')], cls: 'home-ups' },
+    list([listRow({ media: 'battery-charging', title: u.text, side: badge(tone, tone === 'ok' ? 'Ready' : tone === 'neutral' ? 'Unknown' : 'Needs a look') })]));
 }
 
 // ---- recent activity ----
 
-function activitySection() {
-  return h('section.home-section',
-    sectionHead('Recent activity', h('span.home-unread'), link('/activity', 'All activity')),
-    h('div.home-activity-body', h('ul.card.home-act-skel', { 'aria-busy': 'true' }, [0, 1, 2].map(() => h('li', h('span'), h('span'))))));
+function activityCard() {
+  return card({ title: 'Recent activity', sub: 'Newest first', cls: 'home-activity', actions: [h('span.home-unread'), link('/activity', 'All activity')] },
+    h('ul.list.home-act-skel', { 'aria-busy': 'true' }, [0, 1, 2, 3].map(() => h('li', h('span.sk.sk-dot'), h('span.sk.home-sk-a'), h('span.sk.home-sk-b')))));
 }
 
 async function loadActivity(page) {
-  const box = page.querySelector('.home-activity-body');
+  const box = page.querySelector('.home-act-skel');
   if (!box) return;
   let data;
   try { data = await get('/api/activity?limit=20'); } catch {
-    mount(box, h('p.muted', 'Activity could not be read just now.'));
+    box.replaceWith(h('div.card-body', h('p.muted', 'Activity could not be read just now.')));
     return;
   }
-  // Open alerts already show above (problems or notes), so not again here.
-  const items = (data.items || []).filter((i) => !i.open).slice(0, 5);
+  // Open alerts already show above (attention or notes), so not again here.
+  const items = (data.items || []).filter((i) => !i.open).slice(0, 6);
   const unread = page.querySelector('.home-unread');
-  if (unread) unread.textContent = data.unread ? `${data.unread} new` : '';
+  if (unread && data.unread) unread.replaceWith(badge('accent', `${data.unread} new`));
+  const sub = page.querySelector('.home-activity .card-head p');
+  if (sub) sub.textContent = data.unread ? `${plural(data.unread, 'thing', 'things')} new since you last looked` : 'You have seen everything';
   if (!items.length) {
-    mount(box, h('p.muted', 'Nothing has happened yet. Finished tasks and changes show here.'));
+    box.replaceWith(h('div.card-body', ui.empty({ icon: 'bell', title: 'Nothing yet' }, 'Finished tasks and changes show here.')));
     return;
   }
-  mount(box, h('ul.card.act-list.home-act-list', items.map((i) => activityRow(i, { compact: true }))));
+  box.replaceWith(h('ul.list.act-list.home-act-list', items.map((i) => activityRow(i, { compact: true }))));
 }
 
 // ---- about this NAS ----
 
-function aboutSection(d) {
+function aboutCard(d) {
   const f = d.facts || {};
-  const ports = (d.network || []).map((n) => (n.link
-    ? `${n.name}: connected${n.speed ? ` at ${n.speed}` : ''}${n.addresses.length ? `, ${n.addresses.join(', ')}` : ''}`
-    : `${n.name}: not connected`));
+  const ports = (d.network || []).map((n) => h('span.home-port',
+    h('span.dot.' + (n.link ? 'ok' : 'neutral'), { 'aria-hidden': 'true' }),
+    n.link ? `${n.name}, connected${n.speed ? ` at ${n.speed}` : ''}${n.addresses.length ? `, ${n.addresses.join(', ')}` : ''}` : `${n.name}, not connected`));
   const rows = [
-    ['Name', f.hostname],
-    ['Address', f.address],
+    ['Address', f.address ? h('span.mono', f.address) : null],
     ['TrueNAS', f.version],
-    ['Running for', f.uptime_seconds ? uptimeText(f.uptime_seconds) : null],
+    ['Running for', f.uptime_seconds ? uptimeLong(f.uptime_seconds) : null],
     ['Model', [f.manufacturer, f.product].filter(Boolean).join(' ') || null],
     ['Processor', f.cpu ? `${f.cpu}${f.cores ? ` (${f.cores} threads)` : ''}` : null],
     ['Memory', f.memory ? `${bytes(f.memory)}${f.ecc ? ', error-correcting (ECC)' : ''}` : null],
-    ['Network', ports.length ? ports.map((p) => h('span.home-port', p)) : null],
+    ['Network', ports.length ? ports : null],
     ['Time zone', f.timezone],
   ].filter((r) => r[1]);
   if (!rows.length) return null;
-  return h('details.home-about',
-    h('summary', 'About this NAS'),
-    h('dl.kv.home-facts', rows.map(([k, v]) => [h('dt', k), h('dd', v)])),
-    h('p.home-about-link', link('/system', 'Change these in Settings')));
+  return card({ title: 'About this NAS', cls: 'home-about', actions: [link('/system', 'Settings')] }, ui.kvList(rows));
 }

@@ -69,6 +69,14 @@ function button(root, text) {
   return b;
 }
 const dialog = () => [...document.querySelectorAll('dialog')].filter((d) => d.open).pop();
+// Rarer actions on a row sit in its ⋯ menu: open it and pick one.
+async function menuItem(root, text) {
+  const more = root.querySelector('button[aria-haspopup="menu"]');
+  if (!more) fail(`no ⋯ menu for "${text}"`);
+  more.click();
+  const item = await until(() => [...document.querySelectorAll('.menu .menu-item')].find((b) => b.textContent.trim() === text), `menu item "${text}"`);
+  item.click();
+}
 const toastText = () => (document.querySelector('#toasts') || { textContent: '' }).textContent;
 function set(root, sel, value) {
   const el = root.querySelector(sel);
@@ -140,7 +148,7 @@ ok('look inside: ' + dialog().querySelector('p').textContent.slice(0, 70));
 dialog().close();
 
 const rows = el.querySelectorAll('tbody tr');
-button(rows[rows.length - 1], 'Restore as copy').click();
+await menuItem(rows[rows.length - 1], 'Restore as copy');
 await until(dialog, 'restore dialog');
 set(dialog(), 'input[name=name]', 'Photos back');
 button(dialog(), 'Make the copy').click();
@@ -148,7 +156,7 @@ await until(() => toastText().includes('tank/Photos back'), 'copy made');
 ok('restore as copy');
 
 await render('/backup/undo/tank/Photos');
-button(el.querySelectorAll('tbody tr')[1], 'Roll back').click();
+await menuItem(el.querySelectorAll('tbody tr')[1], 'Roll back');
 await until(dialog, 'rollback dialog');
 if (!dialog().textContent.includes('Every change since then is lost')) fail('rollback must explain what is lost');
 button(dialog(), 'Roll back').click();
@@ -161,11 +169,11 @@ ok('roll back needs the folder name and works');
 
 await render('/backup/undo/tank/Photos');
 const n = el.querySelectorAll('tbody tr').length;
-button(el.querySelectorAll('tbody tr')[n - 1], 'Delete').click();
+await menuItem(el.querySelectorAll('tbody tr')[n - 1], 'Delete');
 await until(dialog, 'delete dialog');
 button(dialog(), 'Delete').click();
 await until(() => toastText().includes('Delete that copy first'), 'the copy blocks deleting its undo point');
-button(el.querySelectorAll('tbody tr')[n - 2], 'Delete').click();
+await menuItem(el.querySelectorAll('tbody tr')[n - 2], 'Delete');
 await until(dialog, 'delete dialog');
 button(dialog(), 'Delete').click();
 await until(() => toastText().includes('deleted'), 'deleted');
@@ -207,10 +215,10 @@ await render('/backup/buddy');
 if (!el.querySelector('.bk-plan .pill.ok')) fail('plan should be up to date after a run');
 ok('buddy backup: made, locked, backed up now');
 
-button(el.querySelector('.bk-plan'), 'Pause').click();
+await menuItem(el.querySelector('.bk-plan'), 'Pause');
 await until(() => toastText().includes('Paused'), 'paused');
 await render('/backup/buddy');
-button(el.querySelector('.bk-plan'), 'Resume').click();
+await menuItem(el.querySelector('.bk-plan'), 'Resume');
 await until(() => toastText().includes('Resumed'), 'resumed');
 ok('pause and resume');
 

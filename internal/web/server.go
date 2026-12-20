@@ -83,6 +83,8 @@ type Ctx struct {
 	User string
 	// Context is the request context.
 	Context context.Context
+	// Demo is true when OpenHex runs against the built-in stand-in TrueNAS.
+	Demo bool
 }
 
 // Decode reads the JSON request body into v.
@@ -256,11 +258,14 @@ func (s *Server) api(h HandlerFunc) http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 		defer cancel()
-		c := &Ctx{R: r.WithContext(ctx), W: w, TN: sess.client, User: sess.user, Context: ctx}
+		c := &Ctx{R: r.WithContext(ctx), W: w, TN: sess.client, User: sess.user, Context: ctx, Demo: s.cfg.Demo}
 		out, err := h(c)
 		if err != nil {
 			writeError(w, err)
 			return
+		}
+		if out == Written {
+			return // the handler wrote its own reply (a picture, a file)
 		}
 		if out == nil {
 			out = map[string]any{"ok": true}

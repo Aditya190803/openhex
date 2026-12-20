@@ -1,42 +1,42 @@
 // /vms: every virtual machine with its state and one power button, plus Linux
 // containers on TrueNAS versions that have them.
-import { h, mount, get, post, link, empty, action, followJob, toast, pageHead } from '../../ui.js';
-import { statePill, rowAction, memText, coresText, osLabel } from './common.js';
+import { h, mount, get, post, link, empty, action, followJob, toast, pageHead, card, notice, icon } from '../../ui.js';
+import { statePill, rowAction, memText, coresText, osLabel, osIcon } from './common.js';
 
 export async function renderList(el, ctx) {
   const data = await get('/api/vms');
   const refresh = () => renderList(el, ctx);
   const run = (fn) => action(async () => { await fn(); refresh(); });
   const canCreate = data.supported_api && data.virtualization.supported;
-  const newButton = () => link('/vms/new', h('span.button.primary', 'New virtual machine'));
+  const newButton = () => link('/vms/new', h('span.button.primary', icon('plus'), 'New virtual machine'));
 
   const head = pageHead({
     title: 'Virtual machines', help: 'vms',
     text: data.vms.length ? summary(data)
-      : 'A virtual machine is a whole computer running inside your NAS, with its own Windows or Linux. Use it for software that does not come as an app.',
+      : 'Whole computers running inside your NAS, each with its own Windows or Linux.',
     actions: [canCreate ? newButton() : null],
   });
 
   const notices = [];
-  if (!data.supported_api) notices.push(h('div.notice.warn', h('p', data.message)));
+  if (!data.supported_api) notices.push(notice('warn', data.message));
   if (data.supported_api && !data.virtualization.supported) {
-    notices.push(h('div.notice.warn',
-      h('p', h('strong', 'Virtual machines cannot run on this NAS yet. '), data.virtualization.message,
-        data.virtualization.detail ? h('span.vm-detail', ` TrueNAS says: ${data.virtualization.detail}`) : null)));
+    notices.push(notice('warn', [h('strong', 'Virtual machines cannot run on this NAS yet. '), data.virtualization.message,
+      data.virtualization.detail ? h('span.vm-detail', ` TrueNAS says: ${data.virtualization.detail}`) : null]));
   }
 
   let body = null;
   if (!data.vms.length) {
     if (data.supported_api) {
-      body = empty({ title: 'No virtual machines yet' },
-        'Make one to run Windows, Linux or Home Assistant OS right on your NAS.',
-        canCreate ? newButton() : null);
+      body = card({},
+        empty({ icon: 'monitor', title: 'No virtual machines yet' },
+          'Make one to run Windows, Linux or Home Assistant OS right on your NAS, for software that does not come as an app.',
+          canCreate ? newButton() : null));
     }
   } else {
-    body = h('div.card.vm-panel', h('ul.list.vm-list.vm-cols', data.vms.map((v) => vmRow(v, run))));
+    body = card({ cls: 'flush vm-table-card' }, table(data.vms.map((v) => vmRow(v, run))));
   }
 
-  mount(el, head, notices, body, data.containers ? containers(data.containers, run) : null);
+  mount(el, head, notices, h('div.stack', body, data.containers ? containers(data.containers, run) : null));
 }
 
 // The page head's sentence: how many there are, how many run, and what they are given.
@@ -54,37 +54,54 @@ function summary(data) {
   return `${count}, ${runs}. ${who} ${coresPart} and ${memPart}.`;
 }
 
+// The kit table: name with its icon, processor, memory, state, one action.
+function table(rows, { first = 'Name' } = {}) {
+  return h('div.table-wrap', h('table.table.vm-table',
+    h('thead', h('tr',
+      h('th', first),
+      h('th.num.vm-col-size', 'Processor'),
+      h('th.num.vm-col-size', 'Memory'),
+      h('th.vm-col-state', 'Status'),
+      h('th.vm-col-act', h('span.sr-only', 'Action')))),
+    h('tbody', rows)));
+}
+
+function nameCell(to, ic, name, sub, size, state) {
+  return h('td', h('div.cell-media',
+    h('span.vm-os', icon(ic)),
+    h('div.vm-name',
+      to ? link(to, h('span', { title: name }, name)) : h('span.vm-name-text', { title: name }, name),
+      h('span.vm-sub', sub),
+      h('span.vm-sub.vm-phone-size', h('span', size), state))));
+}
+
 function vmRow(v, run) {
-  const to = `/vms/${v.id}`;
   const runs = v.description || osLabel(v) || 'Virtual machine';
-  return h('li.vm-item',
-    h('div.vm-item-main',
-      link(to, h('span.vm-item-name', v.name)),
-      h('span.vm-item-sub', runs, v.iso ? '. The installer disc is still inserted.' : '')),
-    h('span.vm-item-size', `${coresText(v.cpus)}, ${memText(v.memory_mib)}`),
-    h('span.vm-item-state', statePill(v)),
-    h('span.vm-item-act', rowAction(v, run)));
+  const sub = v.iso ? `${runs}. Installer disc inserted.` : runs;
+  return h('tr',
+    nameCell(`/vms/${v.id}`, osIcon(v), v.name, sub, `${coresText(v.cpus)}, ${memText(v.memory_mib)}`, statePill(v)),
+    h('td.num.vm-col-size', coresText(v.cpus)),
+    h('td.num.vm-col-size', memText(v.memory_mib)),
+    h('td.vm-col-state', statePill(v)),
+    h('td.vm-col-act', rowAction(v, run)));
 }
 
 function containers(list, run) {
-  const row = (c) => h('li.vm-item',
-    h('div.vm-item-main',
-      h('span.vm-item-name', c.name),
-      c.description ? h('span.vm-item-sub', c.description) : null),
-    h('span.vm-item-size', c.memory_mib ? `${memText(c.memory_mib)} memory limit` : 'No memory limit'),
-    h('span.vm-item-state', statePill(c)),
-    h('span.vm-item-act', c.running
-      ? h('button.small', { type: 'button', onclick: run(async () => {
+  const row = (c) => h('tr',
+    nameCell(null, 'container', c.name, c.description || 'Linux container', c.memory_mib ? `${memText(c.memory_mib)} memory limit` : 'No memory limit', statePill(c)),
+    h('td.num.vm-col-size', '–'),
+    h('td.num.vm-col-size', c.memory_mib ? memText(c.memory_mib) : 'No limit'),
+    h('td.vm-col-state', statePill(c)),
+    h('td.vm-col-act', c.running
+      ? h('button.sm', { type: 'button', onclick: run(async () => {
         await followJob(await post(`/api/vms/containers/${c.id}/power`, { action: 'stop' }), `Stopping ${c.name}…`);
         toast(`${c.name} stopped.`);
       }) }, 'Stop')
-      : h('button.small', { type: 'button', onclick: run(async () => {
+      : h('button.sm', { type: 'button', onclick: run(async () => {
         await post(`/api/vms/containers/${c.id}/power`, { action: 'start' });
         toast(`${c.name} started.`);
       }) }, 'Start')));
-  return h('section.vm-section',
-    h('h2', 'Linux containers'),
-    h('p.vm-lead', 'Containers are lighter than virtual machines: they share the NAS\'s own Linux and start in a second. You can start and stop the ones you have here; making new ones from OpenHex comes later.'),
-    list.length ? h('div.card.vm-panel', h('ul.list.vm-list.vm-cols', list.map(row)))
-      : h('p.muted', 'There are no containers on this NAS.'));
+  return card({ title: 'Linux containers', sub: 'Lighter than virtual machines: they share the NAS\'s own Linux and start in a second. Making new ones from OpenHex comes later.', cls: 'vm-table-card' },
+    list.length ? table(list.map(row), { first: 'Container' })
+      : empty({ icon: 'container', title: 'No containers' }, 'There are no Linux containers on this NAS.'));
 }

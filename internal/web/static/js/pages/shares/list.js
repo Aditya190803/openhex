@@ -1,8 +1,9 @@
-// /shares: every shared folder in one table (name, space, who can use it,
-// status); folders on the pools that are not shared; advanced settings
-// (collapsed). What you can do with one folder lives on its own page.
-import { h, mount, get, post, empty, link, action, toast, bytes, icon, pageHead } from '../../ui.js';
-import { whoShort, shareStatus, extrasText, folderPath, names } from './common.js';
+// /shares: every shared folder in a kit table inside a card (name, space
+// with a small meter, who can use it, status, Open); folders on the pools
+// that are not shared; advanced settings (collapsed). What you can do with
+// one folder lives on its own page.
+import { h, mount, get, post, empty, link, go, action, toast, bytes, icon, pageHead, card, list, notice } from '../../ui.js';
+import { whoShort, shareStatus, extrasText, folderPath, names, spaceCell, plainRow } from './common.js';
 import { createDialog } from './dialogs.js';
 import { advancedSection } from './advanced.js';
 
@@ -13,20 +14,21 @@ export async function renderList(el, ctx) {
   const refresh = () => renderList(el, ctx);
 
   if (!data.pools.length) {
-    mount(el, pageHead({ title: 'Shared folders', text: intro, help: 'shares' }),
-      empty('No storage yet', 'Shared folders live on a storage pool. Set up storage first, then come back to make your first shared folder.',
-        link('/setup', h('span.button.primary', 'Set up storage'))));
+    mount(el, h('div.sh-page',
+      pageHead({ title: 'Shared folders', text: intro, help: 'shares' }),
+      card({},
+        empty({ icon: 'hard-drive', title: 'No storage yet' }, 'Shared folders live on a storage pool. Set up storage first, then come back to make your first shared folder.',
+          link('/setup', h('span.button.primary', 'Set up storage'))))));
     return;
   }
 
   const create = () => h('button.primary', { type: 'button', onclick: action(() => createDialog(data, refresh)) }, icon('folder-plus'), 'New shared folder');
-  const head = pageHead({ title: 'Shared folders', text: headline(data), help: 'shares', actions: [create()] });
+  const head = pageHead({ title: 'Shared folders', text: intro, help: 'shares', actions: [create()] });
 
   const body = [];
   if (data.shares.length && !data.service.running) {
-    body.push(h('div.notice.warn.sh-notice',
-      h('p', h('strong', 'File sharing is turned off. '), 'Computers and phones cannot open these folders until it runs.'),
-      h('button.small', { type: 'button', onclick: action(async () => {
+    body.push(notice('warn', [h('strong', 'File sharing is turned off. '), 'Computers and phones cannot open these folders until it runs.'],
+      h('button.sm', { type: 'button', onclick: action(async () => {
         await post('/api/shares/service');
         toast('File sharing is on.');
         refresh();
@@ -34,64 +36,71 @@ export async function renderList(el, ctx) {
   }
 
   if (!data.shares.length) {
-    body.push(empty('No shared folders yet',
-      'Make a folder that everyone at home can open, like Family or Photos. You choose who can use it.', create()));
+    body.push(card({ title: 'Shared folders' },
+      empty({ icon: 'folder-plus', title: 'No shared folders yet' },
+        'Make a folder that everyone at home can open, like Family or Photos. You choose who can use it.', create())));
   } else {
-    const rows = data.shares.map((s) => ({ s, el: shareRow(s) }));
-    const table = h('table.table.sh-shares',
-      h('thead', h('tr', h('th', 'Folder'), h('th.sh-num', 'Space used'), h('th', 'Who can use it'), h('th', 'Status'), h('th.sh-act', h('span.sr-only', 'Open')))),
-      h('tbody', rows.map((r) => r.el)));
-    const panel = h('div.card.sh-table-panel', table);
-    if (rows.length > 8) body.push(finder(data, rows));
-    body.push(panel);
+    const pools = new Map(data.pools.map((p) => [p.name, p]));
+    const rows = data.shares.map((s) => ({ s, el: shareRow(s, pools.get(s.pool)) }));
+    const table = h('div.table-wrap', h('table.table.sh-shares',
+      h('thead', h('tr', h('th', 'Folder'), h('th.sh-space-col', 'Space used'), h('th.sh-who-col', 'Who can use it'), h('th', 'Status'), h('th.sh-act', h('span.sr-only', 'Open')))),
+      h('tbody', rows.map((r) => r.el))));
+    const many = rows.length > 8;
+    const count = h('p.sh-find-count', { 'aria-live': 'polite' }, summary(data));
+    const none = h('div.sh-find-none', { hidden: true }, empty({ icon: 'search', title: 'No shared folder matches' }, 'Try another name, or show every pool.'));
+    body.push(h('section.card.sh-folders', { 'aria-label': 'Shared folders' },
+      h('div.card-head',
+        h('div.card-head-text', h('h2', `${data.shares.length} shared folder${data.shares.length === 1 ? '' : 's'}`), count),
+        many ? h('div.card-head-actions', finder(data, rows, count, none)) : null),
+      table, none));
   }
 
   if (data.unshared.length) {
-    body.push(h('section.sh-section',
-      h('h2', 'Folders that are not shared'),
-      h('p.muted.sh-section-text', 'These folders are on your pools, but no computer can open them. Share one again to use it.'),
-      h('div.card.sh-list-panel', h('ul.list.sh-rows', data.unshared.map((f) => h('li',
-        h('span.sh-row-text', h('span.sh-row-name', f.name), h('span.muted', `${bytes(f.used)} on pool ${f.pool}`)),
-        h('button.small', { type: 'button', onclick: action(() => createDialog(data, refresh, f)) }, 'Share')))))));
+    body.push(card({ title: 'Not shared', sub: 'These folders are on your pools, but no computer can open them. Share one again to use it.', cls: 'sh-unshared' },
+      list(data.unshared.map((f) => plainRow({
+        media: h('span.tone-tile', icon('folder')),
+        title: f.name,
+        sub: `${bytes(f.used)} on pool ${f.pool}`,
+        side: h('button.sm', { type: 'button', 'aria-label': `Share ${f.name}`, onclick: action(() => createDialog(data, refresh, f)) }, 'Share'),
+      })))));
   }
   body.push(advancedSection(data, refresh));
-  mount(el, head, body);
+  mount(el, h('div.sh-page', head, body));
 }
 
-// The page head's sentence: how many folders, how much they hold, what is free.
-function headline(data) {
-  if (!data.shares.length) return intro;
-  const n = data.shares.length;
+// The card head's line: how much the folders hold and what is free.
+function summary(data) {
   const used = data.shares.reduce((a, s) => a + (s.used || 0), 0);
   const free = data.pools.reduce((a, p) => a + (p.free || 0), 0);
   const where = data.pools.length === 1 ? `on pool ${data.pools[0].name}` : `across ${data.pools.length} pools`;
   const off = data.shares.filter((s) => !s.enabled).length;
-  return `${n} shared folder${n === 1 ? '' : 's'} using ${bytes(used)}, with ${bytes(free)} free ${where}.`
-    + (off ? ` ${off === 1 ? 'One is' : `${off} are`} turned off.` : '')
-    + ' Open a folder to see its files and how to connect to it.';
+  return `${bytes(used)} used, ${bytes(free)} free ${where}.` + (off ? ` ${off === 1 ? 'One is' : `${off} are`} turned off.` : '');
 }
 
-function shareRow(s) {
+function shareRow(s, pool) {
   const href = folderPath(s.name);
   const extra = [s.description, extrasText(s)].filter(Boolean).map((t) => t.replace(/\.$/, '')).join('. ');
-  // On phones the two lines run together: "655 GB of 2.2 TB", "51.5 GB, no limit".
-  const space = [h('span.sh-cell-main', bytes(s.used)), h('span.sh-sep', s.limit ? ' ' : ', '),
-    h('span.sh-cell-sub', s.limit ? `of ${bytes(s.limit)}` : 'no limit')];
   const who = whoShort(s.access);
-  const full = s.access && s.access.mode === 'people' ? names(s.access.people.map((p) => p.name), 99) : null;
-  return h('tr.sh-share' + (!s.enabled || s.locked ? '.sh-off' : ''),
-    h('td.sh-share-name',
-      h('span.sh-cell-main', link(href, s.name)),
-      extra ? h('span.sh-cell-sub', extra) : null),
-    h('td.sh-num.sh-share-space', space),
-    h('td.sh-share-who', { title: full }, who),
-    h('td.sh-share-status', shareStatus(s)),
-    h('td.sh-act', openLink(href, s.name)));
+  const full = s.access && s.access.mode === 'people' ? names(s.access.people.map((p) => p.name), 99) : who;
+  const name = link(href, s.name);
+  name.className = 'sh-share-link';
+  name.title = s.name;
+  return h('tr.sh-share' + (!s.enabled || s.locked ? '.sh-off' : ''), {
+    onclick: (e) => { if (e.target.closest('a, button') || (window.getSelection && String(window.getSelection()))) return; go(href); },
+  },
+  h('td.sh-share-name',
+    h('div.cell-media',
+      h('span.tone-tile', icon(s.locked ? 'folder-lock' : 'folder')),
+      h('div.sh-cell-text', name, extra ? h('span.sh-cell-sub', { title: extra }, extra) : null))),
+  h('td.sh-share-space', spaceCell(s, pool)),
+  h('td.sh-share-who', h('span.sh-who', { title: full }, who)),
+  h('td.sh-share-status', shareStatus(s)),
+  h('td.sh-act', openLink(href, s.name)));
 }
 
 function openLink(href, name) {
   const a = link(href, 'Open');
-  a.className = 'button small sh-open';
+  a.className = 'button sm sh-open';
   a.setAttribute('aria-label', `Open ${name}`);
   return a;
 }
@@ -100,9 +109,8 @@ function openLink(href, name) {
 // The choice survives the page's quiet refreshes.
 const find = { text: '', pool: '' };
 
-function finder(data, rows) {
-  const none = h('p.muted.sh-find-none', { hidden: true }, 'No shared folder matches.');
-  const count = h('span.hint.sh-find-count', { 'aria-live': 'polite' });
+function finder(data, rows, count, none) {
+  const table = () => rows[0] && rows[0].el.closest('.table-wrap');
   const apply = () => {
     const q = find.text.trim().toLowerCase();
     let n = 0;
@@ -113,7 +121,8 @@ function finder(data, rows) {
       if (hit) n++;
     }
     none.hidden = n > 0;
-    count.textContent = n === rows.length ? `${rows.length} folders` : `${n} of ${rows.length} folders`;
+    if (table()) table().hidden = n === 0;
+    count.textContent = n === rows.length ? summary(data) : `${n} of ${rows.length} folders shown.`;
   };
   const input = h('input.sh-find-input', { type: 'search', placeholder: 'Find a folder', 'aria-label': 'Find a shared folder', value: find.text,
     oninput: (e) => { find.text = e.target.value; apply(); } });
@@ -123,5 +132,5 @@ function finder(data, rows) {
     h('option', { value: '' }, 'All pools'),
     pools.map((p) => h('option', { value: p, selected: find.pool === p }, p))) : null;
   setTimeout(apply, 0);
-  return h('div.sh-find', h('label.sh-search', icon('search'), input), select, count, none);
+  return h('div.sh-find', h('label.sh-search', icon('search'), input), select);
 }

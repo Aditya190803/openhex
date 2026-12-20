@@ -2,8 +2,8 @@
 // Changes are tested first: TrueNAS applies them, and puts the old settings
 // back by itself unless OpenHex confirms within a minute that it can still
 // reach the NAS.
-import { h, mount, get, put, post, field, formData, modal, toast, action, pill, confirmDialog } from '../../ui.js';
-import { page, block, panel } from './common.js';
+import { h, mount, get, put, post, field, formData, modal, toast, action, badge, confirmDialog, card, kvList, list, notice, icon } from '../../ui.js';
+import { page } from './common.js';
 
 const masks = [
   [24, '255.255.255.0 (/24, most home networks)'],
@@ -24,27 +24,32 @@ export async function renderNetwork(el, ctx) {
   const up = n.ports.filter((p) => p.link).length;
   mount(el, page('network', { title: 'Network', text: `How your NAS connects to your home network. ${up} of ${n.ports.length} ${n.ports.length === 1 ? 'port is' : 'ports are'} connected.` },
     n.pending ? pendingBanner(n.pending.seconds, refresh) : null,
-    block('Ports', `When you change a port, TrueNAS tries the new settings first. If OpenHex cannot reach your NAS afterwards, TrueNAS puts the old settings back by itself after ${n.checkin_seconds} seconds.`,
-      panel(h('ul.sys-list', n.ports.map((p) => portRow(p, n, refresh))))),
-    block('Router and DNS', 'With an automatic address, your router hands these out. With a fixed address, you set them when you change a port.',
-      panel(h('dl.sys-facts',
-        h('dt', 'Router (gateway)'), h('dd.sys-mono', n.gateway || 'None'),
-        h('dt', 'DNS servers'), h('dd.sys-mono', n.dns.length ? n.dns.join(', ') : 'None'))))));
+    card({ title: 'Ports', sub: `TrueNAS tries a change first and puts the old settings back by itself after ${n.checkin_seconds} seconds if OpenHex cannot reach the NAS.` },
+      list(n.ports.map((p) => portRow(p, n, refresh)))),
+    card({ title: 'Router and DNS', sub: 'With an automatic address your router hands these out. With a fixed address you set them when you change a port.' },
+      kvList([
+        ['Router (gateway)', h('span.mono', n.gateway || 'None')],
+        ['DNS servers', h('span.mono', n.dns.length ? n.dns.join(', ') : 'None')],
+      ]))));
 }
 
 const kinds = { PHYSICAL: 'Network port', BRIDGE: 'Bridge', VLAN: 'Virtual network (VLAN)', LINK_AGGREGATION: 'Combined ports' };
+const kindIcons = { PHYSICAL: 'ethernet-port', BRIDGE: 'network', VLAN: 'layers', LINK_AGGREGATION: 'cable' };
 
+// One port as a kit list row, with up to two secondary lines.
 function portRow(p, n, refresh) {
   const mode = p.dhcp ? 'Automatic address (DHCP)' : p.fixed.length ? 'Fixed address' : 'Not set up';
   const kind = p.description || kinds[p.type] || 'Network port';
-  return h('li.sys-item',
-    h('div.sys-item-main',
-      h('span.sys-item-title', h('span.sys-mono', p.name), h('span.sys-item-kind', kind)),
-      h('span.sys-item-sub', mode, p.addresses.length ? [': ', h('span.sys-mono', p.addresses.join(', '))] : null),
-      p.mac ? h('span.sys-item-sub', 'Hardware address ', h('span.sys-mono', p.mac)) : null,
-      p.openhex ? h('span.sys-item-sub', 'OpenHex reaches the NAS through this port.') : null),
-    h('span.sys-item-state', p.link ? pill(p.speed ? `Connected, ${p.speed}` : 'Connected', 'ok') : pill('Not connected', 'muted')),
-    h('span.sys-item-act', h('button.small', { type: 'button', onclick: () => changeDialog(p, n, refresh) }, 'Change')));
+  return h('li.list-row.sys-port',
+    h('span.list-media', icon(kindIcons[p.type] || 'ethernet-port')),
+    h('span.list-text',
+      h('span.list-title', h('span.mono', p.name), h('span.sys-port-kind', kind)),
+      h('span.list-sub', mode, p.addresses.length ? [': ', h('span.mono', p.addresses.join(', '))] : null),
+      p.mac || p.openhex ? h('span.list-sub', p.mac ? ['Hardware address ', h('span.mono', p.mac)] : null,
+        p.openhex ? (p.mac ? '. OpenHex reaches the NAS through this port.' : 'OpenHex reaches the NAS through this port.') : null) : null),
+    h('span.list-side',
+      p.link ? badge('ok', p.speed ? `Connected, ${p.speed}` : 'Connected') : badge('neutral', 'Not connected'),
+      h('button.sm', { type: 'button', onclick: () => changeDialog(p, n, refresh) }, 'Change')));
 }
 
 function changeDialog(p, n, refresh) {
@@ -67,8 +72,8 @@ function changeDialog(p, n, refresh) {
   showFixed();
   const form = h('form', { onsubmit: (e) => e.preventDefault() },
     h('div.sys-choices',
-      h('label.choice.sys-choice', auto, h('span.sys-choice-text', h('strong', 'Automatic (DHCP)'), h('span.muted', 'Your router gives the NAS an address. Simplest, but the address can change unless you reserve it in the router.'))),
-      h('label.choice.sys-choice', fixed, h('span.sys-choice-text', h('strong', 'Fixed address'), h('span.muted', 'The NAS always uses the same address. Handy for bookmarks and shared folders.')))),
+      h('label.choice.sys-choice', auto, h('span.sys-choice-text', h('strong', 'Automatic (DHCP)'), h('span.hint', 'Your router gives the NAS an address. Simplest, but the address can change unless you reserve it in the router.'))),
+      h('label.choice.sys-choice', fixed, h('span.sys-choice-text', h('strong', 'Fixed address'), h('span.hint', 'The NAS always uses the same address. Handy for bookmarks and shared folders.')))),
     fixedFields);
   modal({ title: `Change ${p.name}`, body: form, actions: [{ label: 'Try it', primary: true, onclick: async () => {
     const f = formData(form);
@@ -93,7 +98,7 @@ function changeDialog(p, n, refresh) {
 function testing(seconds, refresh) {
   const deadline = Date.now() + seconds * 1000;
   const note = h('p.sys-testing-note', 'Checking that OpenHex can still reach your NAS…');
-  const left = h('p.muted.sys-small');
+  const left = h('p.hint');
   const dlg = modal({ title: 'Testing the new network settings', body: h('div.sys-testing', h('span.spinner'), h('div', note, left)), closable: false });
   let done = false;
   const tick = setInterval(() => {
@@ -121,16 +126,15 @@ function testing(seconds, refresh) {
 }
 
 function pendingBanner(seconds, refresh) {
-  return h('div.notice.warn.sys-pending',
-    h('p', `A network change is being tested. Unless it is kept, TrueNAS puts the old settings back in about ${seconds} seconds.`),
-    h('button.primary', { type: 'button', onclick: action(async () => {
-      const r = await post('/api/system/network/keep');
-      toast(r.message);
-      refresh();
-    }) }, 'Keep these settings'),
-    h('button', { type: 'button', onclick: action(async () => {
+  return notice('warn', `A network change is being tested. Unless it is kept, TrueNAS puts the old settings back in about ${seconds} seconds.`,
+    h('button.sm', { type: 'button', onclick: action(async () => {
       const r = await post('/api/system/network/undo');
       toast(r.message);
       refresh();
-    }) }, 'Undo now'));
+    }) }, 'Undo now'),
+    h('button.sm.primary', { type: 'button', onclick: action(async () => {
+      const r = await post('/api/system/network/keep');
+      toast(r.message);
+      refresh();
+    }) }, 'Keep these settings'));
 }

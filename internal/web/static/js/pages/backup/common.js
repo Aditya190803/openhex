@@ -1,14 +1,23 @@
 // Shared bits for the Backups pages.
-import { h, post, put, del, pill, link, empty, toast, action, followJob, confirmDialog, modal, field, bytes, ago, pageHead, moreList } from '../../ui.js';
+import { h, post, put, del, pill, link, empty, toast, action, followJob, confirmDialog, modal, field, bytes, ago, pageHead, moreList, icon, iconButton, openMenu, card, list, listRow, meter } from '../../ui.js';
 
 export const enc = encodeURIComponent;
+
+// A list row that is not a link: the kit's row parts straight in the <li>
+// (listRow without href nests a second padded row).
+export function infoRow({ media, title, sub, side, cls } = {}) {
+  return h('li' + (cls ? '.' + cls.split(/\s+/).join('.') : ''),
+    media ? h('span.list-media', typeof media === 'string' ? icon(media) : media) : null,
+    h('span.list-text', h('span.list-title', title), sub ? h('span.list-sub', sub) : null),
+    [].concat(side || []).filter(Boolean).length ? h('span.list-side', side) : null);
+}
 
 // Link to one folder's undo points: /backup/undo/tank/Photos
 export function undoPath(folder) { return '/backup/undo/' + folder.split('/').map(enc).join('/'); }
 
 export function baseName(id) { const i = id.lastIndexOf('/'); return i < 0 ? id : id.slice(i + 1); }
 
-const tones = { ok: 'ok', warn: 'warn', bad: 'bad', off: 'muted', new: 'muted', running: 'muted' };
+const tones = { ok: 'ok', warn: 'warn', bad: 'bad', off: 'muted', new: 'muted', running: 'info' };
 export function healthPill(health) { return pill(health.title, tones[health.level] || 'muted'); }
 
 export const kindText = {
@@ -30,12 +39,15 @@ export function scheduleText(summary) {
   return parts.join('; ') + (m[2] || '');
 }
 
-// A section of a page: a plain heading (with optional buttons on its right), then its content.
+// A card of the page: section(title, rightActions, ...content). Kept as a
+// thin wrapper over the kit card so older callers read the same.
 export function section(title, right, ...content) {
-  const r = [].concat(right || []).filter(Boolean);
-  return h('section.bk-section',
-    r.length ? h('div.bk-section-head', h('h2', title), h('div.bk-section-actions', r)) : h('h2', title),
-    content);
+  return card({ title, actions: right, cls: 'bk-section' }, content);
+}
+
+// An empty state inside its own card.
+export function emptyCard(opts, text, ...actions) {
+  return card({ cls: 'bk-empty' }, empty(opts, text, ...actions));
 }
 
 // A link that looks like a button.
@@ -43,7 +55,7 @@ export function buttonLink(path, text, cls = '') { return link(path, h('span.but
 
 // Shown when there is no pool yet.
 export function needPool(what) {
-  return empty('Set up storage first',
+  return emptyCard({ icon: 'hard-drive', title: 'Set up storage first' },
     `${what} need a storage pool. Once your disks are set up you can come back here.`,
     buttonLink('/setup', 'Set up storage', '.primary'));
 }
@@ -67,8 +79,8 @@ export function folderChecks(folders, name = 'folders', checked = []) {
     const has = f.protection && f.protection.protected;
     return h('label.bk-check',
       h('input', { type: 'checkbox', name: `${name}:${f.id}`, value: f.id, checked: checked.includes(f.id) }),
-      h('span.bk-check-text', h('strong', f.is_pool ? `${f.id} (whole pool)` : f.name),
-        h('span.bk-sub', `${f.id}, ${bytes(f.used)}${has ? '' : '. No undo points yet; daily ones are turned on for it.'}`)));
+      h('span.bk-check-text', h('span.bk-check-title', f.is_pool ? `${f.id} (whole pool)` : f.name),
+        h('span.bk-check-sub', `${f.id}, ${bytes(f.used)}${has ? '' : '. No undo points yet; daily ones are turned on for it.'}`)));
   }));
 }
 
@@ -95,12 +107,32 @@ function planSentence(p) {
     + (!p.enabled ? ' Paused: nothing is copied until you resume.' : '');
 }
 
-// One backup plan as a row of a list, with its buttons.
+const kindIcon = { buddy: 'users', local: 'hard-drive-download', restore: 'download', import: 'folder-input' };
+
+// A row of a plan list: icon, name, what it does, how it went, status, one
+// button and a ⋯ menu for the rest. Plans and copy jobs share it.
+export function jobRow({ kind, name, sentence, facts, badge: status, warning, percent, button, menu, paused }) {
+  let bar = null;
+  if (percent) bar = h('div.bk-progress', meter(Math.round(percent), 100));
+  const more = menu && menu.length ? iconButton('ellipsis', `More for ${name}`, (e) => openMenu(e.currentTarget, menu)) : null;
+  if (more) more.setAttribute('aria-haspopup', 'menu');
+  return h('li.bk-plan' + (paused ? '.bk-paused' : ''),
+    h('span.list-media.bk-plan-media', icon(kindIcon[kind] || 'history')),
+    h('span.list-text',
+      h('span.list-title', name),
+      h('span.list-sub.wrap.bk-sentence', sentence),
+      facts ? h('span.bk-facts', facts) : null,
+      warning ? h('span.bk-warning', icon('triangle-alert'), h('span', warning)) : null,
+      bar),
+    h('span.list-side.bk-plan-side', status, button, more));
+}
+
+// One backup plan as a row of a list.
 export function planCard(p, refresh) {
   const runLabel = p.kind === 'restore' ? 'Copy again' : 'Back up now';
   const where = placeOf(p);
   const running = p.health.level === 'running';
-  const runBtn = h('button.small', { type: 'button', disabled: !p.enabled && p.kind !== 'restore' || running,
+  const runBtn = h('button.sm', { type: 'button', disabled: !p.enabled && p.kind !== 'restore' || running,
     onclick: action(async () => {
       const reply = await post(`/api/backup/plans/${p.id}/run`);
       try {
@@ -108,47 +140,47 @@ export function planCard(p, refresh) {
         toast(p.kind === 'restore' ? 'Your files are back.' : 'Backup finished.');
       } finally { refresh(); }
     }) }, runLabel);
-  const pauseBtn = p.kind === 'restore' ? null : h('button.small', { type: 'button', onclick: action(async () => {
-    await put(`/api/backup/plans/${p.id}`, { enabled: !p.enabled });
-    toast(p.enabled ? 'Paused. Nothing is copied until you resume.' : 'Resumed.');
-    refresh();
-  }) }, p.enabled ? 'Pause' : 'Resume');
-  const timeBtn = p.kind === 'restore' ? null : h('button.small', { type: 'button', onclick: () => timeDialog(p, refresh) }, 'Change time');
-  const delBtn = h('button.small.ghost.bk-remove', { type: 'button', onclick: action(async () => {
+  const pause = async () => {
+    try {
+      await put(`/api/backup/plans/${p.id}`, { enabled: !p.enabled });
+      toast(p.enabled ? 'Paused. Nothing is copied until you resume.' : 'Resumed.');
+      refresh();
+    } catch (err) { toast(err.message, 'error'); }
+  };
+  const remove = async () => {
     const ok = await confirmDialog({ title: `Remove “${p.name}”?`, danger: true, confirm: 'Remove plan',
       text: p.kind === 'restore'
         ? `The restored folder ${p.target} stays. Only this restore job is removed.`
         : `Nothing new is copied after this. The copies already at ${p.target} on ${where} stay there; delete them on that box if you no longer want them.` });
     if (!ok) return;
-    await del(`/api/backup/plans/${p.id}`);
-    toast('Plan removed.');
-    refresh();
-  }) }, 'Remove');
-
-  let bar = null;
-  if (running && p.percent) {
-    bar = h('div.meter.bk-progress', { role: 'progressbar', 'aria-valuenow': Math.round(p.percent), 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('span'));
-    bar.firstChild.style.width = `${Math.min(100, Math.round(p.percent))}%`;
-  }
-  const facts = running && p.percent ? `Copying, ${Math.round(p.percent)}% done.`
-    : `${p.last_good ? `Last good copy ${ago(p.last_good)}` : 'No good copy yet'}${p.size ? `, ${bytes(p.size)}` : ''}.`;
-
-  return h('li.bk-plan' + (p.enabled || p.kind === 'restore' ? '' : '.bk-paused'),
-    h('div.bk-plan-top',
-      h('div.bk-plan-text',
-        h('h3.bk-title', p.name),
-        h('p.bk-sentence', planSentence(p)),
-        h('p.bk-sub', facts)),
-      h('div.bk-plan-status', healthPill(p.health))),
-    p.health.warning && p.health.level !== 'off' ? h('div.notice.warn.bk-stale', h('p', p.health.warning)) : null,
-    !p.health.warning && p.error ? h('div.notice.warn', h('p', `Last try: ${p.error}`)) : null,
-    bar,
-    h('div.bk-buttons', runBtn, pauseBtn, timeBtn, delBtn));
+    try {
+      await del(`/api/backup/plans/${p.id}`);
+      toast('Plan removed.');
+      refresh();
+    } catch (err) { toast(err.message, 'error'); }
+  };
+  const menu = [
+    p.kind === 'restore' ? null : { label: p.enabled ? 'Pause' : 'Resume', icon: p.enabled ? 'pause' : 'play', onclick: pause },
+    p.kind === 'restore' ? null : { label: 'Change time', icon: 'clock', onclick: () => timeDialog(p, refresh) },
+    p.kind === 'restore' ? null : 'sep',
+    { label: 'Remove plan', icon: 'trash-2', danger: true, onclick: remove },
+  ];
+  const facts = running && p.percent ? `Copying, ${Math.round(p.percent)}% done`
+    : `${p.last_good ? `Last good copy ${ago(p.last_good)}` : 'No good copy yet'}${p.size ? `, ${bytes(p.size)}` : ''}`;
+  const warning = p.health.warning && p.health.level !== 'off' ? p.health.warning
+    : p.error ? `Last try: ${p.error}` : null;
+  return jobRow({ kind: p.kind, name: p.name, sentence: planSentence(p), facts, badge: healthPill(p.health), warning,
+    percent: running ? p.percent : 0, button: runBtn, menu, paused: !p.enabled && p.kind !== 'restore' });
 }
 
-// A list of plans in one panel.
-export function planList(plans, refresh, shown = 8) {
-  return h('div.card.bk-list-card', moreList('ul.bk-plans', plans, (p) => planCard(p, refresh), { shown }));
+// The rows of a list of plans, for a card (the list runs edge to edge).
+export function planRows(plans, refresh, shown = 8) {
+  return moreList('ul.list.bk-plans', plans, (p) => planCard(p, refresh), { shown });
+}
+
+// A card listing plans.
+export function planList(plans, refresh, shown = 8, opts = {}) {
+  return card({ title: opts.title || 'Plans', sub: opts.sub, actions: opts.actions, cls: 'bk-plans-card' }, planRows(plans, refresh, shown));
 }
 
 function timeDialog(p, refresh) {
@@ -163,20 +195,21 @@ function timeDialog(p, refresh) {
   } }] });
 }
 
-// Connections (paired boxes) as a list with an unpair button.
+// Connections (paired boxes) as list rows with an unpair button.
 export function connectionList(conns, refresh) {
-  if (!conns.length) return h('p.bk-card-note', 'No other box is paired yet.');
-  return h('ul.list.bk-rows', conns.map((c) => h('li',
-    h('div.bk-row-text', h('strong', c.name),
-      h('span.bk-sub', `${c.username ? c.username + '@' : ''}${c.host || 'address hidden'}${c.port && c.port !== 22 ? ':' + c.port : ''}. `
-        + (c.used_by.length ? `Used by ${andList(c.used_by)}.` : 'Not used by a plan yet.'))),
-    h('button.small.ghost', { type: 'button', onclick: action(async () => {
+  if (!conns.length) return null;
+  return list(conns.map((c) => infoRow({
+    media: 'server', title: c.name, cls: 'bk-wrap-row',
+    sub: `${c.username ? c.username + '@' : ''}${c.host || 'address hidden'}${c.port && c.port !== 22 ? ':' + c.port : ''}. `
+      + (c.used_by.length ? `Used by ${andList(c.used_by)}.` : 'Not used by a plan yet.'),
+    side: h('button.sm.ghost', { type: 'button', onclick: action(async () => {
       if (c.used_by.length) { toast(`Remove ${andList(c.used_by)} first.`, 'error'); return; }
       if (!await confirmDialog({ title: `Unpair ${c.name}?`, text: 'OpenHex forgets how to reach this box. Nothing on either box is deleted.', confirm: 'Unpair' })) return;
       await del(`/api/backup/connections/${c.id}`);
       toast('Unpaired.');
       refresh();
-    }) }, 'Unpair'))));
+    }) }, 'Unpair'),
+  })));
 }
 
 // pairDialog asks for the other box's address and admin sign-in, once.
@@ -215,7 +248,7 @@ export async function keyDialog(done, purpose = 'backups') {
   const kp = await post('/api/backup/connections/keypair', {});
   const key = h('textarea.bk-key', { readonly: true, rows: 4, 'aria-label': 'Public key' });
   key.value = kp.public_key;
-  const copy = h('button.small', { type: 'button', onclick: action(async () => {
+  const copy = h('button.sm', { type: 'button', onclick: action(async () => {
     await navigator.clipboard.writeText(kp.public_key); toast('Key copied.');
   }) }, 'Copy key');
   const form = h('form.stack.bk-form', { autocomplete: 'off' },

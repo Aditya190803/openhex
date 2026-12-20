@@ -136,7 +136,7 @@ if (names.some((n) => n.includes('Link to system') || n.includes('.DS_Store'))) 
 if (el.textContent.includes('Picture previews and downloads are not available')) fail('previews should be available now');
 ok('file list: ' + names.join(', '));
 
-const how = el.querySelector('details.sh-how');
+const how = el.querySelector('.sh-how');
 if (!how.querySelector('code') || !how.textContent.includes('\\\\TRUENAS\\Family') && !how.textContent.includes('smb://truenas.local/Family')) fail('connect help: ' + how.textContent);
 const tabs = [...how.querySelectorAll('.sh-tab')].map((b) => b.textContent);
 if (tabs.join(',') !== 'Windows,Mac,Linux,iPhone and iPad,Android') fail('connect tabs: ' + tabs);

@@ -1,8 +1,10 @@
-// /shares/<name>[/<sub>...]: one shared folder, its details and its files.
-// The file browser (files.js) lists, previews, downloads and uploads files
-// and makes folders; TrueNAS's API cannot rename, move or delete files.
-import { h, mount, get, put, go, action, toast, bytes, pageHead, notFound } from '../../ui.js';
-import { enc, folderPath, problemPills, spaceDetail, accessText, connectPanel, copyButton } from './common.js';
+// /shares/<name>[/<sub>...]: one shared folder. A page head with its
+// actions, a facts card beside a how-to-connect card, the file browser card
+// and the folder's sharing options. The file browser (files.js) lists,
+// previews, downloads and uploads files and makes folders; TrueNAS's API
+// cannot rename, move or delete files.
+import { h, mount, get, put, go, action, toast, bytes, pageHead, notFound, card, kvList, list, notice, badge } from '../../ui.js';
+import { enc, folderPath, problemPills, spaceDetail, accessText, connectPanel, copyField, plainRow } from './common.js';
 import { renderFiles } from './files.js';
 import { editDialog, stopDialog, deleteDialog, nfsDialog } from './dialogs.js';
 
@@ -31,54 +33,68 @@ export async function renderFolder(el, ctx, name, rest) {
     actions: [h('button', { type: 'button', onclick: action(() => editDialog(s, null, afterEdit)) }, 'Edit')],
   });
 
-  // How to connect: a disclosure under the facts, opened from the notes too.
-  const how = h('details.sh-how', h('summary', 'How to connect a computer or phone'), connectPanel(s));
-  const showHow = () => {
-    how.open = true;
-    const sum = how.querySelector('summary');
-    if (sum.scrollIntoView) sum.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    sum.focus({ preventScroll: true });
-  };
-
-  const who = accessText(s.access) + (s.readonly ? ' Nobody can change files over the network: the folder is read-only.' : '');
-  const facts = h('dl.kv.sh-facts',
-    h('dt', 'Space'), h('dd', spaceDetail(s)),
-    h('dt', 'Who can use it'), h('dd', who),
-    h('dt', 'On the NAS'), h('dd.sh-copy-row', h('code', s.path), copyButton(s.path, 'Copy', 'Path copied.')),
-    s.time_machine ? [h('dt', 'Mac backups'), h('dd', 'Macs on your network can use this folder for Time Machine backups.')] : null);
-
   // A problem gets a message with its fix.
   const problem = s.locked
-    ? h('div.notice.bad.sh-notice', h('p', h('strong', `${s.name} is locked. `), 'Its files cannot be read or changed until it is unlocked in TrueNAS.'))
+    ? notice('bad', [h('strong', `${s.name} is locked. `), 'Its files cannot be read or changed until it is unlocked in TrueNAS.'])
     : !s.enabled
-      ? h('div.notice.warn.sh-notice', h('p', h('strong', `${s.name} is turned off. `), 'Computers and phones cannot see it until you turn sharing back on.'),
-        h('button.small', { type: 'button', onclick: action(async () => {
+      ? notice('warn', [h('strong', `${s.name} is turned off. `), 'Computers and phones cannot see it until you turn sharing back on.'],
+        h('button.sm', { type: 'button', onclick: action(async () => {
           await put(`/api/shares/${enc(s.name)}`, { enabled: true });
           toast(`${s.name} is shared again.`);
           reload();
         }) }, 'Turn on sharing'))
       : null;
 
+  const nfsOn = s.nfs && s.nfs.enabled;
+  const facts = card({ title: 'About this folder', cls: 'sh-facts' },
+    kvList([
+      ['Space used', h('div.sh-dd', spaceDetail(s))],
+      ['Who can use it', h('div.sh-dd', h('span', accessText(s.access)),
+        s.readonly ? h('span.sh-dd-sub', 'Read-only: nobody can change files over the network.') : null)],
+      ['Path on the NAS', copyField(s.path, 'Path copied.')],
+      ['Linux (NFS)', nfsOn ? badge('ok', 'On') : badge('neutral', 'Off')],
+      s.time_machine ? ['Mac backups', 'Macs on your network can use it for Time Machine.'] : null,
+    ]));
+
+  // How to connect: always in view beside the facts; the notes link to it.
+  const ways = connectPanel(s);
+  const how = ways ? card({ title: 'Connect a computer or phone', sub: 'Pick the device, then follow the steps.', cls: 'sh-how' }, ways) : null;
+  const showHow = () => {
+    if (!how) return;
+    if (how.scrollIntoView) how.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    const cur = how.querySelector('.sh-tab[aria-pressed="true"]') || how.querySelector('.sh-tab');
+    if (cur) cur.focus({ preventScroll: true });
+  };
+
   const files = h('section.card.sh-browser', { 'aria-label': 'Files' });
 
-  const nfsOn = s.nfs && s.nfs.enabled;
-  const more = h('section.sh-section',
-    h('h2', 'Sharing'),
-    h('div.card.sh-list-panel', h('ul.list.sh-rows',
-      h('li',
-        h('span.sh-row-text', h('span.sh-row-name', 'Linux computers (NFS)'),
-          h('span.muted', nfsOn ? 'On. Linux servers and media players on the networks you allowed can mount this folder.'
-            : 'Off. Linux computers can still open it like any computer; NFS is for Linux servers and media players.')),
-        h('button.small', { type: 'button', onclick: action(() => nfsDialog(s, reload)) }, nfsOn ? 'Change NFS' : 'Set up NFS')),
-      h('li',
-        h('span.sh-row-text', h('span.sh-row-name', 'Stop sharing'),
-          h('span.muted', `Computers and phones no longer see ${s.name}. The files stay on pool ${s.pool}, and you can share it again later.`)),
-        h('button.small', { type: 'button', onclick: action(() => stopDialog(s, gone)) }, 'Stop sharing')),
-      s.own_folder ? h('li',
-        h('span.sh-row-text', h('span.sh-row-name', 'Delete the folder'),
-          h('span.muted', `Every file in ${s.name} (${bytes(s.used)}) and its snapshots are deleted for good.`)),
-        h('button.small.sh-danger-text', { type: 'button', onclick: action(() => deleteDialog(s, gone)) }, 'Delete folder and files')) : null)));
+  const more = card({ title: 'Sharing', cls: 'sh-more-card' },
+    list([
+      plainRow({
+        media: 'square-terminal',
+        title: 'Linux computers (NFS)',
+        sub: nfsOn ? 'On. Linux servers and media players on the networks you allowed can mount this folder.'
+          : 'Off. Linux computers can still open it like any computer; NFS is for servers and media players.',
+        side: h('button.sm', { type: 'button', onclick: action(() => nfsDialog(s, reload)) }, nfsOn ? 'Change NFS' : 'Set up NFS'),
+      }),
+      plainRow({
+        media: 'share-2',
+        title: 'Stop sharing',
+        sub: `Computers and phones no longer see ${s.name}. The files stay on pool ${s.pool}.`,
+        side: h('button.sm', { type: 'button', onclick: action(() => stopDialog(s, gone)) }, 'Stop sharing'),
+      }),
+      s.own_folder ? plainRow({
+        media: 'trash-2',
+        title: 'Delete the folder',
+        sub: `Every file in ${s.name} (${bytes(s.used)}) and its snapshots are deleted for good.`,
+        side: h('button.sm.danger', { type: 'button', onclick: action(() => deleteDialog(s, gone)) }, 'Delete folder and files'),
+        cls: 'sh-danger-row',
+      }) : null,
+    ]));
 
-  mount(el, head, problem, facts, how, h('h2.sh-files-title', 'Files'), files, more);
-  await renderFiles(files, s, rel, { howTo: showHow });
+  mount(el, h('div.sh-page.sh-folder',
+    head, problem,
+    h('div.grid.stretch.sh-top', facts, how),
+    files, more));
+  await renderFiles(files, s, rel, { howTo: how ? showHow : null });
 }

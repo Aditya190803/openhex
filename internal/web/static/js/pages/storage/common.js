@@ -1,5 +1,5 @@
 // Small helpers shared by the storage pages and the setup wizard.
-import { h, pill, bytes, ago, link, icon, percent, meter } from '../../ui.js';
+import { h, badge, notice, bytes, ago, link, icon, percent, meter, kvList } from '../../ui.js';
 
 const tones = { good: 'ok', attention: 'warn', failing: 'bad' };
 const enc = encodeURIComponent;
@@ -8,19 +8,19 @@ export function tone(v) {
   return tones[v && v.level] || 'muted';
 }
 
-// Status as a dot and a word ({level, title}).
+// Status as the kit's badge: a dot and a word ({level, title}).
 export function healthPill(v) {
-  return pill((v && v.title) || 'Unknown', tone(v));
+  return badge(tone(v), (v && v.title) || 'Unknown');
 }
 
-// The reasons behind a verdict. A problem gets a tinted message block; the notes
-// of a healthy verdict are quiet lines.
+// The reasons behind a verdict. A problem is the kit's notice with its fix
+// button; the notes of a healthy verdict are a quiet line.
 export function reasons(v, fix = null) {
   if (!v || !v.reasons || !v.reasons.length) return null;
   const t = tone(v);
   const list = v.reasons.length === 1 ? h('p', v.reasons[0]) : h('ul.st-reasons', v.reasons.map((r) => h('li', r)));
   if (t === 'ok' || t === 'muted') return h('div.st-notes', list);
-  return h('div.notice.st-notice.' + t, h('div.grow', h('strong', v.title + '.'), list), fix);
+  return notice(t, [h('strong', v.title + '.'), list], fix);
 }
 
 // A size as the shared formatter writes it, with the exact number of bytes on hover.
@@ -61,8 +61,8 @@ export function addUp(parts, total) {
   return out;
 }
 
-// How full something is: a horizontal bar with used and free written under it,
-// used under the filled part and free under the empty part.
+// How full something is: the kit's meter with its numbers, "707 GB of
+// 13.2 TB used" over the bar on the left and "12.5 TB free" on the right.
 export function capacity(used, free, total) {
   const [u, f] = addUp([used, free], total);
   const exact = total ? (used / total) * 100 : 0;
@@ -71,10 +71,11 @@ export function capacity(used, free, total) {
   bar.setAttribute('aria-label', `${p} used`);
   // A nearly empty bar still shows a sliver, so it reads as "a little" and not "nothing".
   if (exact > 0 && exact < 1) bar.firstChild.style.width = '4px';
-  return h('div.st-cap', bar,
-    h('div.st-cap-words',
-      h('span', h('strong', size(used, u)), ` used (${p})`),
-      h('span', h('strong', size(free, f)), ' free of ', size(total))));
+  return h('div.meter-row.st-cap',
+    h('div.meter-label',
+      h('span', h('strong', size(used, u)), ' of ', size(total), ` used (${p})`),
+      h('span', size(free, f), ' free')),
+    bar);
 }
 
 export function temp(t) {
@@ -133,7 +134,8 @@ export function layoutBar(type, n, spares = 0) {
   const words = [];
   if (n) words.push(`${n - p} of ${n} disks hold files`, `${p} hold protection`);
   if (spares) words.push(`${spares} spare${spares === 1 ? '' : 's'}`);
-  return h('span.st-segs', { role: 'img', 'aria-label': words.join(', ') }, blocks);
+  const label = words.join(', ');
+  return h('span.st-segs', { role: 'img', 'aria-label': label, title: label ? label.charAt(0).toUpperCase() + label.slice(1) : null }, blocks);
 }
 
 // The key to the block strip: only the kinds of block that are shown.
@@ -210,15 +212,26 @@ export function nextCheckText(p) {
   return `${day} at ${clock(s)}.`;
 }
 
-// Last and next integrity check as labelled facts, with a bar while one runs.
-export function checkFacts(p) {
+// Last and next integrity check as label/value rows, with a bar while one runs.
+export function checkFacts(p, schedule = null) {
   const running = p.scan && p.scan.running;
-  return h('div.st-check-facts',
-    h('dl.st-facts',
-      h('dt', 'Last check'), h('dd', lastCheckText(p)),
-      // The boot drive has no schedule of its own to show.
-      p.schedule !== undefined ? [h('dt', 'Next check'), h('dd', nextCheckText(p))] : null),
-    running ? meter(p.scan.percent || 0, 100) : null);
+  return kvList([
+    ['Last check', running ? h('span', lastCheckText(p), meter(p.scan.percent || 0, 100)) : lastCheckText(p)],
+    // The boot drive has no schedule of its own to show.
+    p.schedule !== undefined ? ['Next check', nextCheckText(p)] : null,
+    schedule ? ['Schedule', schedule] : null,
+  ].filter(Boolean));
+}
+
+// The same in one sentence for a card's foot: "Last checked 5 days ago, no problems found."
+export function checkLine(p) {
+  const s = p.scan;
+  if ((s && s.running) || !p.last_check) {
+    const t = lastCheckText(p);
+    return s && s.running ? t : `Integrity check: ${t.charAt(0).toLowerCase()}${t.slice(1)}`;
+  }
+  const found = s && s.kind === 'check' && s.errors ? `found ${s.errors} problem${s.errors === 1 ? '' : 's'}` : 'no problems found';
+  return `Last checked ${ago(p.last_check)}, ${found}.`;
 }
 
 // "1 more disk can fail" in plain words.
@@ -230,7 +243,7 @@ export function canFailText(n, more = true) {
 // A chevron link at the end of a row.
 export function goLink(path, label) {
   const a = link(path, icon('chevron-right'));
-  a.className = 'st-go';
+  a.className = 'button ghost icon-btn';
   a.setAttribute('aria-label', label);
   return a;
 }

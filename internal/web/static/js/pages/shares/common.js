@@ -1,5 +1,5 @@
 // Small helpers shared by the shared-folder pages.
-import { h, pill, bytes, meter, toast, link, icon, percent, get } from '../../ui.js';
+import { h, badge, bytes, meter, meterRow, toast, link, icon, segmented, get } from '../../ui.js';
 
 export const enc = encodeURIComponent;
 
@@ -50,18 +50,17 @@ export function whoShort(a) {
   return 'Set up in TrueNAS';
 }
 
-// Status of a folder: words for the usual case, a dot and a word for a problem.
+// Status of a folder as a badge: the one status style.
 export function shareStatus(s) {
-  if (s.locked) return pill('Locked', 'bad');
-  if (!s.enabled) return pill('Turned off', 'warn');
-  if (s.limit && s.used / s.limit >= 0.9) return pill('Almost full', 'warn');
-  return h('span.sh-status', s.readonly ? 'Shared, read-only' : 'Shared');
+  if (s.locked) return badge('bad', 'Locked');
+  if (!s.enabled) return badge('warn', 'Turned off');
+  if (s.limit && s.used / s.limit >= 0.9) return badge('warn', 'Almost full');
+  if (s.readonly) return badge('neutral', 'Read-only');
+  return badge('ok', 'Shared');
 }
 
-// Problems only, for the folder page's title.
-export function problemPills(s) {
-  return [s.locked ? pill('Locked', 'bad') : null, !s.enabled ? pill('Turned off', 'warn') : null];
-}
+// The same badge for the folder page's title.
+export function problemPills(s) { return [shareStatus(s)]; }
 
 // The extras a folder has, as a short sentence: "Time Machine backups. Linux (NFS) on."
 export function extrasText(s) {
@@ -69,15 +68,20 @@ export function extrasText(s) {
     .filter(Boolean).join('. ');
 }
 
-// Space used, as a sentence for the folder page; with a limit, a usage bar too.
+// Space used, for the folder page's facts: with a limit, a meter with its
+// numbers; without, the size and what is free on the pool.
 export function spaceDetail(s) {
-  if (s.limit) {
-    const p = percent(s.used, s.limit);
-    return h('div.sh-space',
-      h('span', `${bytes(s.used)} of its ${bytes(s.limit)} limit (${p}%).`),
-      meter(s.used, s.limit));
-  }
-  return h('span', `${bytes(s.used)}, no size limit. ${bytes(s.free)} free on pool ${s.pool || 'tank'}.`);
+  if (s.limit) return meterRow(s.used, s.limit, { label: h('span', h('strong', bytes(s.used)), ` of its ${bytes(s.limit)} limit`) });
+  return [h('span', bytes(s.used), h('span.muted', ', no size limit')),
+    h('span.sh-dd-sub', `${bytes(s.free)} free on pool ${s.pool || 'tank'}`)];
+}
+
+// A small meter for the folders table: against the limit, or the pool.
+export function spaceCell(s, pool) {
+  const total = s.limit || (pool && pool.size) || 0;
+  return h('div.sh-space-cell',
+    h('div.sh-space-text', h('span.sh-space-used', bytes(s.used)), h('span.sh-space-of', s.limit ? `of ${bytes(s.limit)}` : 'no limit')),
+    total ? meter(s.used, total) : null);
 }
 
 // Copy text to the clipboard. The clipboard API only works over https (or
@@ -111,44 +115,51 @@ export async function copy(text, btn, what = 'Copied.') {
 }
 
 // A quiet copy button whose icon turns into a tick for a moment.
+// With label null it is a 28px icon-only button with a tooltip.
 export function copyButton(text, label = 'Copy', what = 'Copied.') {
-  const b = h('button.small.ghost.sh-copy', { type: 'button', title: `Copy ${text}`, onclick: () => copy(text, b, what) },
-    h('span.sh-copy-ico', icon('copy')), h('span.sh-copy-done', icon('check')), label);
+  const b = h(label ? 'button.sm.ghost.sh-copy' : 'button.ghost.icon-btn.small.sh-copy', { type: 'button', title: label ? null : `Copy ${text}`,
+    'aria-label': `Copy ${text}`, 'data-tip': label ? null : 'Copy', onclick: () => copy(text, b, what) },
+  h('span.sh-copy-ico', icon('copy')), h('span.sh-copy-done', icon('check')), label);
   return b;
 }
 
-// How to connect from each kind of device: a row of device buttons, then
-// numbered steps and the address to type.
+// An address or path in a quiet mono box with a copy button at its end.
+export function copyField(text, what = 'Copied.') {
+  return h('div.sh-copy-field', h('code', text), copyButton(text, null, what));
+}
+
+// How to connect from each kind of device: a segmented switch of devices,
+// then numbered steps and the address to type, ready to copy.
 export function connectPanel(s) {
   const ways = s.connect || [];
   if (!ways.length) return null;
   const panel = h('div.sh-way', { role: 'tabpanel' });
-  const tabs = h('div.sh-tabs', { role: 'tablist', 'aria-label': 'Device' });
+  const ua = navigator.userAgent || '';
+  const guess = /iPhone|iPad/.test(ua) ? 'iphone' : /Android/.test(ua) ? 'android' : /Mac/.test(ua) ? 'mac' : /Linux/.test(ua) ? 'linux' : 'windows';
+  const first = Math.max(0, ways.findIndex((w) => w.device === guess));
   const show = (i) => {
-    for (const [j, b] of [...tabs.children].entries()) {
-      b.setAttribute('aria-selected', String(i === j));
-      b.tabIndex = i === j ? 0 : -1;
-    }
     const w = ways[i];
     panel.replaceChildren(
       h('ol.sh-steps', w.steps.map((st) => h('li', st))),
       h('div.sh-addresses',
-        h('p.sh-addr-label', w.address.length > 1 ? 'Address to type (either works)' : 'Address to type'),
-        w.address.map((a) => h('div.sh-address', h('code', a), copyButton(a, 'Copy', 'Address copied.')))));
+        h('span.sh-addr-label', w.address.length > 1 ? 'Address to type (either works)' : 'Address to type'),
+        w.address.map((a) => copyField(a, 'Address copied.'))));
   };
-  ways.forEach((w, i) => tabs.append(h('button.sh-tab', { type: 'button', role: 'tab', onclick: () => show(i),
-    onkeydown: (e) => {
+  const seg = segmented(ways.map((w, i) => ({ id: String(i), label: w.title })), String(first), (id) => show(Number(id)), { label: 'Device' });
+  const btns = [...seg.children];
+  btns.forEach((b, i) => {
+    b.classList.add('sh-tab');
+    b.addEventListener('keydown', (e) => {
       const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
       if (!d) return;
       e.preventDefault();
       const n = (i + d + ways.length) % ways.length;
-      show(n);
-      tabs.children[n].focus();
-    } }, w.title)));
-  const ua = navigator.userAgent || '';
-  const guess = /iPhone|iPad/.test(ua) ? 'iphone' : /Android/.test(ua) ? 'android' : /Mac/.test(ua) ? 'mac' : /Linux/.test(ua) ? 'linux' : 'windows';
-  show(Math.max(0, ways.findIndex((w) => w.device === guess)));
-  return h('div.sh-connect', tabs, panel);
+      btns[n].click();
+      btns[n].focus();
+    });
+  });
+  show(first);
+  return h('div.sh-connect', h('div.sh-seg-wrap', seg), panel);
 }
 
 let editorCount = 0;
@@ -181,19 +192,22 @@ export function accessEditor(people, current) {
     rows.length ? h('ul.sh-people-list', rows.map((r) => r.row)) : h('p.hint', 'There are no people yet.'),
     rows.some((r) => !r.p.smb) || !rows.length ? h('p.hint', 'Add people, or let them use shared folders, under ', link('/people', 'People'), '.') : null);
   const everyoneRow = h('div.sh-sub-choice', everyoneWrite);
+  const everyoneBox = h('div.sh-choice',
+    h('label.check', everyone, h('span.sh-check-text', h('strong', 'Everyone with an account on the NAS'), h('span.hint', 'Simplest for a family folder.'))),
+    everyoneRow);
+  const chosenBox = h('div.sh-choice',
+    h('label.check', chosen, h('span.sh-check-text', h('strong', 'Only people I choose'), h('span.hint', 'Everyone else cannot see the files.'))),
+    list);
   function sync() {
     everyoneRow.hidden = !everyone.checked;
     list.hidden = !chosen.checked;
+    everyoneBox.classList.toggle('on', everyone.checked);
+    chosenBox.classList.toggle('on', chosen.checked);
   }
   const el = h('fieldset.sh-access',
     h('legend', 'Who can use it'),
-    cur.mode === 'custom' ? h('div.notice.warn', h('p', 'This folder\'s access was set up in TrueNAS. ', accessText(cur), ' Choosing here replaces it.')) : null,
-    h('div.sh-choice',
-      h('label.check', everyone, h('span.sh-check-text', h('strong', 'Everyone with an account on the NAS'), h('span.hint', 'Simplest for a family folder.'))),
-      everyoneRow),
-    h('div.sh-choice',
-      h('label.check', chosen, h('span.sh-check-text', h('strong', 'Only people I choose'), h('span.hint', 'Everyone else cannot see the files.'))),
-      list));
+    cur.mode === 'custom' ? h('div.notice.warn', icon('triangle-alert'), h('div.notice-text', 'This folder\'s access was set up in TrueNAS. ', accessText(cur), ' Choosing here replaces it.')) : null,
+    everyoneBox, chosenBox);
   sync();
   return {
     el,
@@ -236,7 +250,7 @@ export function optionCheck(input, _ico, title, hint) {
     h('span.sh-check-text', h('strong', title), hint ? h('span.hint', hint) : null));
 }
 
-// A plain one-colour icon for a file kind.
+// A plain one-colour icon for a file kind, in --muted.
 const kinds = {
   folder: 'folder', image: 'file-image', photo: 'file-image', video: 'file-video', audio: 'file-music',
   document: 'file-text', text: 'file-text', archive: 'file-archive', link: 'link', file: 'file',
@@ -288,4 +302,13 @@ export async function download(s, e) {
   document.body.append(a);
   a.click();
   a.remove();
+}
+
+// One list row that is not a link: the kit's row parts straight in the <li>,
+// so it has the same height, padding and hairlines as every other list row.
+export function plainRow({ media, title, sub, side, cls } = {}) {
+  return h('li' + (cls ? '.' + cls : ''),
+    media ? h('span.list-media', typeof media === 'string' ? icon(media) : media) : null,
+    h('span.list-text', h('span.list-title', title), sub ? h('span.list-sub.wrap', sub) : null),
+    side ? h('span.list-side', side) : null);
 }

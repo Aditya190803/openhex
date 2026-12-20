@@ -1,24 +1,31 @@
-// Helpers shared by the people pages: tabs, username rules, password field
-// with strength hint and generator, and plain labels.
-import { h, link, toast } from '../../ui.js';
+// Helpers shared by the people pages: tabs, avatars, settings rows, username
+// rules, password field with strength hint and generator, and plain labels.
+import { h, toast, tabs as kitTabs, badge, notice, icon } from '../../ui.js';
 
 const enc = encodeURIComponent;
+
+// A list row that is not a link: the kit's row parts straight in the <li>
+// (listRow without href nests a second padded row).
+export function infoRow({ media, title, sub, side, cls } = {}) {
+  return h('li' + (cls ? '.' + cls.split(/\s+/).join('.') : ''),
+    media ? h('span.list-media', typeof media === 'string' ? icon(media) : media) : null,
+    h('span.list-text', h('span.list-title', title), sub ? h('span.list-sub', sub) : null),
+    [].concat(side || []).filter(Boolean).length ? h('span.list-side', side) : null);
+}
 
 export function personPath(username) { return `/people/person/${enc(username)}`; }
 
 // Tabs across the people pages. current: 'people' | 'groups' | 'me'
-export function tabs(current, canManage = true) {
+export function tabs(current, canManage = true, counts = {}) {
   const items = [
-    canManage ? ['people', '/people', 'People'] : null,
-    canManage ? ['groups', '/people/groups', 'Groups'] : null,
-    ['me', '/people/me', 'My account'],
+    canManage ? { id: 'people', href: '/people', label: 'People', count: counts.people } : null,
+    canManage ? { id: 'groups', href: '/people/groups', label: 'Groups', count: counts.groups } : null,
+    { id: 'me', href: '/people/me', label: 'My account' },
   ].filter(Boolean);
-  return h('nav.tabs.pp-tabs', { 'aria-label': 'People sections' },
-    items.map(([id, path, label]) => {
-      const a = link(path, label);
-      if (id === current) a.setAttribute('aria-current', 'page');
-      return a;
-    }));
+  const cur = (items.find((i) => i.id === current) || {}).href;
+  const nav = kitTabs(items, cur, { label: 'People sections' });
+  nav.classList.add('pp-tabs');
+  return nav;
 }
 
 // Initials for the round badge next to a name.
@@ -30,10 +37,16 @@ export function initials(name) {
   return letters.toUpperCase();
 }
 
-// avatar('Jamie Rivera', 'jamie', 'lg') -> a neutral round badge with initials.
+// One of eight tints, always the same for the same username.
+function tint(key) {
+  let n = 0;
+  for (const ch of String(key || '')) n = (n * 31 + ch.codePointAt(0)) >>> 0;
+  return n % 8;
+}
+
+// avatar('Jamie Rivera', 'jamie', 'lg') -> initials on a tinted circle picked by the username.
 export function avatar(name, key = name, size = '') {
-  void key;
-  return h(`span.avatar.pp-avatar${size ? '.pp-avatar-' + size : ''}`, { 'aria-hidden': 'true' }, initials(name));
+  return h(`span.avatar.pp-avatar.pp-t${tint(key)}${size ? '.pp-avatar-' + size : ''}`, { 'aria-hidden': 'true' }, initials(name));
 }
 
 export const accessNames = { FULL: 'Full control', CHANGE: 'Can change files', READ: 'Read only' };
@@ -51,6 +64,11 @@ export function roleText(p) {
   return 'Regular account';
 }
 
+// The role as a badge: administrators stand out, everyone else is plain.
+export function roleBadge(p) {
+  return badge(p.admin ? 'accent' : 'neutral', p.admin ? (p.main_admin ? 'Main administrator' : 'Administrator') : 'Member');
+}
+
 // Which shared folders someone can open, as one short sentence.
 export function folderSentence(p, sharesKnown = true) {
   if (!sharesKnown) return 'Not known';
@@ -62,17 +80,13 @@ export function folderSentence(p, sharesKnown = true) {
   return `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`;
 }
 
-// A section of a page: a plain heading, then its content.
-export function section(title, ...content) {
-  return h('section.pp-section', h('h2', title), content);
-}
-
-// One line of a settings panel: label and description on the left, the
-// control on the right. Pass tag 'label' to make the whole row toggle a box.
+// One line of a settings card: label and hint on the left, the control on
+// the right. Pass tag 'label' to make the whole row toggle a box.
+// Put rows in list(...) so they get the kit's row height and hairlines.
 export function settingRow({ title, text, control, tag = 'div' }) {
-  return h(`${tag}.pp-row`,
-    h('span.pp-row-text', h('strong.pp-row-title', title), text ? h('span.pp-row-desc', text) : null),
-    control ? h('span.pp-row-control', control) : null);
+  return h('li.pp-row', h(`${tag}.pp-set`,
+    h('span.pp-set-text', h('span.pp-set-title', title), text ? h('span.pp-set-hint', text) : null),
+    control ? h('span.pp-set-control', control) : null));
 }
 
 // A checkbox drawn as a switch.
@@ -163,18 +177,19 @@ export function passwordField({ label = 'Password', name = 'password', username 
   const input = h('input', { type: 'password', name, autocomplete, spellcheck: 'false', autocapitalize: 'off' });
   const hint = h('small.pp-strength', { 'aria-live': 'polite' });
   const bar = h('div.pp-strength-bar', { 'aria-hidden': 'true' }, h('span'), h('span'), h('span'), h('span'));
-  const note = h('div.notice.warn.pp-generated', { hidden: true },
-    h('p', 'Copy this password now and give it to the person. OpenHex does not keep it and can\'t show it again.'));
+  const note = notice('warn', 'Copy this password now and give it to the person. OpenHex does not keep it and can\'t show it again.');
+  note.classList.add('pp-generated');
+  note.hidden = true;
   const setShow = (visible) => {
     input.type = visible ? 'text' : 'password';
     show.textContent = visible ? 'Hide' : 'Show';
     show.setAttribute('aria-pressed', String(visible));
   };
-  const show = h('button.small.ghost.pp-show', { type: 'button', 'aria-pressed': 'false', onclick: () => setShow(input.type !== 'text') }, 'Show');
-  const copy = h('button.small', { type: 'button', hidden: true, onclick: async () => {
+  const show = h('button.sm.ghost.pp-show', { type: 'button', 'aria-pressed': 'false', onclick: () => setShow(input.type !== 'text') }, 'Show');
+  const copy = h('button', { type: 'button', hidden: true, onclick: async () => {
     try { await navigator.clipboard.writeText(input.value); toast('Password copied.'); } catch { toast('Copying is blocked here. Select the password and copy it by hand.', 'error'); }
   } }, 'Copy');
-  const gen = generate ? h('button.small', { type: 'button', onclick: () => {
+  const gen = generate ? h('button', { type: 'button', onclick: () => {
     input.value = generatePassword();
     setShow(true);
     note.hidden = false;

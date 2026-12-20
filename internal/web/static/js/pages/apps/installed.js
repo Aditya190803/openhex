@@ -1,7 +1,7 @@
 // /apps/installed/<name>: one installed app: its state, address, usage,
 // parts and files, and how to remove it.
-import { h, mount, get, go, action, pill, link, pageHead, dateTime } from '../../ui.js';
-import { enc, statusPill, avatar, portalLink, portalAddress, actionButtons, removeApp, pollWhile, isBusy, catLabel, section } from './common.js';
+import { h, mount, get, go, action, badge, link, pageHead, dateTime, card, list, listRow, kvList, notice } from '../../ui.js';
+import { enc, statusPill, avatar, portalLink, portalAddress, actionButtons, removeApp, pollWhile, isBusy, catLabel, catalogHref } from './common.js';
 import { watchUsage, usagePanel } from './usage.js';
 
 const kinds = {
@@ -17,77 +17,97 @@ export async function renderInstalled(el, ctx, name) {
   const refresh = () => renderInstalled(el, ctx, name);
   const running = a.state === 'RUNNING';
 
+  const opens = running ? a.portals.map((p, i) => portalLink(p, null, i === 0 ? '.button.primary' : '.button')) : [];
+  // Without an Open, the step that gets the app going again is the primary one.
+  // A crashed app is restarted, not started: one button for it is enough.
+  const verbs = actionButtons(a, refresh).filter((b) => !(a.state === 'CRASHED' && b.textContent === 'Start'));
+  if (!opens.length) {
+    const want = a.state === 'CRASHED' ? 'Restart' : 'Start';
+    const i = verbs.findIndex((b) => b.textContent === want);
+    if (i >= 0) { const [b] = verbs.splice(i, 1); b.classList.add('primary'); opens.push(b); }
+  }
   const head = pageHead({
     title: a.title, media: avatar(a.catalog_app || a.name, a.title, 'lg'), back: { href: '/apps', label: 'Apps' },
-    badges: [statusPill(a.status)],
+    badges: [statusPill(a.status), a.upgrade_available ? badge('info', 'Update available') : null],
     text: a.description || null,
-    actions: [actionButtons(a, refresh), running ? a.portals.map((p) => portalLink(p, null, '.button.primary')) : null],
+    // Secondary actions first, the one primary (Open) last.
+    actions: [verbs, opens.slice(1).reverse(), opens[0]],
   });
 
   const notices = [];
-  if (a.status.help) {
-    notices.push(h('div.notice' + (a.status.tone === 'bad' ? '.warn' : ''), h('p', a.status.help)));
-  }
+  if (a.status.help) notices.push(notice(a.status.tone === 'bad' ? 'warn' : 'info', a.status.help));
   if (a.upgrade_available) {
-    notices.push(h('div.notice', h('p', a.latest_version ? `Version ${a.latest_version} is available. ` : 'An update is available. ',
-      'Update restarts the app; its settings and files stay as they are.', a.custom ? ' Updating pulls newer images for it.' : '')));
+    notices.push(notice('info', [a.latest_version ? `Version ${a.latest_version} is available. ` : 'An update is available. ',
+      'Update restarts the app; its settings and files stay as they are.', a.custom ? ' Updating pulls newer images for it.' : '']));
   }
-  if (a.action_required) notices.push(h('div.notice.warn', h('p', 'TrueNAS says this app needs attention after its last change. Read its notes below.')));
+  if (a.action_required) notices.push(notice('warn', 'TrueNAS says this app needs attention after its last change. Read its notes below.'));
   for (const p of data.problems) {
-    notices.push(h('div.notice.warn.apps-problem',
-      h('p', h('strong', `${p.what || 'A task'} did not work`), p.when ? ` on ${dateTime(p.when)}. ` : '. ', p.text || 'TrueNAS gave no reason.'),
-      p.log ? h('details.apps-log-box', h('summary', 'Last lines of the log'), h('pre.apps-log', p.log)) : null));
+    notices.push(notice('warn', [
+      h('strong', `${p.what || 'A task'} did not work`), p.when ? ` on ${dateTime(p.when)}. ` : '. ', p.text || 'TrueNAS gave no reason.',
+      p.log ? h('details.apps-log-box', h('summary', 'Last lines of the log'), h('pre.apps-log', p.log)) : null]));
   }
 
   // The facts people look up: where to open it, what it is, what it uses.
-  const catalogHref = !a.custom && a.catalog_app
-    ? `/apps/catalog/${enc(a.catalog_app)}${a.train && a.train !== 'stable' && a.train !== 'community' ? `?train=${enc(a.train)}` : ''}` : null;
-  const facts = h('div.card', h('dl.kv.apps-kv',
-    h('dt', 'Address'), h('dd', running && a.portals.length ? h('span.apps-addrs', a.portals.map(portalAddress))
-      : h('span.muted', running ? 'This app has no web page.' : 'Start the app to open it.')),
-    a.ports.length ? [h('dt', a.ports.length > 1 ? 'Ports' : 'Port'), h('dd', a.ports.join(', '))] : null,
-    a.version ? [h('dt', 'Version'), h('dd', a.version)] : null,
-    h('dt', 'Installed as'), h('dd', h('code', a.name)),
-    (a.categories || []).length ? [h('dt', a.categories.length > 1 ? 'Categories' : 'Category'), h('dd', a.categories.map(catLabel).join(', '))] : null,
-    h('dt', 'Comes from'), h('dd', a.custom ? 'A Docker Compose file you added' : catalogHref ? link(catalogHref, 'The app catalog') : 'The app catalog')));
+  const fromCatalog = !a.custom && a.catalog_app ? catalogHref(a.catalog_app, a.train) : null;
+  const details = card({ title: 'Details', cls: 'apps-details' }, kvList([
+    ['Address', running && a.portals.length ? h('span.apps-addrs', a.portals.map(portalAddress))
+      : h('span.muted', running ? 'This app has no web page.' : isBusy(a.state) ? 'It shows up once the app has started.' : 'Start the app to open it.')],
+    a.ports.length ? [a.ports.length > 1 ? 'Ports' : 'Port', h('span.apps-mono', a.ports.join(', '))] : null,
+    a.version ? ['Version', a.version] : null,
+    ['Installed as', h('span.apps-mono', a.name)],
+    (a.categories || []).length ? [a.categories.length > 1 ? 'Categories' : 'Category', a.categories.map(catLabel).join(', ')] : null,
+    ['Comes from', a.custom ? 'A Docker Compose file you added' : fromCatalog ? link(fromCatalog, 'The app catalog') : 'The app catalog'],
+  ]));
 
   const usage = running ? usagePanel(a.name) : null;
+  if (usage) usage.el.classList.add('span-2');
 
-  const parts = a.containers.length
-    ? h('div.card', h('ul.list.apps-list', a.containers.map((c) => h('li',
-      h('div.apps-li-text', h('strong', c.service), h('code', c.image)),
-      pill(c.text, c.tone)))))
-    : h('p.muted', a.state === 'STOPPED' ? 'Nothing is running while the app is stopped.' : 'No parts are running.');
+  const n = a.containers.length;
+  const parts = card({
+    title: 'Parts', cls: 'apps-parts',
+    sub: n > 1 ? `${a.title} runs as ${n} parts that work together.` : null,
+    foot: data.logs_note ? h('span.grow', data.logs_note) : null,
+  }, n
+    ? list(a.containers.map((c) => listRow({
+      media: 'box', title: c.service, sub: h('span.apps-mono', c.image), side: badge(c.tone, c.text) })))
+    : h('p.apps-quiet', a.state === 'STOPPED' ? 'Nothing is running while the app is stopped.' : 'No parts are running.'));
+  const pf = parts.querySelector('.card-foot');
+  if (pf) pf.classList.add('start');
 
-  const files = data.folders.length
-    ? h('div.card', h('ul.list.apps-list', data.folders.map((f) => h('li',
-      h('div.apps-li-text', h('strong', f.label),
-        f.path ? h('code', f.path) : h('span.muted', kinds[f.kind] || f.kind),
-        f.mount_path ? h('span.muted', `Shows up inside the app as ${f.mount_path}`) : null),
-      f.read_only ? h('span.apps-li-side', 'Read only') : null))))
-    : h('p.muted', 'TrueNAS did not report any folders for this app.');
+  const files = card({
+    title: 'Files', cls: 'apps-files',
+    sub: data.own_folders ? `OpenHex made the folder ${data.own_folders} for it.` : null,
+  }, data.folders.length
+    ? list(data.folders.map((f) => listRow({
+      media: f.path ? 'folder' : f.kind === 'memory' ? 'memory-stick' : f.kind === 'network' ? 'network' : 'database',
+      title: f.label,
+      sub: f.path ? h('span.apps-mono', f.path) : kinds[f.kind] || f.kind,
+      side: [f.mount_path ? h('span.apps-mono.apps-mount', { title: 'Where it shows up inside the app' }, f.mount_path) : null,
+        f.read_only ? badge('neutral', 'Read only') : null] })))
+    : h('p.apps-quiet', 'TrueNAS did not report any folders for this app.'));
 
-  const remove = h('div.card.apps-remove',
-    h('div.apps-remove-row',
-      h('div', h('strong', 'Remove the app, keep its files'), h('p.muted', 'Install it again with the same name to pick up where you left off.')),
+  const notes = a.notes ? card({ title: 'Notes from the app', cls: 'apps-notes-card' }, h('div.apps-notes', a.notes)) : null;
+  if (!notes) files.classList.add('span-2');
+
+  const removeRow = (title, sub, btn) => {
+    const row = listRow({ title, sub, side: btn });
+    row.querySelector('.list-sub').classList.add('wrap');
+    row.querySelector('.list-title').classList.add('wrap');
+    return row;
+  };
+  const remove = card({ title: 'Remove', cls: 'apps-remove span-2' }, list([
+    removeRow('Remove the app, keep its files', 'Install it again with the same name to pick up where you left off.',
       h('button', { type: 'button', onclick: action(async () => { if (await removeApp(a, false)) go('/apps'); }) }, 'Remove')),
-    h('div.apps-remove-row',
-      h('div', h('strong', 'Remove the app and delete its data'), h('p.muted',
-        data.own_folders ? `Deletes its settings and the folder ${data.own_folders}. Your own shared folders are not touched.`
-          : 'Deletes its settings and the data TrueNAS keeps for it. Your own shared folders are not touched.')),
-      h('button.danger', { type: 'button', onclick: action(async () => { if (await removeApp(a, true)) go('/apps'); }) }, 'Remove and delete')));
+    removeRow('Remove the app and delete its data',
+      data.own_folders ? `Deletes its settings and the folder ${data.own_folders}. Your own shared folders are not touched.`
+        : 'Deletes its settings and the data TrueNAS keeps for it. Your own shared folders are not touched.',
+      h('button.danger', { type: 'button', onclick: action(async () => { if (await removeApp(a, true)) go('/apps'); }) }, 'Remove and delete')),
+  ]));
 
-  const usageSec = usage ? section('Usage', usage.el) : null;
-  mount(el, h('div.apps-page', head, notices,
-    section('Details', facts),
-    usageSec,
-    section('Parts', a.containers.length > 1
-      ? h('p.apps-lead', `${a.title} runs as ${a.containers.length} parts that work together.`) : null, parts,
-    h('p.hint', data.logs_note)),
-    section('Files', data.own_folders ? h('p.apps-lead', `OpenHex made the folder ${data.own_folders} for it.`) : null, files),
-    a.notes ? section('Notes from the app', h('div.card.apps-notes', a.notes)) : null,
-    section('Remove', remove)));
+  mount(el, h('div.apps-page', head,
+    notices.length ? h('div.apps-notices', notices) : null,
+    h('div.grid.stretch.apps-grid', details, parts, usage ? usage.el : null, files, notes, remove)));
 
-  if (usage) watchUsage(usageSec, (r) => usage.update(r), { app: a.name });
+  if (usage) watchUsage(usage.el, (r) => usage.update(r), { app: a.name });
   pollWhile(el, isBusy(a.state), refresh);
 }

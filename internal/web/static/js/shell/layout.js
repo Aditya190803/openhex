@@ -14,9 +14,14 @@ const LABEL = { '/shares': 'Folders', '/vms': 'VMs' };
 // Phone tab bar: the main places, then More.
 const TABS = ['/', '/storage', '/shares', '/apps'];
 
-// The OpenHex mark, drawn inline so it takes the accent colour of the theme
-// in use (img/logo.svg is the same shape, for icons and the browser tab).
-const MARK = 'M28 5.2a8 8 0 0 1 8 0l17.4 10a8 8 0 0 1 4 6.9v19.8a8 8 0 0 1-4 6.9L36 58.8a8 8 0 0 1-8 0l-17.4-10a8 8 0 0 1-4-6.9V22.1a8 8 0 0 1 4-6.9zM21.5 22.5h13a3.5 3.5 0 0 1 0 7h-13a3.5 3.5 0 0 1 0-7zm19.5 3.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0zM21.5 34.5h13a3.5 3.5 0 0 1 0 7h-13a3.5 3.5 0 0 1 0-7zm19.5 3.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0z';
+// The OpenHex mark: a hexagon with two drive bays, drawn inline in the
+// accent colour of the theme in use. The bays are cut out (even-odd fill), so
+// they show the surface behind the mark. img/logo.svg is the same shape with
+// white bays, for app icons and the browser tab.
+const MARK = 'M28 5.2a8 8 0 0 1 8 0l17.4 10a8 8 0 0 1 4 6.9v19.8a8 8 0 0 1-4 6.9L36 58.8a8 8 0 0 1-8 0l-17.4-10a8 8 0 0 1-4-6.9V22.1a8 8 0 0 1 4-6.9z'
+  + 'M21 24.5h22a2.5 2.5 0 0 1 2.5 2.5v3a2.5 2.5 0 0 1-2.5 2.5H21a2.5 2.5 0 0 1-2.5-2.5v-3a2.5 2.5 0 0 1 2.5-2.5z'
+  + 'M21 35.5h22a2.5 2.5 0 0 1 2.5 2.5v3a2.5 2.5 0 0 1-2.5 2.5H21a2.5 2.5 0 0 1-2.5-2.5v-3a2.5 2.5 0 0 1 2.5-2.5z'
+  + 'M38.2 28.5a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0zM38.2 39.5a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0-3.6 0z';
 export function logoMark() {
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
@@ -92,7 +97,8 @@ export function buildShell({ meta, pages, onSignOut, onSearch, onSkip }) {
     searchBtn,
     h('div.shell-navs', navList(mainPaths, 'Places'), adminPaths.length ? navList(adminPaths, 'Manage') : null),
     h('div.shell-foot',
-      h('div.shell-nas', nasName, nasState),
+      h('div.shell-nas', h('span.shell-nas-ico', { 'aria-hidden': 'true' }, icon('server')),
+        h('span.shell-nas-text', nasName, h('span.shell-nas-state-row', h('span.shell-nas-dot', { 'aria-hidden': 'true' }), nasState))),
       meBtn));
 
   // Phone: top bar and bottom tabs.
@@ -143,17 +149,18 @@ export function buildShell({ meta, pages, onSignOut, onSearch, onSkip }) {
     const themeBtns = THEMES.map((t) => h('button.shell-theme-opt', { type: 'button', role: 'menuitemradio', 'aria-checked': String(currentTheme() === t.id), title: t.long,
       onclick: async () => { await setTheme(t.id); for (const b of themeBtns) b.setAttribute('aria-checked', String(b === themeBtns[THEMES.indexOf(t)])); } },
     t.label));
-    const mi = (text, fn) => h('button.shell-menu-item', { type: 'button', role: 'menuitem', onclick: () => { close(); fn(); } }, text);
+    const mi = (text, fn, ic) => h('button.shell-menu-item', { type: 'button', role: 'menuitem', onclick: () => { close(); fn(); } }, ic ? icon(ic) : null, h('span', text));
     const menu = h('div.shell-menu', { role: 'menu', 'aria-label': 'Account' },
-      h('div.shell-menu-who', h('strong', meta.user), h('span', `Signed in to ${meta.server || nasName.textContent || 'your NAS'}`)),
-      mi('My account', () => go('/people/me')),
+      h('div.shell-menu-who', h('span.avatar', { 'aria-hidden': 'true' }, initials(meta.user)),
+        h('span.shell-menu-who-text', h('strong', meta.user), h('span', `Signed in to ${meta.server || nasName.textContent || 'your NAS'}`))),
+      mi('My account', () => go('/people/me'), 'user'),
       h('div.shell-menu-theme', h('span', { id: 'shell-theme-label' }, 'Theme'),
         h('div.shell-theme', { role: 'group', 'aria-labelledby': 'shell-theme-label' }, themeBtns)),
       h('div.shell-menu-sep', { role: 'separator' }),
-      mi('Help', () => go('/help')),
-      mi('What’s new', showWhatsNew),
+      mi('Help', () => go('/help'), 'circle-question-mark'),
+      mi('What’s new', showWhatsNew, 'sparkles'),
       h('div.shell-menu-sep', { role: 'separator' }),
-      mi(signOutLabel, onSignOut));
+      mi(signOutLabel, onSignOut, 'log-out'));
     const phone = anchor === meSmall;
     menu.classList.toggle('below', phone);
     (phone ? topbar : sidebar.querySelector('.shell-foot')).append(menu);

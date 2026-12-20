@@ -28,6 +28,7 @@ func init() {
 	web.Handle("GET /api/apps/catalog", listCatalog)
 	web.Handle("POST /api/apps/catalog/refresh", refreshCatalog)
 	web.Handle("GET /api/apps/catalog/{name}", catalogApp)
+	web.Handle("GET /api/apps/icon/{name}", appIconRoute)
 	web.Handle("POST /api/apps/install", installApp)
 	web.Handle("POST /api/apps/custom", installCustom)
 	web.Handle("GET /api/apps/remote", remoteStatus)

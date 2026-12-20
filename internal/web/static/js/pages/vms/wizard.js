@@ -1,9 +1,17 @@
 // /vms/new: a step-by-step wizard that makes a virtual machine.
-import { h, mount, get, post, link, empty, toast, go, bytes, field, pageHead } from '../../ui.js';
-import { pickISO, isoHelp, memText, coresText } from './common.js';
+import { h, mount, get, post, link, empty, toast, go, bytes, field, pageHead, card, notice, kvList, icon, list } from '../../ui.js';
+import { pickISO, isoHelp, memText, coresText, osIcon, staticRow } from './common.js';
 
-const STEPS = ['What for', 'Installer', 'Size', 'Network and screen', 'Check and create'];
+const STEPS = ['System', 'Installer', 'Size', 'Network and screen', 'Review'];
 const QUESTIONS = ['What will this virtual machine run?', 'Pick the installer', 'Name and size', 'Network and screen', 'Check and create'];
+const LEADS = [
+  'This picks sensible settings. You can change them on the next steps.',
+  'The installer is the system you are putting on the virtual machine.',
+  'More cores and memory make it faster, but leave less for the NAS and its apps.',
+  'How the virtual machine reaches your network, and how you see its screen.',
+  'Nothing is made until you press Create.',
+];
+const PRESET_OS = { windows: 'Windows', linux: 'Linux' };
 const NAME_RE = /^[A-Za-z0-9_]+$/;
 
 export async function renderWizard(el) {
@@ -11,13 +19,13 @@ export async function renderWizard(el) {
   const headOf = (text) => pageHead({ title: 'New virtual machine', back: { href: '/vms', label: 'Virtual machines' }, text, help: 'vms' });
   if (!opt.virtualization.supported) {
     mount(el, headOf('Run Windows, Linux or Home Assistant OS right on your NAS.'),
-      h('div.notice.warn', h('p', h('strong', 'Virtual machines cannot run on this NAS yet. '), opt.virtualization.message)));
+      notice('warn', [h('strong', 'Virtual machines cannot run on this NAS yet. '), opt.virtualization.message]));
     return;
   }
   if (!opt.pools.length) {
     mount(el, headOf('Run Windows, Linux or Home Assistant OS right on your NAS.'),
-      empty({ title: 'Set up storage first' }, 'A virtual machine keeps its disk in a storage pool. Make a pool, then come back here.',
-        link('/setup', h('span.button.primary', 'Set up storage'))));
+      card({}, empty({ icon: 'hard-drive', title: 'Set up storage first' }, 'A virtual machine keeps its disk in a storage pool. Make a pool, then come back here.',
+        link('/setup', h('span.button.primary', 'Set up storage')))));
     return;
   }
   const host = opt.host;
@@ -44,44 +52,42 @@ export async function renderWizard(el) {
   const frame = h('div.vm-wizard');
 
   const render = () => {
-    const steps = h('ol.steps.vm-steps', STEPS.map((s, i) => h('li' + (i === st.step ? '.current' : i < st.step ? '.done' : ''), { 'aria-current': i === st.step ? 'step' : null }, s)));
-    const msg = h('p.error', { role: 'alert' });
+    const steps = h('ol.steps.vm-steps', { 'aria-label': 'Steps' }, STEPS.map((x, i) => h('li' + (i === st.step ? '.current' : i < st.step ? '.done' : ''), { 'aria-current': i === st.step ? 'step' : null }, x)));
+    const msg = h('p.error.vm-msg', { role: 'alert' });
     const next = (check) => h('button.primary', { type: 'button', onclick: () => {
       const problem = check ? check() : '';
       if (problem) { msg.textContent = problem; return; }
       st.step++; render();
     } }, 'Next');
     const prev = st.step > 0 ? h('button', { type: 'button', onclick: () => { st.step--; render(); } }, 'Back') : null;
-    // The footer of every step: Cancel on the left as a quiet button, then Back
+    // The foot of every step: Cancel on the left as a quiet button, then Back
     // and the step's main button on the right. On phones it sticks to the bottom.
-    const nav = (...right) => h('div.actions.vm-wizard-nav',
-      link('/vms', h('span.button.ghost', 'Cancel')),
-      h('div.vm-wizard-nav-end', prev, ...right));
-    mount(frame, steps, h('section.card.vm-step', h('h2', QUESTIONS[st.step]), stepBody(next, nav, msg)));
+    let foot = null;
+    const nav = (...right) => { foot = [link('/vms', h('span.button.ghost', 'Cancel')), h('span.vm-msg-slot', msg), prev, ...right]; return null; };
+    const body = stepBody(next, nav, msg);
+    mount(frame, steps, card({ title: QUESTIONS[st.step], sub: `Step ${st.step + 1} of ${STEPS.length}. ${LEADS[st.step]}`, foot, cls: 'vm-step' }, body));
   };
 
   const stepBody = (next, nav, msg) => {
     switch (st.step) {
       case 0: return [
-        h('p.muted', 'This picks sensible settings. You can change them on the next steps.'),
-        h('div.vm-choices', opt.presets.map((p) => h('label.choice.vm-opt',
+        h('div.vm-presets', opt.presets.map((p) => h('label.choice.vm-preset',
           h('input', { type: 'radio', name: 'kind', value: p.kind, checked: st.kind === p.kind, onchange: () => setKind(p) }),
-          h('span.vm-opt-text', h('strong', p.label), h('span.hint', p.help),
-            h('span.hint', `Starts with ${coresText(Math.min(p.cores, host.max_cpus))}, ${memText(p.memory_mib)} of memory and a ${p.disk_gib} GB disk.`))))),
-        msg, nav(next(() => (st.kind ? '' : 'Pick one of the options.'))),
+          h('span.vm-preset-ico', icon(osIcon(PRESET_OS[p.kind] || ''))),
+          h('strong.vm-preset-name', p.label),
+          h('span.vm-preset-help', p.help),
+          h('span.vm-preset-spec', `${coresText(Math.min(p.cores, host.max_cpus))}, ${memText(p.memory_mib)} memory, ${p.disk_gib} GB disk`)))),
+        nav(next(() => (st.kind ? '' : 'Pick one of the options.'))),
       ];
       case 1: {
         const current = st.iso
-          ? h('div.vm-iso-pick',
-            h('div.vm-item-main', h('span.vm-item-sub', 'Installer'), h('code.vm-path', st.iso)),
-            h('div.vm-buttons',
-              h('button.small', { type: 'button', onclick: pick }, 'Pick another file'),
-              h('button.small.ghost', { type: 'button', onclick: () => { st.iso = ''; render(); } }, 'Remove')))
-          : h('div.vm-iso-pick',
-            h('div.vm-item-main', h('span.vm-item-name', 'No installer picked yet'),
-              h('span.vm-item-sub', 'You can also go on without one and insert the installer later from the virtual machine\'s page.')),
-            h('div.vm-buttons', h('button', { type: 'button', onclick: pick }, 'Pick installer file')));
-        return [isoHelp(), current, msg, nav(next())];
+          ? staticRow({ media: 'disc-3', title: h('code.vm-path', st.iso), sub: 'Picked',
+            side: [h('button.sm.ghost', { type: 'button', onclick: () => { st.iso = ''; render(); } }, 'Remove'),
+              h('button.sm', { type: 'button', onclick: pick }, 'Pick another file')] })
+          : staticRow({ media: 'disc-3', title: 'No installer picked yet',
+            sub: 'You can also go on without one and insert it later from the virtual machine\'s page.',
+            side: h('button.sm', { type: 'button', onclick: pick }, 'Pick installer file') });
+        return [isoHelp(), list([current], { cls: 'vm-iso-pick' }), nav(next())];
       }
       case 2: {
         const p = preset();
@@ -97,7 +103,7 @@ export async function renderWizard(el) {
           host.available_known ? ` About ${memText(host.available_mib)} is free for virtual machines right now.` : '',
           p && p.min_memory_mib ? ` ${p.label} needs at least ${memText(p.min_memory_mib)}.` : '',
         ].join('');
-        const group = (title, ...kids) => h('div.vm-group', h('h3.vm-sub', title), kids);
+        const group = (title, ...kids) => h('fieldset.vm-group', h('legend', title), kids);
         return [
           field('Name', name, 'Letters, numbers and _ only, no spaces. For example Windows11 or HomeAssistant.'),
           group('Processor and memory',
@@ -108,7 +114,6 @@ export async function renderWizard(el) {
             h('div.vm-fields',
               field('Disk size (GB)', disk, p && p.kind === 'windows' ? 'Windows needs at least 64 GB.' : 'Room for the system and its programs.'),
               field('Pool for the disk', pool, 'The disk space is set aside in this pool straight away.'))),
-          msg,
           nav(next(() => {
             if (!st.name) return 'Give the virtual machine a name.';
             if (!NAME_RE.test(st.name)) return 'Use only letters, numbers and _ in the name, with no spaces or dashes.';
@@ -135,9 +140,9 @@ export async function renderWizard(el) {
           h('input', { type: 'radio', name, value: o.value, checked, onchange }),
           h('span.vm-opt-text', h('strong', o.label), h('span.hint', o.help)));
         return [
-          h('div.vm-group', h('h3.vm-sub', 'Network'),
+          h('fieldset.vm-group', h('legend', 'Network'),
             h('div.vm-choices', nets.map((n) => opt2('network', n, st.network === n.value, () => { st.network = n.value; st.netPicked = true; })))),
-          h('div.vm-group', h('h3.vm-sub', 'Screen'),
+          h('fieldset.vm-group', h('legend', 'Screen'),
             h('div.vm-choices', [
               { value: 'web', label: 'Show the screen in my web browser (recommended)', help: 'You need it to click through the installer. It opens from the virtual machine\'s page.' },
               { value: 'vnc', label: 'Use a VNC app', help: 'For people who already use a VNC viewer. Any computer on your network can connect, so it needs a password of 6 to 8 characters.' },
@@ -145,13 +150,12 @@ export async function renderWizard(el) {
             ].map((d) => opt2('display', d, st.display === d.value, () => { st.display = d.value; render(); }))),
             st.display !== 'none' ? h('div.vm-fields', field(st.display === 'vnc' ? 'Screen password' : 'Screen password (optional)', pw,
               st.display === 'vnc' ? '6 to 8 characters.' : 'Asked for when the screen opens.')) : null),
-          h('div.vm-group', h('h3.vm-sub', 'Start-up'),
+          h('fieldset.vm-group', h('legend', 'Start-up'),
             h('label.check', h('input', { type: 'checkbox', checked: st.autostart, onchange: (e) => { st.autostart = e.target.checked; } }),
               h('span', 'Start this virtual machine whenever the NAS starts')),
             h('details.vm-advanced', h('summary', 'Advanced'),
               h('label.check', h('input', { type: 'checkbox', checked: st.legacy, onchange: (e) => { st.legacy = e.target.checked; } }),
                 h('span', 'Use legacy BIOS instead of UEFI', h('div.hint', 'Only for old systems that will not start otherwise. Turns off Secure Boot.'))))),
-          msg,
           nav(next(() => (st.display === 'vnc' && (st.password.length < 6 || st.password.length > 8) ? 'Give the VNC screen a password of 6 to 8 characters.' : ''))),
         ];
       }
@@ -187,9 +191,9 @@ export async function renderWizard(el) {
           } catch (err) { msg.textContent = err.message; btn.disabled = false; }
         } }, 'Create virtual machine');
         return [
-          h('dl.vm-facts', rows.map(([k, v]) => [h('dt', k), h('dd', k === 'Installer' && st.iso ? h('code.vm-path', v) : v)])),
-          h('div.notice', h('p', `Creating it sets aside ${st.disk} GB in pool ${st.pool}. Nothing starts until you press Start.`)),
-          msg, nav(create),
+          kvList(rows.map(([k, v]) => [k, k === 'Installer' && st.iso ? h('code.vm-path', v) : v])),
+          notice('info', `Creating it sets aside ${st.disk} GB in pool ${st.pool}. Nothing starts until you press Start.`),
+          nav(create),
         ];
       }
     }
@@ -200,6 +204,6 @@ export async function renderWizard(el) {
     if (p) { st.iso = p; render(); }
   }
 
-  mount(el, headOf('A few short steps. Nothing is made until you check everything on the last step.'), frame);
+  mount(el, headOf('Five short steps. Nothing is made until you check everything on the last one.'), frame);
   render();
 }

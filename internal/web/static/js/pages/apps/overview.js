@@ -1,6 +1,7 @@
 // /apps: where apps live, and every installed app with its state and address.
-import { h, mount, get, post, followJob, toast, action, empty, link, bytes, pageHead } from '../../ui.js';
-import { enc, statusPill, avatar, portalLink, portalAddress, pollWhile, isBusy } from './common.js';
+import { h, mount, get, post, followJob, toast, action, empty, link, bytes, pageHead, card, notice, badge,
+  iconButton, openMenu } from '../../ui.js';
+import { enc, statusPill, avatar, portalLink, portalAddress, pollWhile, isBusy, linkButton, appVerbs } from './common.js';
 import { watchUsage, cpuText, memText } from './usage.js';
 
 export async function renderOverview(el, ctx) {
@@ -18,36 +19,37 @@ export async function renderOverview(el, ctx) {
   const head = pageHead({
     title: 'Apps', help: 'apps',
     text: summary(apps, d),
-    actions: [
-      link('/apps/remote', h('span.button', 'Access from anywhere')),
-      link('/apps/catalog', h('span.button.primary', 'Browse apps'))],
+    actions: [linkButton('/apps/remote', 'Access from anywhere'), linkButton('/apps/catalog', 'Browse apps', 'primary')],
   });
 
   const body = [];
   if (!d.ready) {
-    body.push(h('div.notice.warn', h('p', h('strong', 'Apps are not running right now. '), d.text, d.description ? ` ${d.description}` : '')));
+    body.push(notice('warn', [h('strong', 'Apps are not running right now. '), d.text, d.description ? ` ${d.description}` : '']));
   }
+  const foot = h('span.grow', 'Need something that is not in the catalog? ',
+    link('/apps/custom', 'Install a custom app'), ' from a Docker Compose file.');
   if (!apps.length) {
-    body.push(empty('No apps yet',
-      'Pick an app from the catalog. OpenHex makes folders for it and fills in the settings, so most apps need only a click.',
-      link('/apps/catalog', h('span.button.primary', 'Browse apps'))));
+    body.push(card({ title: 'Installed apps', foot },
+      empty({ icon: 'layout-grid', title: 'No apps yet' },
+        'Pick an app from the catalog. OpenHex makes folders for it and fills in the settings, so most apps need only a click.',
+        linkButton('/apps/catalog', 'See popular apps'))));
     return mount(el, h('div.apps-page', head, body));
   }
 
   const cells = new Map();
-  const table = h('div.card.apps-table-card',
-    h('table.table.apps-table',
-      h('thead', h('tr',
-        h('th', 'App'), h('th', 'Status'), h('th.apps-col-addr', 'Address'),
-        h('th.num', 'CPU'), h('th.num', 'Memory'), h('th', h('span.sr-only', 'Open')))),
-      h('tbody', apps.map((a) => appRow(a, cells)))));
-  body.push(table);
-  body.push(h('p.apps-foot', 'Need something that is not in the catalog? ',
-    link('/apps/custom', 'Install a custom app'), ' from a Docker Compose file.'));
+  const running = apps.filter((a) => a.state === 'RUNNING').length;
+  const table = h('div.table-wrap', h('table.table.apps-table',
+    h('thead', h('tr',
+      h('th', 'App'), h('th', 'Status'), h('th', 'Address'),
+      h('th.num', 'CPU'), h('th.num', 'Memory'), h('th', h('span.sr-only', 'Actions')))),
+    h('tbody', apps.map((a) => appRow(a, cells, refresh)))));
+  const box = card({ title: 'Installed apps', sub: `${apps.length} installed, ${running} running`, cls: 'apps-installed', foot }, table);
+  box.querySelector('.card-foot').classList.add('start');
+  body.push(box);
   mount(el, h('div.apps-page', head, body));
 
   if (cells.size) {
-    watchUsage(table, (r) => {
+    watchUsage(box, (r) => {
       const by = new Map((r.apps || []).map((u) => [u.name, u]));
       for (const [name, c] of cells) {
         const u = r.source === 'live' ? by.get(name) : null;
@@ -74,52 +76,76 @@ function summary(apps, d) {
 
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-function appRow(a, cells) {
+function appRow(a, cells, refresh) {
   const running = a.state === 'RUNNING';
   const detail = `/apps/installed/${enc(a.name)}`;
+  // The line under the name: a problem first, then an update, then the version.
   let note = null;
-  if (a.status && a.status.tone === 'bad' && a.status.help) note = h('span.apps-row-note.bad', a.status.help);
-  else if (a.state === 'DEPLOYING' && a.status.help) note = h('span.apps-row-note', a.status.help);
-  else if (a.upgrade_available) note = h('span.apps-row-note', a.latest_version ? `Version ${a.latest_version} is available` : 'An update is available');
-  else if (norm(a.title) !== norm(a.name)) note = h('span.apps-row-note', `Installed as ${a.name}`);
+  if (a.status && a.status.tone === 'bad' && a.status.help) note = h('span.apps-cell-sub.bad', a.status.help);
+  else if (a.state === 'DEPLOYING' && a.status.help) note = h('span.apps-cell-sub', a.status.help);
+  else if (a.upgrade_available) note = h('span.apps-cell-sub.update', a.latest_version ? `Version ${String(a.latest_version).replace(/^v(?=\d)/, '')} is available` : 'An update is available');
+  else if (norm(a.title) !== norm(a.name)) note = h('span.apps-cell-sub', `Installed as ${a.name}`);
+  else if (a.version) note = h('span.apps-cell-sub', `Version ${String(a.version).replace(/^v(?=\d)/, '')}`);
 
   const cpu = h('span', running ? '–' : '');
   const mem = h('span', running ? '–' : '');
   if (running) cells.set(a.name, { cpu, mem });
 
-  const addr = running && a.portals.length ? a.portals.map(portalAddress)
-    : a.ports && a.ports.length ? h('span.muted', `Port ${a.ports.join(', ')}`) : h('span.muted', 'None');
+  const addr = running && a.portals.length ? h('span.apps-addrs', a.portals.map(portalAddress))
+    : a.ports && a.ports.length ? h('span.apps-cell-quiet', `Port ${a.ports.join(', ')}`) : h('span.apps-cell-quiet', 'None');
+
+  const name = link(detail, a.title);
+  name.className = 'apps-cell-name';
+  const more = iconButton('ellipsis', `More for ${a.title}`, (e) => openMenu(e.currentTarget, menuItems(a, detail, refresh)));
+  more.setAttribute('aria-haspopup', 'menu');
+  more.setAttribute('aria-expanded', 'false');
+  more.removeAttribute('data-tip');
+  // One small button: Open while it runs, Start or Restart when it does not.
+  let open = null;
+  if (running && a.portals.length) open = portalLink(a.portals[0], 'Open', '.button.sm');
+  else {
+    const verb = appVerbs(a, refresh).find((v) => v.id === (a.state === 'CRASHED' ? 'restart' : 'start'));
+    if (verb) open = h('button.sm', { type: 'button', onclick: action(verb.run) }, verb.label);
+  }
+
   return h('tr',
     h('td.apps-cell-app',
-      h('div.apps-app',
-        avatar(a.catalog_app || a.name, a.title, 'sm'),
-        h('div.apps-app-text', link(detail, a.title), note))),
+      h('div.cell-media',
+        avatar(a.catalog_app || a.name, a.title),
+        h('div.apps-cell-text', name, note))),
     h('td.apps-cell-status', statusPill(a.status)),
-    h('td.apps-col-addr', addr),
-    h('td.num.apps-cell-cpu', h('span.apps-mob-label', 'CPU '), cpu),
-    h('td.num.apps-cell-mem', h('span.apps-mob-label', 'Memory '), mem),
-    h('td.apps-cell-open', running && a.portals.length ? portalLink(a.portals[0], 'Open', '.button.small') : null));
+    h('td.apps-cell-addr', addr),
+    h('td.num.apps-cell-cpu', h('span.apps-mob-label', 'CPU'), cpu),
+    h('td.num.apps-cell-mem', h('span.apps-mob-label', 'Memory'), mem),
+    h('td.apps-cell-act', h('div.apps-acts', open, more)));
+}
+
+function menuItems(a, detail, refresh) {
+  const verbs = appVerbs(a, refresh);
+  const items = verbs.map((v) => ({ label: v.label, icon: v.icon, onclick: () => action(v.run)() }));
+  return [...items, items.length ? 'sep' : null, { label: 'App page', icon: 'info', href: detail }].filter(Boolean);
 }
 
 function choosePool(pools, refresh) {
   if (!pools.length) {
-    return empty('Set up storage first',
-      'Apps keep their settings and files on a storage pool. Make a pool from your disks, then come back here.',
-      link('/setup', h('span.button.primary', 'Set up storage')));
+    return card({ title: 'Where apps live' },
+      empty({ icon: 'hard-drive', title: 'Set up storage first' },
+        'Apps keep their settings and files on a storage pool. Make a pool from your disks, then come back here.',
+        linkButton('/setup', 'Set up storage', 'primary')));
   }
   let picked = pools[0].name;
-  const choices = pools.map((p, i) => h('label.apps-pool',
+  const rows = pools.map((p, i) => h('li', h('label.list-row.clickable.apps-pool',
     h('input', { type: 'radio', name: 'apps-pool', value: p.name, checked: i === 0, onchange: () => { picked = p.name; } }),
-    h('span.apps-pool-text', h('strong', p.name), h('span.muted', `${bytes(p.free)} free`)),
-    p.healthy === false ? h('span.pill.warn', 'Needs attention') : null));
-  return h('section.apps-sec',
-    h('h2', 'Choose where apps live'),
-    h('p.apps-lead', 'Apps need a pool to keep their settings, databases and downloads. Pick your biggest or fastest one. You can still give each app other folders, like your Movies or Photos, when you install it.'),
-    h('div.card.apps-pools', h('fieldset.apps-plain', h('legend.sr-only', 'Pool for apps'), choices),
-      h('p.hint.apps-pools-note', 'TrueNAS makes a hidden ix-apps folder on it for the apps themselves.'),
-      h('div.apps-form-foot', h('button.primary', { type: 'button', onclick: action(async () => {
+    h('span.list-text', h('span.list-title', p.name), h('span.list-sub', `${bytes(p.free)} free`)),
+    p.healthy === false ? h('span.list-side', badge('warn', 'Needs attention')) : null)));
+  return card({
+    title: 'Choose where apps live',
+    sub: 'Apps keep their settings, databases and downloads on a pool. Pick your biggest or fastest one.',
+    foot: [h('span.grow', 'TrueNAS makes a hidden ix-apps folder on it for the apps themselves.'),
+      h('button.primary', { type: 'button', onclick: action(async () => {
         await followJob(await post('/api/apps/pool', { pool: picked }), 'Getting apps ready…');
         toast(`Apps now live on ${picked}.`);
         refresh();
-      }) }, 'Use this pool'))));
+      }) }, 'Use this pool')],
+  }, h('ul.list.apps-pools', { role: 'radiogroup', 'aria-label': 'Pool for apps' }, rows));
 }

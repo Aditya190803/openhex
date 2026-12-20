@@ -141,7 +141,9 @@ if (!open || !open.href.includes('spice_auto.html') || open.target !== '_blank')
 ok('detail shows the screen link once running');
 
 // 6. Add a USB device through the dialog.
-button(el, 'Add a USB device').click();
+// Add hardware opens the kit's menu, which is drawn on the page body.
+button(el, 'Add hardware').click();
+button(document.body, 'Add a USB device').click();
 const usb = await until(() => dialog() && dialog().querySelector('input[name="dev"]') && dialog(), 'USB choices');
 const first = usb.querySelector('input[name="dev"]:not([disabled])');
 first.checked = true; first.dispatchEvent(new window.Event('change'));
@@ -154,7 +156,8 @@ ok('USB device added from the dialog');
 
 // 7. Graphics card list warns, critical PCI is disabled.
 el = await render(`/vms/${id}`);
-button(el, 'Add another PCI device').click();
+button(el, 'Add hardware').click();
+button(document.body, 'Add another PCI device').click();
 const pci = await until(() => dialog() && dialog().querySelector('.vm-pass') && dialog(), 'PCI choices');
 if (!pci.querySelector('input[disabled]') || !text(pci).includes('needs this device')) fail('critical PCI device should be disabled with a reason');
 ok('PCI dialog blocks devices the NAS needs');

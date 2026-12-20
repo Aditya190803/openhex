@@ -1,7 +1,7 @@
 // OpenHex shell: sign-in, navigation, page routing, live updates and the
 // connection state. The frame (sidebar, phone bars) is built once after
 // sign-in; navigating only swaps the content area.
-import { h, mount, api, get, post, go, toast, errorBox, skeleton, prefs, busy, tasksRunning, muteToasts, localGet, localSet } from './ui.js';
+import { h, mount, api, get, post, go, toast, errorBox, skeleton, prefs, busy, tasksRunning, muteToasts, localGet, localSet, icon, menuOpen } from './ui.js';
 import pages from './pages/index.js';
 import { buildShell, popupOpen, logoMark } from './shell/layout.js';
 import { openSearch, searchOpen } from './shell/search.js';
@@ -121,7 +121,7 @@ function formish(el) {
 function holdReason() {
   if (!meta.user || !shell || !route) return 'off';
   if (document.visibilityState === 'hidden') return 'hidden';
-  if (document.querySelector('dialog[open]:not(.shell-tray)') || popupOpen() || searchOpen() || tourOpen()) return 'dialog';
+  if (document.querySelector('dialog[open]:not(.shell-tray)') || popupOpen() || menuOpen() || searchOpen() || tourOpen()) return 'dialog';
   const a = document.activeElement;
   if (a && shell.content.contains(a) && formish(a)) return 'typing';
   if (dirty) return 'dirty';
@@ -287,19 +287,19 @@ async function signedIn(user, server) {
 function signedOutNotice() {
   if (!signedOutWhy) return null;
   const dropped = signedOutWhy.reason === 'nas_dropped';
-  return h('div.notice.warn.shell-signed-out', { role: 'status' },
-    h('div', h('strong', 'You were signed out'),
+  return h('div.notice.warn.shell-signed-out', { role: 'status' }, icon('triangle-alert'),
+    h('div.notice-text', h('strong', 'You were signed out'),
       h('p', dropped
         ? 'The connection to your NAS dropped, so OpenHex signed you out to keep things safe. Sign in again to carry on where you were.'
         : 'Your session ended, perhaps after a long time without use. Sign in again to carry on where you were.')));
 }
 
-// The sign-in and two-step pages share one frame: the wordmark, a form in a
-// panel, and one line about where OpenHex runs.
+// The sign-in and two-step pages share one frame: a centred card with the
+// logo, a title, the fields and one button, and a quiet line under it.
 function loginFrame(form) {
   root.className = 'login-page';
+  form.prepend(h('div.login-logo', logoMark()));
   mount(root, h('main.login-wrap',
-    h('div.login-brand', logoMark(), h('span', 'OpenHex')),
     form,
     h('p.login-note', 'OpenHex runs on your own network and never contacts an online service.')));
 }
@@ -332,7 +332,7 @@ function renderLogin() {
     } catch (err) { msg.textContent = err.message; } finally { btn.disabled = false; }
   } },
   h('h1#login-title', 'Sign in'),
-  h('p.login-lead', 'Use your TrueNAS account.'),
+  h('p.login-lead', 'Use your TrueNAS account to open OpenHex.'),
   signedOutNotice(),
   meta.demo ? h('p.login-demo', 'This is a demo. Sign in as ', h('code', 'truenas_admin'), ' with the password ', h('code', 'demo'), '.') : null,
   server ? h('label.field', h('span.label', 'NAS'), server) : null,

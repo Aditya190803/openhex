@@ -1,6 +1,6 @@
 // Dialogs for the risky storage tasks: replace a disk, grow a pool, spares,
 // integrity check schedule, bring back (import) a pool.
-import { h, get, post, put, modal, confirmDialog, followJob, toast, field, bytes, formData } from '../../ui.js';
+import { h, get, post, put, modal, confirmDialog, followJob, toast, field, bytes, formData, notice, badge } from '../../ui.js';
 import { diskLabel, dayNames, andList } from './common.js';
 
 const enc = encodeURIComponent;
@@ -9,16 +9,19 @@ function diskOption(d) {
   return h('option', { value: d.name }, `${d.name}: ${diskLabel(d)}${d.model ? ', ' + d.model : ''}`);
 }
 
-// A list of choices, one radio row each: a title with a fact on the right, then
-// a line or two of explanation.
-function radioRows(name, items) {
-  return h('div.st-radios', { role: 'radiogroup' }, items.map((it, i) => h('label.st-radio',
-    h('input', { type: 'radio', name, value: it.value, checked: i === 0 }),
-    h('span.st-radio-body',
-      h('span.st-radio-head', h('strong', it.title), it.fact ? h('span.st-radio-fact', it.fact) : null),
-      it.text ? h('span.st-radio-text', it.text) : null,
-      it.extra || null,
-      it.warning ? h('span.st-radio-warn', it.warning) : null))));
+// A list of choices as selectable rows (the same option rows as the setup
+// wizard's layouts): a radio, a title with a fact on the right, then a line or
+// two of explanation. The picked row is tinted.
+export function radioRows(name, items, picked = 0) {
+  const rows = items.map((it, i) => h('label.st-option',
+    h('input', { type: 'radio', name, value: it.value, checked: i === picked }),
+    h('span.st-option-body',
+      h('span.st-option-title', it.title, it.badge || null),
+      it.text ? h('span.st-option-text', it.text) : null,
+      it.extra ? h('span.st-option-text', it.extra) : null,
+      it.warning ? h('span.st-option-warn', it.warning) : null),
+    it.fact ? h('span.st-option-fact', it.fact) : null));
+  return h('div.st-options', { role: 'radiogroup' }, rows);
 }
 
 // Replace one disk of a pool. member: {disk, label, size}; group: its disk group (for sizes).
@@ -34,14 +37,14 @@ export async function replaceDialog(pool, member, onDone) {
     const fit = disks.filter((d) => d.unused && d.size >= need);
     if (!fit.length) {
       select = null;
-      list.replaceChildren(h('div.notice.warn', h('p', `No free disk of at least ${bytes(need)} is connected yet. Plug in the new disk, then press "Look again".`)));
+      list.replaceChildren(notice('warn', `No free disk of at least ${bytes(need)} is connected yet. Plug in the new disk, then press "Look again".`));
       return;
     }
     select = h('select', { name: 'disk' }, fit.map(diskOption));
     list.replaceChildren(field('New disk', select, `It must be at least ${bytes(need)}.`));
   }
   const body = [
-    h('p.st-dlg-lead', `Disk ${member.disk || '(missing)'} will be swapped for a new one. Your files stay available while TrueNAS copies everything onto the new disk; that can take several hours.`),
+    h('p', `Disk ${member.disk || '(missing)'} will be swapped for a new one. Your files stay available while TrueNAS copies everything onto the new disk; that can take several hours.`),
     h('ol.st-steps',
       h('li', 'If the box has a free slot, connect the new disk and leave the old one in for now (it helps the copy).'),
       h('li', 'If there is no free slot, shut down the NAS, swap the disks, and start it again.'),
@@ -69,7 +72,7 @@ export async function growDialog(pool, onDone) {
   const data = await get(`/api/storage/pools/${enc(pool.name)}/grow`);
   if (!data.options.length) {
     modal({ title: 'Add space', body: [
-      h('p.st-dlg-lead', data.unused.length
+      h('p', data.unused.length
         ? 'The free disks are too few or too small to grow this pool. Connect more disks of the same size as the ones in the pool.'
         : 'There is no free disk. Connect one or more new disks first.'),
     ] });
@@ -79,7 +82,7 @@ export async function growDialog(pool, onDone) {
     value: String(i), title: o.title,
     fact: o.gain ? `Adds ${bytes(o.gain)}` : 'Adds safety, no space',
     text: o.explain,
-    extra: h('span.st-radio-uses', `Uses ${andList(o.disks)}.`),
+    extra: `Uses ${andList(o.disks)}.`,
     warning: o.warning,
   }))));
   modal({ title: `Add space to ${pool.name}`, body: [form], wide: true, actions: [
@@ -99,12 +102,12 @@ export async function growDialog(pool, onDone) {
 export async function spareDialog(pool, onDone) {
   const disks = (await get('/api/storage/disks')).filter((d) => d.unused);
   if (!disks.length) {
-    modal({ title: 'Add a spare', body: [h('p.st-dlg-lead', 'There is no free disk. Connect one first.')] });
+    modal({ title: 'Add a spare', body: [h('p', 'There is no free disk. Connect one first.')] });
     return;
   }
   const select = h('select', disks.map(diskOption));
   modal({ title: 'Add a spare disk', body: [
-    h('p.st-dlg-lead', 'A spare sits ready in the box. When a disk in this pool fails, TrueNAS uses the spare in its place straight away, so your files are protected again before you have bought a new disk.'),
+    h('p', 'A spare sits ready in the box. When a disk in this pool fails, TrueNAS uses the spare in its place straight away, so your files are protected again before you have bought a new disk.'),
     field('Disk', select, 'It should be at least as big as the disks in the pool.'),
   ], actions: [{ label: 'Add spare', primary: true, onclick: async () => {
     const ok = await confirmDialog({ title: `Erase ${select.value}?`, text: `Everything on disk ${select.value} will be erased.`, confirm: 'Erase and add', danger: true, typeToConfirm: select.value });
@@ -133,7 +136,7 @@ export function scheduleDialog(pool, onDone) {
   enabled.addEventListener('change', paint);
   paint();
   const form = h('form',
-    h('p.st-dlg-lead', 'An integrity check reads every file and repairs any damage it finds using the pool\'s protection. It slows the NAS down a little while it runs, so pick a quiet time.'),
+    h('p', 'An integrity check reads every file and repairs any damage it finds using the pool\'s protection. It slows the NAS down a little while it runs, so pick a quiet time.'),
     h('label.check.st-toggle', enabled, h('span', h('strong', 'Check this pool automatically'), h('small.muted', 'Recommended. Finds silent damage before it spreads.'))),
     fields,
     h('p.hint', 'TrueNAS only starts a check on this day if the last one is old enough.'));
@@ -148,14 +151,14 @@ export function scheduleDialog(pool, onDone) {
 export async function importDialog(onDone) {
   const found = await followJob(await post('/api/storage/import/find'), 'Looking for pools on your disks…');
   if (!found || !found.length) {
-    modal({ title: 'Bring back a pool', body: [h('p.st-dlg-lead', 'No pool was found on the connected disks. If you moved disks from another NAS, check that they are all plugged in.')] });
+    modal({ title: 'Bring back a pool', body: [h('p', 'No pool was found on the connected disks. If you moved disks from another NAS, check that they are all plugged in.')] });
     return;
   }
   const form = h('form',
-    h('p.st-dlg-lead', 'These pools are on disks connected to this NAS but not in use. Bringing one back keeps all its files.'),
+    h('p', 'These pools are on disks connected to this NAS but not in use. Bringing one back keeps all its files.'),
     radioRows('guid', found.map((p) => ({
       value: p.guid, title: p.name,
-      fact: h('span.pill.' + (p.status === 'ONLINE' ? 'ok' : 'warn'), p.status === 'ONLINE' ? 'Ready' : p.status),
+      fact: badge(p.status === 'ONLINE' ? 'ok' : 'warn', p.status === 'ONLINE' ? 'Ready' : p.status),
       text: `Last used on ${p.hostname || 'an unknown system'}.`,
     }))),
     field('New name (optional)', h('input', { name: 'name', placeholder: 'Keep the old name', autocomplete: 'off' }),

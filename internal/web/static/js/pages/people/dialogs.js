@@ -30,8 +30,8 @@ export function addPersonDialog(data, onDone) {
   });
   username.addEventListener('input', () => { typedUsername = username.value !== ''; checkUser(); pw.refresh(); });
 
-  const option = (box, title, text) => h('label.pp-option', box,
-    h('span.pp-row-text', h('strong.pp-row-title', title), h('span.pp-row-desc', text)));
+  const option = (box, title, text) => h('label.choice.pp-option', box,
+    h('span.pp-set-text', h('span.pp-set-title', title), h('span.pp-set-hint', text)));
   const form = h('form.pp-form.pp-add-form', { onsubmit: (e) => e.preventDefault() },
     h('div.pp-form-part',
       h('h3', 'Who they are'),
@@ -108,7 +108,7 @@ export function groupDialog(g, people, onDone) {
   const boxes = people.map((p) => h('label.pp-member',
     h('input', { type: 'checkbox', value: p.username, checked: members.has(p.username) }),
     avatar(p.full_name || p.username, p.username, 'sm'),
-    h('span.pp-row-text', h('strong.pp-row-title', p.full_name || p.username), h('span.pp-row-desc', p.username))));
+    h('span.pp-set-text', h('span.pp-set-title', p.full_name || p.username), h('span.pp-set-hint', p.username))));
   const chosen = (n) => `(${n} chosen)`;
   const count = h('span.pp-count', chosen(members.size));
   const form = h('form.pp-form', { onsubmit: (e) => e.preventDefault() },
