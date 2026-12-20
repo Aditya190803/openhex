@@ -171,6 +171,11 @@ type StorageSlot struct {
 	KeepLabel       string `json:"keep_label,omitempty"`
 	AutoPermissions bool   `json:"auto_permissions,omitempty"`
 	ShowIf          []Cond `json:"show_if,omitempty"`
+	// Bulk: the slot holds the person's own files (photos, documents,
+	// downloads...), What says which in a word or two (see bulk.go). Other
+	// slots hold the app's own small data and stay on the app's drive.
+	Bulk bool   `json:"bulk,omitempty"`
+	What string `json:"what,omitempty"`
 }
 
 var tagRE = regexp.MustCompile(`<[^>]*>`)
@@ -896,6 +901,8 @@ type StorageChoice struct {
 	Mode string `json:"mode"`
 	// Path is the shared folder's path (/mnt/pool/name) for "existing".
 	Path string `json:"path"`
+	// Pool is where a "new" folder goes; "" means the app's own pool.
+	Pool string `json:"pool,omitempty"`
 }
 
 // ExtraFolder maps a shared folder into the app.
@@ -907,7 +914,9 @@ type ExtraFolder struct {
 
 // StoragePlan is the result of PlanStorage.
 type StoragePlan struct {
-	// Datasets to create (parents first), e.g. ["tank/jellyfin", "tank/jellyfin/config"].
+	// Datasets to create (each parent before its children), e.g.
+	// ["tank/jellyfin", "tank/jellyfin/config"]; an app whose files go on two
+	// pools gets a parent on each.
 	Datasets []string `json:"datasets"`
 	// Folders the app will use, for showing people where things went.
 	Folders []PlannedFolder `json:"folders"`
@@ -935,7 +944,7 @@ func PlanStorage(f Form, values map[string]any, pool, app string, choices map[st
 	for _, s := range shared {
 		ok[path.Clean(s)] = true
 	}
-	parent := AppFolderDataset(pool, app)
+	parents := map[string]bool{}
 	eff := f.effective()
 	for _, fl := range f.allFields() {
 		eff[fl.Path] = fl.Default
@@ -956,7 +965,13 @@ func PlanStorage(f Form, values map[string]any, pool, app string, choices map[st
 		case "keep":
 			plan.Folders = append(plan.Folders, PlannedFolder{Label: slot.Label, Path: ""})
 		case "new":
-			if len(plan.Datasets) == 0 {
+			on := pool
+			if ch.Pool != "" {
+				on = ch.Pool
+			}
+			parent := AppFolderDataset(on, app)
+			if !parents[parent] {
+				parents[parent] = true
 				plan.Datasets = append(plan.Datasets, parent)
 			}
 			ds := parent + "/" + slot.Key

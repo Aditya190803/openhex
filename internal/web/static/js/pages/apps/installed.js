@@ -1,8 +1,9 @@
 // /apps/installed/<name>: one installed app: its state, address, usage,
 // parts and files, and how to remove it.
-import { h, mount, get, go, action, badge, link, pageHead, dateTime, card, list, listRow, kvList, notice } from '../../ui.js';
+import { h, mount, get, go, post, action, badge, link, pageHead, dateTime, card, list, listRow, kvList, notice, modal, followJob, toast } from '../../ui.js';
 import { enc, statusPill, avatar, portalLink, portalAddress, actionButtons, removeApp, pollWhile, isBusy, catLabel, catalogHref } from './common.js';
 import { watchUsage, usagePanel } from './usage.js';
+import { limitControls, limitsText } from './limits.js';
 
 const kinds = {
   managed: 'Kept by TrueNAS in its hidden apps folder',
@@ -55,6 +56,9 @@ export async function renderInstalled(el, ctx, name) {
     a.ports.length ? [a.ports.length > 1 ? 'Ports' : 'Port', h('span.apps-mono', a.ports.join(', '))] : null,
     a.version ? ['Version', a.version] : null,
     ['Installed as', h('span.apps-mono', a.name)],
+    data.resources ? ['Processor and memory', h('span.apps-kv-act',
+      h('span', limitsText(data.resources.cpus, data.resources.memory)),
+      h('button.ghost.sm', { type: 'button', 'aria-label': 'Change processor and memory', onclick: () => changeLimits(a, data.resources, refresh) }, 'Change'))] : null,
     (a.categories || []).length ? [a.categories.length > 1 ? 'Categories' : 'Category', a.categories.map(catLabel).join(', ')] : null,
     ['Comes from', a.custom ? 'A Docker Compose file you added' : fromCatalog ? link(fromCatalog, 'The app catalog') : 'The app catalog'],
   ]));
@@ -110,4 +114,22 @@ export async function renderInstalled(el, ctx, name) {
 
   if (usage) watchUsage(usage.el, (r) => usage.update(r), { app: a.name });
   pollWhile(el, isBusy(a.state), refresh);
+}
+
+// Change how many cores and how much memory an installed app may use. The
+// app restarts with the new limits; its settings and files stay as they are.
+function changeLimits(a, r, done) {
+  const ctl = limitControls(r);
+  modal({
+    title: `Processor and memory for ${a.title}`,
+    body: [h('p.apps-dialog-text', `${a.title} restarts with the new limits. Its settings and files stay as they are.`), ctl.node],
+    actions: [{ label: 'Save', primary: true, onclick: async () => {
+      const v = ctl.read();
+      if (v.cpus === r.cpus && v.memory === r.memory) return true;
+      await followJob(await post(`/api/apps/installed/${enc(a.name)}/resources`, v), `Changing ${a.title}…`);
+      toast(`${a.title} can now use ${limitsText(v.cpus, v.memory).replace(/^Up to/, 'up to')}.`);
+      done();
+      return true;
+    } }],
+  });
 }

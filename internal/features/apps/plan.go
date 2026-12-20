@@ -11,14 +11,26 @@ import (
 
 // Plan says where an app will live and what OpenHex fills in for it.
 type Plan struct {
-	// Pool the app installs on. When apps are not set up yet and the NAS has
-	// exactly one pool, it is that pool and NeedsPool is true (the sheet sets
-	// it up first). With several pools, Pool is "" and Pools lists them.
-	Pool      string   `json:"pool"`
-	NeedsPool bool     `json:"needs_pool"`
-	Pools     []string `json:"pools,omitempty"`
+	// Pool is the app's drive: the pool its own small data (settings,
+	// database) goes on. By default the apps pool; when apps are not set up
+	// yet it is the pool OpenHex recommends for apps, and NeedsPool is true
+	// (the sheet sets apps up there first).
+	Pool      string `json:"pool"`
+	AppsPool  string `json:"apps_pool"`
+	NeedsPool bool   `json:"needs_pool"`
+	// Pools lists the NAS's pools with their free space, for the choices.
+	Pools []PlanPool `json:"pools,omitempty"`
+	// Why says in one line why Pool is recommended for apps (only when apps
+	// are not set up and there is a choice).
+	Why string `json:"why,omitempty"`
 	// Folder is the dataset OpenHex makes for the app's own files ("" if none).
 	Folder string `json:"folder,omitempty"`
+	// Bulk is the question about the person's own files, for apps that keep
+	// them (photos, documents, downloads...), or nil.
+	Bulk *PlanBulk `json:"bulk,omitempty"`
+	// Resources are the app's processor and memory limits and what the NAS
+	// has, or nil when the app has none.
+	Resources *PlanResources `json:"resources,omitempty"`
 	// Address is where the app opens, http://nas:port.
 	Address string `json:"address,omitempty"`
 	// Media: the app wants the person's own files; Shared lists their shared
@@ -30,6 +42,35 @@ type Plan struct {
 	Filled []string `json:"filled"`
 	// Lines is the plan in 2 to 4 short sentences.
 	Lines []string `json:"lines"`
+}
+
+// PlanPool is a pool the app (or its files) can go on.
+type PlanPool struct {
+	Name    string `json:"name"`
+	Free    int64  `json:"free"`
+	Kind    string `json:"kind,omitempty"` // SSD, HDD or ""
+	Healthy bool   `json:"healthy"`
+}
+
+// PlanBulk asks where the app keeps the person's own files.
+type PlanBulk struct {
+	// Slots are the storage slots that hold them, the one asked about first;
+	// the others follow it as new folders on the same pool.
+	Slots    []string `json:"slots"`
+	Key      string   `json:"key"`
+	Label    string   `json:"label"`
+	What     string   `json:"what"`     // "photos"
+	Question string   `json:"question"` // "Where should Immich keep your photos?"
+	// Pool is where a new folder goes by default: the pool with the most free space.
+	Pool string `json:"pool"`
+}
+
+// PlanResources are the app's processor and memory limits.
+type PlanResources struct {
+	CPUs      int `json:"cpus"`   // cores
+	Memory    int `json:"memory"` // MB
+	NASCores  int `json:"nas_cores,omitempty"`
+	NASMemory int `json:"nas_memory,omitempty"` // MB
 }
 
 // PlanFolder is a shared folder the app may see.
@@ -105,24 +146,68 @@ type PlanInput struct {
 	Title      string
 	Categories []string
 	AppName    string
-	Pool       string   // the apps pool, "" when not set up
-	Pools      []string // the NAS's pools
+	Pool       string     // the apps pool, "" when not set up
+	Pools      []PlanPool // the NAS's pools
+	NAS        NASSize
 	Host       string
 	Shared     []SharedFolder
 	TimeZone   string
 	MovedPort  bool
 }
 
+// RecommendAppsPool picks the pool apps should live on and says why: a
+// healthy SSD pool with room (apps and their databases are small and many
+// small reads), else the healthy pool with the most free space.
+func RecommendAppsPool(pools []PlanPool) (string, string) {
+	best := func(ok func(PlanPool) bool) *PlanPool {
+		var b *PlanPool
+		for i := range pools {
+			if ok(pools[i]) && (b == nil || pools[i].Free > b.Free) {
+				b = &pools[i]
+			}
+		}
+		return b
+	}
+	if p := best(func(p PlanPool) bool { return p.Healthy && p.Kind == "SSD" && p.Free >= 32<<30 }); p != nil {
+		hdd := false
+		for _, o := range pools {
+			hdd = hdd || o.Kind != "SSD"
+		}
+		if hdd {
+			return p.Name, fmt.Sprintf("%s is an SSD, so apps start and respond quicker there.", p.Name)
+		}
+		return p.Name, fmt.Sprintf("%s has the most free space.", p.Name)
+	}
+	if p := best(func(p PlanPool) bool { return p.Healthy }); p != nil {
+		return p.Name, fmt.Sprintf("%s has the most free space.", p.Name)
+	}
+	if p := best(func(PlanPool) bool { return true }); p != nil {
+		return p.Name, ""
+	}
+	return "", ""
+}
+
+// roomiest is the healthy pool with the most free space (any pool if none is healthy).
+func roomiest(pools []PlanPool) string {
+	name, free, healthy := "", int64(-1), false
+	for _, p := range pools {
+		if p.Healthy && !healthy || p.Healthy == healthy && p.Free > free {
+			name, free, healthy = p.Name, p.Free, p.Healthy
+		}
+	}
+	return name
+}
+
 // MakePlan describes the install with every answer at its default.
 func MakePlan(f Form, in PlanInput) Plan {
-	p := Plan{Pool: in.Pool, Shared: []PlanFolder{}, Filled: []string{}, Lines: []string{}}
+	p := Plan{Pool: in.Pool, AppsPool: in.Pool, Shared: []PlanFolder{}, Filled: []string{}, Lines: []string{}}
+	p.Pools = append([]PlanPool{}, in.Pools...)
+	sort.Slice(p.Pools, func(i, j int) bool { return p.Pools[i].Name < p.Pools[j].Name })
 	if p.Pool == "" {
 		p.NeedsPool = true
-		if len(in.Pools) == 1 {
-			p.Pool = in.Pools[0]
-		} else {
-			p.Pools = append([]string{}, in.Pools...)
-			sort.Strings(p.Pools)
+		p.Pool, p.Why = RecommendAppsPool(p.Pools)
+		if len(p.Pools) < 2 {
+			p.Why = ""
 		}
 	}
 	eff := map[string]any{}
@@ -130,13 +215,38 @@ func MakePlan(f Form, in PlanInput) Plan {
 		eff[fl.Path] = fl.Default
 	}
 	newFolders := 0
+	var bulk []StorageSlot
 	for _, s := range f.Storage {
-		if shown(s.ShowIf, eff) && s.DefaultMode == "new" {
+		if !shown(s.ShowIf, eff) {
+			continue
+		}
+		if s.Bulk {
+			bulk = append(bulk, s)
+		} else if s.DefaultMode == "new" {
 			newFolders++
 		}
 	}
 	if newFolders > 0 && p.Pool != "" {
 		p.Folder = AppFolderDataset(p.Pool, in.AppName)
+	}
+	if len(bulk) > 0 {
+		sort.SliceStable(bulk, func(i, j int) bool { return bulkRank(bulk[i].What) < bulkRank(bulk[j].What) })
+		title := in.Title
+		if title == "" {
+			title = in.AppName
+		}
+		b := &PlanBulk{Key: bulk[0].Key, Label: bulk[0].Label, What: bulk[0].What, Pool: roomiest(p.Pools),
+			Question: fmt.Sprintf("Where should %s keep your %s?", title, bulk[0].What)}
+		if b.Pool == "" {
+			b.Pool = p.Pool
+		}
+		for _, s := range bulk {
+			b.Slots = append(b.Slots, s.Path)
+		}
+		p.Bulk = b
+	}
+	if r := ResourcesOf(f); r != nil {
+		p.Resources = &PlanResources{CPUs: r.CPUs, Memory: r.Memory, NASCores: in.NAS.Cores, NASMemory: in.NAS.Memory}
 	}
 	if port := WebPort(&f); port != 0 {
 		p.Address = SelfURL(in.Host, port)
@@ -221,6 +331,14 @@ func MakePlan(f Form, in PlanInput) Plan {
 	}
 	if p.NeedsPool && p.Pool != "" {
 		p.Lines = append(p.Lines, fmt.Sprintf("Apps are not set up yet, so OpenHex sets them up on %s first.", p.Pool))
+	}
+	if p.Bulk != nil && p.Bulk.Pool != "" {
+		p.Lines = append(p.Lines, fmt.Sprintf("Keeps your %s in a new folder, %s.", p.Bulk.What,
+			AppFolderDataset(p.Bulk.Pool, in.AppName)+"/"+p.Bulk.Key))
+	}
+	if p.Resources != nil {
+		p.Lines = append(p.Lines, fmt.Sprintf("Uses up to %d %s and %s of memory.", p.Resources.CPUs,
+			plural(p.Resources.CPUs, "core", "cores"), memText(p.Resources.Memory)))
 	}
 	if p.Address != "" {
 		p.Lines = append(p.Lines, "Opens at "+p.Address+".")

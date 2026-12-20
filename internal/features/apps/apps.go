@@ -21,6 +21,7 @@ import (
 func init() {
 	web.Handle("GET /api/apps", overview)
 	web.Handle("POST /api/apps/pool", choosePool)
+	web.Handle("PUT /api/apps/pool", movePool)
 	web.Handle("GET /api/apps/installed/{name}", getApp)
 	web.Handle("POST /api/apps/installed/{name}/{action}", appAction)
 	web.Handle("DELETE /api/apps/installed/{name}", deleteApp)
@@ -376,20 +377,64 @@ type poolChoice struct {
 	Name    string `json:"name"`
 	Free    int64  `json:"free"`
 	Healthy bool   `json:"healthy"`
+	// Kind is "SSD" or "HDD" when all of the pool's data disks are of that
+	// kind, else "".
+	Kind string `json:"kind,omitempty"`
+}
+
+type tnTopNode struct {
+	Type     string      `json:"type"`
+	Disk     *string     `json:"disk"`
+	Children []tnTopNode `json:"children"`
+}
+
+func topDisks(nodes []tnTopNode, out *[]string) {
+	for _, n := range nodes {
+		if n.Disk != nil && *n.Disk != "" {
+			*out = append(*out, *n.Disk)
+		}
+		topDisks(n.Children, out)
+	}
 }
 
 func loadPools(c *web.Ctx) ([]poolChoice, error) {
 	var pools []struct {
-		Name    string `json:"name"`
-		Free    int64  `json:"free"`
-		Healthy bool   `json:"healthy"`
+		Name     string `json:"name"`
+		Free     int64  `json:"free"`
+		Healthy  bool   `json:"healthy"`
+		Topology struct {
+			Data []tnTopNode `json:"data"`
+		} `json:"topology"`
 	}
 	if err := c.Call("pool.query", &pools); err != nil {
 		return nil, err
 	}
+	kinds := map[string]string{}
+	if len(pools) > 0 {
+		var disks []struct {
+			Name string `json:"name"`
+			Type string `json:"type"`
+		}
+		if c.Call("disk.query", &disks, []any{}, map[string]any{"select": []any{"name", "type"}}) == nil {
+			for _, d := range disks {
+				kinds[d.Name] = d.Type
+			}
+		}
+	}
 	out := []poolChoice{}
 	for _, p := range pools {
-		out = append(out, poolChoice{Name: p.Name, Free: p.Free, Healthy: p.Healthy})
+		var names []string
+		topDisks(p.Topology.Data, &names)
+		kind := ""
+		for i, n := range names {
+			k := kinds[n]
+			if k != "SSD" && k != "HDD" || i > 0 && k != kind {
+				kind = ""
+				break
+			}
+			kind = k
+		}
+		out = append(out, poolChoice{Name: p.Name, Free: p.Free, Healthy: p.Healthy, Kind: kind})
 	}
 	return out, nil
 }
@@ -414,7 +459,15 @@ func overview(c *web.Ctx) (any, error) {
 		}
 	}
 	sort.Slice(views, func(i, j int) bool { return views[i].Name < views[j].Name })
-	return map[string]any{"docker": ds, "pools": pools, "apps": views}, nil
+	pp := make([]PlanPool, 0, len(pools))
+	for _, p := range pools {
+		pp = append(pp, PlanPool{Name: p.Name, Free: p.Free, Kind: p.Kind, Healthy: p.Healthy})
+	}
+	rec, why := RecommendAppsPool(pp)
+	if len(pools) < 2 {
+		why = ""
+	}
+	return map[string]any{"docker": ds, "pools": pools, "apps": views, "recommend": rec, "why": why}, nil
 }
 
 func choosePool(c *web.Ctx) (any, error) {
@@ -443,6 +496,52 @@ func choosePool(c *web.Ctx) (any, error) {
 		return nil, web.Fail(http.StatusConflict, fmt.Sprintf("Apps already live on the %s pool.", ds.Pool))
 	}
 	return c.StartJob("docker.update", map[string]any{"pool": in.Pool})
+}
+
+// movePool moves apps to another pool. With move, TrueNAS copies the hidden
+// ix-apps folder (every installed app with its settings and the data TrueNAS
+// keeps for it) to the new pool and starts the apps there; without it, the
+// installed apps stay behind on the old pool and are not listed or running
+// until apps live there again. Folders OpenHex made and shared folders stay
+// where they are either way.
+func movePool(c *web.Ctx) (any, error) {
+	var in struct {
+		Pool string `json:"pool"`
+		Move bool   `json:"move"`
+	}
+	if err := c.Decode(&in); err != nil {
+		return nil, err
+	}
+	pools, err := loadPools(c)
+	if err != nil {
+		return nil, err
+	}
+	found := false
+	for _, p := range pools {
+		found = found || p.Name == in.Pool
+	}
+	if !found {
+		return nil, web.Fail(http.StatusBadRequest, fmt.Sprintf("There is no pool called %q.", in.Pool))
+	}
+	ds, err := loadDocker(c)
+	if err != nil {
+		return nil, err
+	}
+	if ds.Pool == "" {
+		return choosePoolJob(c, in.Pool)
+	}
+	if ds.Pool == in.Pool {
+		return nil, web.Fail(http.StatusConflict, fmt.Sprintf("Apps already live on the %s pool.", ds.Pool))
+	}
+	args := map[string]any{"pool": in.Pool}
+	if in.Move {
+		args["migrate_applications"] = true
+	}
+	return c.StartJob("docker.update", args)
+}
+
+func choosePoolJob(c *web.Ctx, pool string) (any, error) {
+	return c.StartJob("docker.update", map[string]any{"pool": pool})
 }
 
 // ---- one installed app ----
@@ -534,25 +633,43 @@ func folderOf(label string, m map[string]any) (Folder, bool) {
 	return Folder{}, false
 }
 
-// ownFolders returns the dataset OpenHex made for an app, if it exists.
-func ownFolders(c *web.Ctx, pool, app string) string {
-	if pool == "" {
-		return ""
+// ownFolders returns the datasets OpenHex made for an app (pool/app on each
+// pool it uses), apps pool first.
+func ownFolders(c *web.Ctx, pool, app string) []string {
+	out := []string{}
+	pools, err := loadPools(c)
+	if err != nil {
+		return out
 	}
-	ds := AppFolderDataset(pool, app)
+	var ids []any
+	for _, p := range pools {
+		ids = append(ids, AppFolderDataset(p.Name, app))
+	}
+	if len(ids) == 0 {
+		return out
+	}
 	var rows []struct {
 		ID       string `json:"id"`
 		Comments struct {
 			Value string `json:"value"`
 		} `json:"comments"`
 	}
-	if err := c.Call("pool.dataset.query", &rows, []any{[]any{"id", "=", ds}}); err != nil || len(rows) == 0 {
-		return ""
+	if err := c.Call("pool.dataset.query", &rows, []any{[]any{"id", "in", ids}}); err != nil {
+		return out
 	}
-	if !strings.Contains(rows[0].Comments.Value, folderMarker(app)) {
-		return ""
+	for _, r := range rows {
+		if strings.Contains(r.Comments.Value, folderMarker(app)) {
+			out = append(out, r.ID)
+		}
 	}
-	return ds
+	sort.Slice(out, func(i, j int) bool {
+		a, b := strings.HasPrefix(out[i], pool+"/"), strings.HasPrefix(out[j], pool+"/")
+		if a != b {
+			return a
+		}
+		return out[i] < out[j]
+	})
+	return out
 }
 
 func folderMarker(app string) string { return "Made by OpenHex for the app " + app }
@@ -636,9 +753,16 @@ func getApp(c *web.Ctx) (any, error) {
 	}
 	v := viewOf(*a)
 	folders := FoldersOf(a.Config, a.Workloads.Volumes)
+	own := ownFolders(c, ds.Pool, name)
+	var res any
+	if r := appResources(a.Config); r != nil && !a.CustomApp {
+		nas := loadNASSize(c)
+		res = map[string]any{"cpus": r.CPUs, "memory": r.Memory, "nas_cores": nas.Cores, "nas_memory": nas.Memory}
+	}
 	return map[string]any{
-		"app": v, "folders": folders, "own_folders": ownFolders(c, ds.Pool, name),
-		"problems": recentProblems(c, name), "pool": ds.Pool,
+		"app": v, "folders": folders, "own_folders": joinWords(own), "own_folder_list": own,
+		"resources": res,
+		"problems":  recentProblems(c, name), "pool": ds.Pool,
 		"logs_note": "TrueNAS only offers an app's live log as a stream. OpenHex shows the last error TrueNAS recorded instead.",
 	}, nil
 }
@@ -661,6 +785,8 @@ func appAction(c *web.Ctx) (any, error) {
 			return nil, web.Fail(http.StatusBadRequest, fmt.Sprintf("%s is already up to date.", name))
 		}
 		return c.StartJob("app.upgrade", name, map[string]any{"app_version": "latest", "snapshot_hostpaths": false})
+	case "resources":
+		return setResources(c, a)
 	}
 	return nil, web.Fail(http.StatusNotFound, "Unknown app action.")
 }
@@ -682,7 +808,7 @@ func deleteApp(c *web.Ctx) (any, error) {
 		return nil, web.Fail(http.StatusBadRequest, fmt.Sprintf("Type %s to confirm that its data should be deleted.", name))
 	}
 	ds, _ := loadDocker(c)
-	own := ownFolders(c, ds.Pool, name)
+	own := joinWords(ownFolders(c, ds.Pool, name))
 	opts := map[string]any{"remove_images": true, "remove_ix_volumes": in.DeleteData}
 	if a.CustomApp {
 		opts["force_remove_custom_app"] = true
@@ -715,13 +841,15 @@ func deleteFolders(c *web.Ctx) (any, error) {
 		}
 	}
 	own := ownFolders(c, ds.Pool, name)
-	if own == "" {
+	if len(own) == 0 {
 		return nil, web.Fail(http.StatusNotFound, "There are no folders OpenHex made for this app.")
 	}
-	if err := c.Call("pool.dataset.delete", nil, own, map[string]any{"recursive": true}); err != nil {
-		return nil, err
+	for _, d := range own {
+		if err := c.Call("pool.dataset.delete", nil, d, map[string]any{"recursive": true}); err != nil {
+			return nil, err
+		}
 	}
-	return map[string]any{"deleted": own}, nil
+	return map[string]any{"deleted": joinWords(own)}, nil
 }
 
 // methodMissing reports whether TrueNAS said a method does not exist.

@@ -515,3 +515,53 @@ func TestContainersMissingOn25(t *testing.T) {
 	app := testkit.Start(t)
 	failCode(t, app, "POST", "/api/vms/containers/1/power", map[string]string{"action": "start"}, 400, "no Linux containers")
 }
+
+func TestSizeContext(t *testing.T) {
+	app := testkit.Start(t)
+	addPool(app)
+	type use struct {
+		Known      bool  `json:"known"`
+		TotalMiB   int64 `json:"total_mib"`
+		VMsMiB     int64 `json:"vms_mib"`
+		VMs        int   `json:"vms"`
+		FloorMiB   int64 `json:"floor_mib"`
+		SafeMaxMiB int64 `json:"safe_max_mib"`
+		HardMaxMiB int64 `json:"hard_max_mib"`
+	}
+	var opts struct {
+		Pools []struct {
+			Name string `json:"name"`
+			Kind string `json:"kind"`
+		} `json:"pools"`
+		Presets []struct {
+			Kind     string `json:"kind"`
+			MinCores int    `json:"min_cores"`
+		} `json:"presets"`
+		Use use `json:"memory_use"`
+	}
+	app.Get("/api/vms/options", &opts)
+	if len(opts.Pools) != 1 || opts.Pools[0].Kind != "HDD" {
+		t.Fatalf("pool kind: %+v", opts.Pools)
+	}
+	if opts.Presets[0].Kind != "windows" || opts.Presets[0].MinCores != 2 {
+		t.Fatalf("presets: %+v", opts.Presets)
+	}
+	// The demo VM is off and does not start with the NAS, so it does not count.
+	if u := opts.Use; !u.Known || u.TotalMiB != 32768 || u.VMsMiB != 0 || u.FloorMiB != 6553 || u.HardMaxMiB != 31744 || u.SafeMaxMiB != 32768-6553 {
+		t.Fatalf("memory use: %+v", u)
+	}
+	vm := byName(t, app, "HomeAssistant")
+	app.Put(fmt.Sprintf("/api/vms/%d", vm.ID), map[string]any{"autostart": true}, nil)
+	app.Get("/api/vms/options", &opts)
+	if opts.Use.VMsMiB != 4096 || opts.Use.VMs != 1 || opts.Use.SafeMaxMiB != 32768-6553-4096 {
+		t.Fatalf("a VM that starts with the NAS should count: %+v", opts.Use)
+	}
+	// On its own page a VM does not count against itself.
+	var d struct {
+		Use use `json:"memory_use"`
+	}
+	app.Get(fmt.Sprintf("/api/vms/%d", vm.ID), &d)
+	if d.Use.VMsMiB != 0 || !d.Use.Known {
+		t.Fatalf("detail memory use: %+v", d.Use)
+	}
+}

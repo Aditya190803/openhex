@@ -435,18 +435,17 @@ func catalogApp(c *web.Ctx) (any, error) {
 	taken := installedNames(c, ds.Pool)
 	suggested := SuggestName(name, taken)
 	form := BuildForm(vd.Schema)
+	MarkBulk(&form, name, row.Title)
 	ic := loadContext(c, suggested)
 	moved := ApplyContext(&form, ic)
-	poolNames := []string{}
-	if ds.Pool == "" {
-		if pools, err := loadPools(c); err == nil {
-			for _, p := range pools {
-				poolNames = append(poolNames, p.Name)
-			}
+	planPools := []PlanPool{}
+	if pools, err := loadPools(c); err == nil {
+		for _, p := range pools {
+			planPools = append(planPools, PlanPool{Name: p.Name, Free: p.Free, Kind: p.Kind, Healthy: p.Healthy})
 		}
 	}
 	folders := []SharedFolder{}
-	if ds.Pool != "" || len(poolNames) > 0 {
+	if ds.Pool != "" || len(planPools) > 0 {
 		if folders, err = sharedFolders(c); err != nil {
 			return nil, err
 		}
@@ -496,7 +495,7 @@ func catalogApp(c *web.Ctx) (any, error) {
 		}
 	}
 	plan := MakePlan(form, PlanInput{CatalogApp: name, Title: title, Categories: row.Categories, AppName: suggested,
-		Pool: ds.Pool, Pools: poolNames, Host: ic.Auto.Host, Shared: folders, TimeZone: ic.TimeZone, MovedPort: moved})
+		Pool: ds.Pool, Pools: planPools, NAS: loadNASSize(c), Host: ic.Auto.Host, Shared: folders, TimeZone: ic.TimeZone, MovedPort: moved})
 	return map[string]any{
 		"app": map[string]any{
 			"name": name, "train": row.Train, "title": title, "description": row.Description, "home": row.Home,
@@ -513,10 +512,12 @@ func catalogApp(c *web.Ctx) (any, error) {
 // ---- install ----
 
 type installRequest struct {
-	CatalogApp   string                   `json:"catalog_app"`
-	Train        string                   `json:"train"`
-	Version      string                   `json:"version"`
-	AppName      string                   `json:"app_name"`
+	CatalogApp string `json:"catalog_app"`
+	Train      string `json:"train"`
+	Version    string `json:"version"`
+	AppName    string `json:"app_name"`
+	// Pool is the app's drive, where its own small data goes ("" for the apps pool).
+	Pool         string                   `json:"pool"`
 	Values       map[string]any           `json:"values"`
 	Storage      map[string]StorageChoice `json:"storage"`
 	ExtraStorage []ExtraFolder            `json:"extra_storage"`
@@ -559,7 +560,28 @@ func install(c *web.Ctx, in installRequest) (*installResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The app's drive and the pools its new folders go on must be pools of this NAS.
+	pools, err := loadPools(c)
+	if err != nil {
+		return nil, err
+	}
+	known := map[string]bool{}
+	for _, p := range pools {
+		known[p.Name] = true
+	}
+	if in.Pool == "" {
+		in.Pool = ds.Pool
+	}
+	if !known[in.Pool] {
+		return nil, web.Fail(http.StatusBadRequest, fmt.Sprintf("There is no pool called %q.", in.Pool))
+	}
+	for _, ch := range in.Storage {
+		if ch.Pool != "" && !known[ch.Pool] {
+			return nil, web.Fail(http.StatusBadRequest, fmt.Sprintf("There is no pool called %q.", ch.Pool))
+		}
+	}
 	form := BuildForm(vd.Schema)
+	MarkBulk(&form, in.CatalogApp, row.Title)
 	ic := loadContext(c, in.AppName)
 	ApplyContext(&form, ic)
 	if in.Values == nil {
@@ -578,11 +600,13 @@ func install(c *web.Ctx, in installRequest) (*installResult, error) {
 	for _, f := range folders {
 		paths = append(paths, f.Path)
 	}
-	plan, serrs := PlanStorage(form, values, ds.Pool, in.AppName, in.Storage, in.ExtraStorage, paths)
-	if errs = append(errs, serrs...); len(errs) > 0 {
+	plan, serrs := PlanStorage(form, values, in.Pool, in.AppName, in.Storage, in.ExtraStorage, paths)
+	errs = append(errs, serrs...)
+	errs = append(errs, checkInstallResources(values, loadNASSize(c))...)
+	if len(errs) > 0 {
 		return nil, fieldErrors(errs)
 	}
-	if err := makeFolders(c, ds.Pool, in.AppName, plan.Datasets); err != nil {
+	if err := makeFolders(c, in.AppName, plan.Datasets); err != nil {
 		return nil, err
 	}
 	job, err := c.StartJob("app.create", map[string]any{"app_name": in.AppName, "catalog_app": in.CatalogApp,
@@ -598,10 +622,17 @@ func install(c *web.Ctx, in installRequest) (*installResult, error) {
 }
 
 // makeFolders creates the app's own datasets (parents first). Folders that
-// already exist from an earlier install of the same app are reused.
-func makeFolders(c *web.Ctx, pool, app string, datasets []string) error {
+// already exist from an earlier install of the same app are reused. Parents
+// are the datasets right under a pool (pool/app), one per pool the app uses.
+func makeFolders(c *web.Ctx, app string, datasets []string) error {
 	if len(datasets) == 0 {
 		return nil
+	}
+	var parents []any
+	for _, d := range datasets {
+		if strings.Count(d, "/") == 1 {
+			parents = append(parents, []any{"id", "=", d}, []any{"id", "^", d + "/"})
+		}
 	}
 	var rows []struct {
 		ID       string `json:"id"`
@@ -609,15 +640,14 @@ func makeFolders(c *web.Ctx, pool, app string, datasets []string) error {
 			Value string `json:"value"`
 		} `json:"comments"`
 	}
-	parent := AppFolderDataset(pool, app)
-	if err := c.Call("pool.dataset.query", &rows, []any{[]any{"OR", []any{[]any{"id", "=", parent}, []any{"id", "^", parent + "/"}}}}); err != nil {
+	if err := c.Call("pool.dataset.query", &rows, []any{[]any{"OR", parents}}); err != nil {
 		return err
 	}
 	exists := map[string]bool{}
 	for _, r := range rows {
 		exists[r.ID] = true
-		if r.ID == parent && !strings.Contains(r.Comments.Value, folderMarker(app)) {
-			return web.Fail(http.StatusConflict, fmt.Sprintf("You already have a shared folder called %s. Pick another app name so its files stay separate.", parent))
+		if strings.Count(r.ID, "/") == 1 && !strings.Contains(r.Comments.Value, folderMarker(app)) {
+			return web.Fail(http.StatusConflict, fmt.Sprintf("You already have a shared folder called %s. Pick another app name so its files stay separate.", r.ID))
 		}
 	}
 	for _, d := range datasets {

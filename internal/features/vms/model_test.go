@@ -181,3 +181,39 @@ func TestMethodMissing(t *testing.T) {
 		t.Fatal("other errors are not missing methods")
 	}
 }
+
+func TestShareMemory(t *testing.T) {
+	cases := []struct{ total, floor int64 }{{8192, 4096}, {16384, 4096}, {32768, 6553}, {65536, 8192}, {262144, 8192}}
+	for _, c := range cases {
+		if f := NASFloorMiB(c.total); f != c.floor {
+			t.Errorf("floor for %d MiB: %d, want %d", c.total, f, c.floor)
+		}
+	}
+	u := ShareMemory(32768, 4096, 2048)
+	if !u.Known || u.HardMaxMiB != 31744 || u.SafeMaxMiB != 32768-6553-4096-2048 {
+		t.Fatalf("32 GB NAS: %+v", u)
+	}
+	if u := ShareMemory(8192, 8192, 0); u.SafeMaxMiB != 0 || u.HardMaxMiB != 7168 {
+		t.Fatalf("full NAS should leave no safe room: %+v", u)
+	}
+	if u := ShareMemory(0, 0, 0); u.Known || u.HardMaxMiB != 0 {
+		t.Fatalf("unknown memory: %+v", u)
+	}
+	for _, p := range Presets() {
+		if p.MinCores < 1 || p.MinCores > p.Cores || p.MinMemMiB > p.MemoryMiB || p.MinDiskGiB > p.DiskGiB {
+			t.Errorf("preset %s: minimums above the defaults: %+v", p.Kind, p)
+		}
+	}
+}
+
+func TestPoolKinds(t *testing.T) {
+	k := PoolKinds([]DiskKind{
+		{Type: "SSD", Pool: "fast"}, {Type: "SSD", Pool: "fast"},
+		{Type: "HDD", Pool: "tank"}, {Type: "HDD", Pool: "tank"},
+		{Type: "HDD", Pool: "mix"}, {Type: "SSD", Pool: "mix"},
+		{Type: "UNKNOWN", Pool: "odd"}, {Type: "SSD", Pool: ""},
+	})
+	if len(k) != 2 || k["fast"] != "SSD" || k["tank"] != "HDD" {
+		t.Fatalf("kinds: %v", k)
+	}
+}

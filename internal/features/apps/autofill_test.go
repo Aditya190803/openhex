@@ -238,13 +238,101 @@ func TestPlan(t *testing.T) {
 		}
 	}
 	// Apps not set up and one pool: that pool, set up first.
-	p = MakePlan(f, PlanInput{CatalogApp: "vaultwarden", AppName: "vaultwarden", Pools: []string{"tank"}, Host: "nas"})
-	if p.Pool != "tank" || !p.NeedsPool || p.Media || !strings.Contains(strings.Join(p.Lines, " "), "sets them up on tank first") {
+	p = MakePlan(f, PlanInput{CatalogApp: "vaultwarden", AppName: "vaultwarden", Pools: []PlanPool{{Name: "tank", Healthy: true}}, Host: "nas"})
+	if p.Pool != "tank" || !p.NeedsPool || p.Media || p.Why != "" || !strings.Contains(strings.Join(p.Lines, " "), "sets them up on tank first") {
 		t.Errorf("one pool: %+v", p)
 	}
-	p = MakePlan(f, PlanInput{CatalogApp: "vaultwarden", AppName: "vaultwarden", Pools: []string{"tank", "fast"}})
-	if p.Pool != "" || strings.Join(p.Pools, ",") != "fast,tank" {
+	// Two pools: the SSD one is recommended for apps, and the sheet says why.
+	two := []PlanPool{{Name: "tank", Free: 10 << 40, Kind: "HDD", Healthy: true}, {Name: "fast", Free: 800 << 30, Kind: "SSD", Healthy: true}}
+	p = MakePlan(f, PlanInput{CatalogApp: "vaultwarden", AppName: "vaultwarden", Pools: two})
+	if p.Pool != "fast" || !p.NeedsPool || len(p.Pools) != 2 || p.Pools[0].Name != "fast" || !strings.Contains(p.Why, "SSD") {
 		t.Errorf("two pools: %+v", p)
+	}
+	// A degraded SSD pool is not recommended; the roomiest healthy one is.
+	two[1].Healthy = false
+	if name, why := RecommendAppsPool(two); name != "tank" || !strings.Contains(why, "most free space") {
+		t.Errorf("degraded SSD: %s %q", name, why)
+	}
+}
+
+func TestBulkAndResources(t *testing.T) {
+	f := formOf(t, "immich", []any{}, port("web_port", 30041))
+	f.Storage = []StorageSlot{
+		{Path: "storage.data", Key: "data", Label: "Data Storage (aka Upload Location)", DefaultMode: "new"},
+		{Path: "storage.ml_cache", Key: "ml_cache", Label: "Machine Learning Cache", DefaultMode: "keep"},
+		{Path: "storage.postgres_data", Key: "postgres_data", Label: "Postgres Data Storage", DefaultMode: "new"},
+	}
+	f.Advanced = append(f.Advanced, FieldGroup{Title: "Resources", Fields: []Field{
+		{Path: "resources.limits.cpus", Kind: "number", Default: float64(2)},
+		{Path: "resources.limits.memory", Kind: "number", Default: float64(4096)}}})
+	MarkBulk(&f, "immich", "Immich")
+	if !f.Storage[0].Bulk || f.Storage[0].What != "photos" || f.Storage[1].Bulk || f.Storage[2].Bulk {
+		t.Fatalf("immich slots: %+v", f.Storage)
+	}
+	pools := []PlanPool{{Name: "fast", Free: 800 << 30, Kind: "SSD", Healthy: true}, {Name: "tank", Free: 10 << 40, Kind: "HDD", Healthy: true}}
+	p := MakePlan(f, PlanInput{CatalogApp: "immich", Title: "Immich", AppName: "immich", Pool: "fast", Pools: pools,
+		NAS: NASSize{Cores: 12, Memory: 32768}})
+	if p.Bulk == nil || p.Bulk.Question != "Where should Immich keep your photos?" || p.Bulk.Pool != "tank" ||
+		strings.Join(p.Bulk.Slots, ",") != "storage.data" {
+		t.Errorf("bulk: %+v", p.Bulk)
+	}
+	if p.Folder != "fast/immich" || p.Resources == nil || p.Resources.CPUs != 2 || p.Resources.Memory != 4096 || p.Resources.NASCores != 12 {
+		t.Errorf("folder and resources: %+v %+v", p, p.Resources)
+	}
+	text := strings.Join(p.Lines, " ")
+	for _, w := range []string{"Keeps your photos in a new folder, tank/immich/data.", "Uses up to 2 cores and 4 GB of memory."} {
+		if !strings.Contains(text, w) {
+			t.Errorf("plan should say %q: %v", w, p.Lines)
+		}
+	}
+	// Small data on fast, photos on tank: one parent folder on each pool.
+	vals := map[string]any{}
+	plan, errs := PlanStorage(f, vals, "fast", "immich", map[string]StorageChoice{"storage.data": {Mode: "new", Pool: "tank"}}, nil, nil)
+	if len(errs) != 0 || strings.Join(plan.Datasets, ",") != "tank/immich,tank/immich/data,fast/immich,fast/immich/postgres_data" {
+		t.Errorf("datasets: %v %v", plan.Datasets, errs)
+	}
+	if GetPath(vals, "storage.data.host_path_config.path") != "/mnt/tank/immich/data" {
+		t.Errorf("photos path: %v", GetPath(vals, "storage.data"))
+	}
+	for _, c := range []struct {
+		cpus, mem int
+		ok        bool
+	}{{2, 4096, true}, {0, 4096, false}, {13, 4096, false}, {12, 32768, true}, {2, 40000, false}, {2, 100, false}} {
+		if msg := CheckResources(c.cpus, c.mem, NASSize{Cores: 12, Memory: 32768}); (msg == "") != c.ok {
+			t.Errorf("CheckResources(%d, %d) = %q", c.cpus, c.mem, msg)
+		}
+	}
+	if memText(4096) != "4 GB" || memText(512) != "512 MB" || memText(1536) != "1.5 GB" {
+		t.Error("memText")
+	}
+}
+
+func TestBulkKind(t *testing.T) {
+	for _, c := range []struct {
+		app, key, label, want string
+	}{
+		{"immich", "data", "Data Storage (aka Upload Location)", "photos"},
+		{"nextcloud", "data", "Nextcloud User Data Storage", "files"},
+		{"paperless-ngx", "media", "Paperless-ngx Media Storage", "documents"},
+		{"paperless-ngx", "consume", "Paperless-ngx Consume Storage", "documents"},
+		{"paperless-ngx", "data", "Paperless-ngx Data Storage", ""},
+		{"paperless-ngx", "postgres_data", "Paperless-ngx Postgres Data Storage", ""},
+		{"photoprism", "originals", "Photoprism Originals Storage", "photos"},
+		{"photoprism", "storage", "Photoprism Storage", ""},
+		{"qbittorrent", "downloads", "qBittorrent Downloads Storage", "downloads"},
+		{"qbittorrent", "config", "qBittorrent Config Storage", ""},
+		{"navidrome", "music", "Navidrome Music Storage", "music"},
+		{"vaultwarden", "data", "Vaultwarden Data Storage", ""},
+		{"jellyfin", "cache", "Jellyfin Cache Storage", ""},
+		{"photoview", "media_cache", "Media Cache Storage", ""},
+		{"localai", "models", "Models Storage", "models"},
+		{"crafty-4", "backups", "Crafty 4 Backups Storage", "backups"},
+		{"audiobookshelf", "metadata", "Audiobookshelf Metadata Storage", ""},
+	} {
+		ok, what := BulkKind(c.app, "", StorageSlot{Key: c.key, Label: c.label})
+		if ok != (c.want != "") || what != c.want {
+			t.Errorf("%s %s: %v %q, want %q", c.app, c.key, ok, what, c.want)
+		}
 	}
 }
 

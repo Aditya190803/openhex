@@ -103,7 +103,9 @@ for (let i = 0; i < 100 && reply.job; i++) {
 }
 ok('pool tank created');
 
-// 4. Walk the wizard.
+// 4. Walk the wizard. The demo VM starts with the NAS, so its memory counts as taken.
+const demoVM = (await api('GET', '/api/vms')).vms.find((v) => v.name === 'HomeAssistant');
+await api('PUT', `/api/vms/${demoVM.id}`, { autostart: true });
 el = await render('/vms/new');
 const radio = el.querySelector('input[name="kind"][value="linux"]');
 if (!radio) fail('kind choices missing');
@@ -121,6 +123,20 @@ button(el, 'Next').click();
 await until(() => el.querySelector('input[name="name"]'), 'size step');
 const name = el.querySelector('input[name="name"]');
 name.value = 'Ubuntu'; name.dispatchEvent(new window.Event('input'));
+// The size opens as a short summary of the preset's values; Change shows the controls.
+if (!text(el).includes('2 cores, 4 GB memory, 32 GB disk on tank') || el.querySelector('.segmented[aria-label="Memory"]')) fail('size step should open as a summary');
+button(el, 'Change').click();
+await until(() => el.querySelector('.segmented[aria-label="Memory"]'), 'size controls');
+if (!text(el).includes('Your NAS has 12 cores and 32 GB of memory') || !text(el).includes('for the NAS')) fail('size controls should say what is left for the NAS');
+const seg = (label, value) => [...el.querySelectorAll(`.segmented[aria-label="${label}"] button`)].find((b) => b.textContent === value);
+seg('Processor cores', '4').click();
+seg('Memory', '8 GB').click();
+if (!text(el).includes('Another virtual machine is set to use 4 GB. This leaves 20 GB for the NAS.')) fail('memory sentence should count the other VM and follow the choice');
+if (el.querySelector('.vm-size .notice.warn')) fail('8 GB should not warn on a 32 GB NAS');
+seg('Memory', '24 GB').click();
+if (!el.querySelector('.vm-size .notice.warn')) fail('24 GB should warn that little is left for the NAS');
+seg('Memory', '8 GB').click();
+ok('size step: summary, then cores and memory picked with what is left for the NAS');
 button(el, 'Next').click();
 await until(() => text(el).includes('Screen'), 'network step');
 button(el, 'Next').click();
@@ -130,6 +146,23 @@ button(el, 'Create virtual machine').click();
 await until(() => /^\/vms\/\d+$/.test(location.pathname), 'redirect to the new VM');
 const id = location.pathname.split('/').pop();
 ok(`wizard created VM ${id}`);
+let made = (await api('GET', `/api/vms/${id}`)).vm;
+if (made.cpus !== 4 || made.memory_mib !== 8192) fail(`created VM should have 4 cores and 8 GB, has ${made.cpus} and ${made.memory_mib} MB`);
+ok('created VM has the picked cores and memory');
+
+// 4b. Change size from the VM's page with the same controls.
+el = await render(`/vms/${id}`);
+button(el, 'Change').click();
+let sizeDlg = await until(() => dialog() && dialog().querySelector('.segmented[aria-label="Memory"]') && dialog(), 'change size dialog');
+if (!text(sizeDlg).includes('cannot be made smaller')) fail('change dialog should say a disk cannot shrink');
+[...sizeDlg.querySelectorAll('.segmented[aria-label="Processor cores"] button')].find((b) => b.textContent === '2').click();
+[...sizeDlg.querySelectorAll('.segmented[aria-label="Memory"] button')].find((b) => b.textContent === '2 GB').click();
+button(sizeDlg, 'Save changes').click();
+await until(() => !dialog(), 'dialog to close');
+await sleep(300);
+made = (await api('GET', `/api/vms/${id}`)).vm;
+if (made.cpus !== 2 || made.memory_mib !== 2048) fail(`change dialog should set 2 cores and 2 GB, has ${made.cpus} and ${made.memory_mib} MB`);
+ok('change size dialog sets cores and memory');
 
 // 5. Detail page.
 el = await render(`/vms/${id}`);

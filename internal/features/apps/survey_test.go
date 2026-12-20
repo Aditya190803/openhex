@@ -102,3 +102,63 @@ func TestCatalogSurvey(t *testing.T) {
 	}
 	t.Logf("apps that ask something: %d of %d", asking, len(files))
 }
+
+// TestBulkSurvey sorts every app's storage slots into big data (the person's
+// own files, asked about in the install sheet) and small data (the app's own),
+// and writes the result to $OPENHEX_BULK_OUT (default /tmp/bulk.txt).
+// Skipped unless OPENHEX_CATALOG_QJ names the folder of schemas.
+func TestBulkSurvey(t *testing.T) {
+	dir := os.Getenv("OPENHEX_CATALOG_QJ")
+	if dir == "" {
+		t.Skip("set OPENHEX_CATALOG_QJ to a folder of catalog schemas as JSON")
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	sort.Strings(files)
+	outPath := os.Getenv("OPENHEX_BULK_OUT")
+	if outPath == "" {
+		outPath = "/tmp/bulk.txt"
+	}
+	out, err := os.Create(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	withBulk, slots, bulkSlots, withRes := 0, 0, 0, 0
+	whats := map[string]int{}
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		var s Schema
+		if err := json.Unmarshal(b, &s); err != nil {
+			t.Errorf("%s: %v", f, err)
+			continue
+		}
+		name := strings.TrimSuffix(filepath.Base(f), ".json")
+		app := name[strings.Index(name, "__")+2:]
+		form := BuildForm(s)
+		MarkBulk(&form, app, "")
+		var big, small []string
+		for _, sl := range form.Storage {
+			slots++
+			if sl.Bulk {
+				big = append(big, sl.Key+"="+sl.What)
+				bulkSlots++
+				whats[sl.What]++
+			} else {
+				small = append(small, sl.Key)
+			}
+		}
+		if len(big) > 0 {
+			withBulk++
+		}
+		if r := ResourcesOf(form); r != nil {
+			withRes++
+		}
+		fmt.Fprintf(out, "%s\tBIG: %s\tSMALL: %s\n", name, strings.Join(big, " "), strings.Join(small, " "))
+	}
+	fmt.Fprintf(out, "apps with a big-data slot: %d of %d; big-data slots: %d of %d; apps with processor and memory limits: %d\n",
+		withBulk, len(files), bulkSlots, slots, withRes)
+	for w, n := range whats {
+		fmt.Fprintf(out, "WHAT %s %d\n", w, n)
+	}
+	t.Logf("apps with a big-data slot: %d of %d", withBulk, len(files))
+}

@@ -1,13 +1,14 @@
 // /vms/new: a step-by-step wizard that makes a virtual machine.
-import { h, mount, get, post, link, empty, toast, go, bytes, field, pageHead, card, notice, kvList, icon, list } from '../../ui.js';
+import { h, mount, get, post, link, empty, toast, go, field, pageHead, card, notice, kvList, icon, list } from '../../ui.js';
 import { pickISO, isoHelp, memText, coresText, osIcon, staticRow } from './common.js';
+import { sizeControls, sizeLine, bestPool, leftForNAS, diskText } from './size.js';
 
 const STEPS = ['System', 'Installer', 'Size', 'Network and screen', 'Review'];
 const QUESTIONS = ['What will this virtual machine run?', 'Pick the installer', 'Name and size', 'Network and screen', 'Check and create'];
 const LEADS = [
   'This picks sensible settings. You can change them on the next steps.',
   'The installer is the system you are putting on the virtual machine.',
-  'More cores and memory make it faster, but leave less for the NAS and its apps.',
+  'The size below suits what you picked. Most people can go straight on.',
   'How the virtual machine reaches your network, and how you see its screen.',
   'Nothing is made until you press Create.',
 ];
@@ -30,8 +31,10 @@ export async function renderWizard(el) {
   }
   const host = opt.host;
   const taken = new Set(opt.taken_names || []);
-  const firstPool = [...opt.pools].sort((a, b) => b.free - a.free)[0];
-  const st = { step: 0, kind: '', iso: '', name: '', cores: 2, memory: 4, disk: 32, pool: firstPool.name,
+  const use = opt.memory_use || { known: false };
+  const memCap = use.known ? use.hard_max_mib : Infinity;
+  // memory is in MiB, disk in GiB.
+  const st = { step: 0, kind: '', iso: '', name: '', cores: 2, memory: 4096, disk: 32, pool: bestPool(opt.pools, 32).name, sizeOpen: false,
     network: '', display: 'web', password: '', autostart: false, legacy: false };
 
   const freeName = (base) => {
@@ -42,8 +45,10 @@ export async function renderWizard(el) {
   const setKind = (p) => {
     st.kind = p.kind;
     st.cores = Math.min(p.cores, host.max_cpus);
-    st.memory = p.memory_mib / 1024;
+    st.memory = Math.min(p.memory_mib, memCap);
     st.disk = p.disk_gib;
+    st.pool = bestPool(opt.pools, p.disk_gib).name;
+    st.sizeOpen = false;
     if (!st.name || st.autoName) { st.name = freeName(p.name); st.autoName = true; }
   };
   const preset = () => opt.presets.find((p) => p.kind === st.kind);
@@ -93,37 +98,26 @@ export async function renderWizard(el) {
         const p = preset();
         const name = h('input', { name: 'name', value: st.name, autocomplete: 'off', required: true, maxlength: 100,
           oninput: (e) => { st.name = e.target.value.trim(); st.autoName = false; } });
-        const cores = h('input', { type: 'number', min: 1, max: host.max_cpus, value: st.cores, oninput: (e) => { st.cores = Number(e.target.value); } });
-        const memory = h('input', { type: 'number', min: 0.5, step: 0.5, max: Math.max(1, Math.floor(host.memory_mib / 1024) - 1), value: st.memory, oninput: (e) => { st.memory = Number(e.target.value); } });
-        const disk = h('input', { type: 'number', min: 1, step: 1, value: st.disk, oninput: (e) => { st.disk = Number(e.target.value); } });
-        const pool = h('select', { onchange: (e) => { st.pool = e.target.value; } },
-          opt.pools.map((x) => h('option', { value: x.name, selected: x.name === st.pool }, `${x.name} (${bytes(x.free)} free)`)));
-        const memHelp = [
-          host.memory_mib ? `Your NAS has ${memText(host.memory_mib)} of memory.` : '',
-          host.available_known ? ` About ${memText(host.available_mib)} is free for virtual machines right now.` : '',
-          p && p.min_memory_mib ? ` ${p.label} needs at least ${memText(p.min_memory_mib)}.` : '',
-        ].join('');
-        const group = (title, ...kids) => h('fieldset.vm-group', h('legend', title), kids);
+        const ctl = sizeControls({ host, use, preset: p, pools: opt.pools, st, disk: true });
+        const left = leftForNAS(use, st.memory);
+        const tight = left !== null && left < use.floor_mib;
+        // The preset already chose good values, so most people only read them and press Next.
+        if (ctl.problem() || tight) st.sizeOpen = true;
+        const recommended = p && st.cores === Math.min(p.cores, host.max_cpus) && st.memory === p.memory_mib && st.disk === p.disk_gib;
+        const summary = h('div.vm-size-summary',
+          h('div.vm-size-summary-text',
+            h('strong', sizeLine(st)),
+            h('span', [recommended ? `Recommended for ${p.label}.` : null,
+              left !== null ? `Leaves ${memText(left)} of memory for the NAS.` : null].filter(Boolean).join(' '))),
+          h('button.sm', { type: 'button', 'aria-expanded': 'false', onclick: () => { st.sizeOpen = true; render(); } }, 'Change'));
         return [
           field('Name', name, 'Letters, numbers and _ only, no spaces. For example Windows11 or HomeAssistant.'),
-          group('Processor and memory',
-            h('div.vm-fields',
-              field('Processor cores', cores, `Up to ${host.max_cpus}. More cores make it faster but leave less for the NAS.`),
-              field('Memory (GB)', memory, memHelp))),
-          group('Disk',
-            h('div.vm-fields',
-              field('Disk size (GB)', disk, p && p.kind === 'windows' ? 'Windows needs at least 64 GB.' : 'Room for the system and its programs.'),
-              field('Pool for the disk', pool, 'The disk space is set aside in this pool straight away.'))),
+          h('fieldset.vm-group.vm-size-group', h('legend', 'Size'), st.sizeOpen ? ctl.el : summary),
           nav(next(() => {
             if (!st.name) return 'Give the virtual machine a name.';
             if (!NAME_RE.test(st.name)) return 'Use only letters, numbers and _ in the name, with no spaces or dashes.';
             if (taken.has(st.name.toLowerCase())) return `A virtual machine called ${st.name} already exists.`;
-            if (!(st.cores >= 1 && st.cores <= host.max_cpus)) return `Pick between 1 and ${host.max_cpus} processor cores.`;
-            if (!(st.memory >= 0.25)) return 'Give it at least 0.25 GB of memory.';
-            if (!(st.disk >= 1)) return 'Give it a disk of at least 1 GB.';
-            const pl = opt.pools.find((x) => x.name === st.pool);
-            if (pl && st.disk * 2 ** 30 > pl.free) return `Pool ${pl.name} has only ${bytes(pl.free)} free.`;
-            return '';
+            return ctl.problem();
           })),
         ];
       }
@@ -167,8 +161,8 @@ export async function renderWizard(el) {
           ['Runs', p ? p.label : st.kind],
           ['Installer', st.iso || 'None yet'],
           ['Processor cores', String(st.cores)],
-          ['Memory', memText(Math.round(st.memory * 1024))],
-          ['Disk', `${st.disk} GB in pool ${st.pool}`],
+          ['Memory', memText(st.memory)],
+          ['Disk', `${diskText(st.disk)} on ${st.pool}`],
           ['Network', netLabel],
           ['Screen', displayText[st.display]],
           ['Starts with the NAS', st.autostart ? 'Yes' : 'No'],
@@ -181,7 +175,7 @@ export async function renderWizard(el) {
           msg.textContent = '';
           try {
             const r = await post('/api/vms', {
-              kind: st.kind, name: st.name, cores: st.cores, memory_mib: Math.round(st.memory * 1024), disk_gib: Math.round(st.disk),
+              kind: st.kind, name: st.name, cores: st.cores, memory_mib: Math.round(st.memory), disk_gib: Math.round(st.disk),
               pool: st.pool, iso: st.iso, network: st.network, display: st.display, password: st.display === 'none' ? '' : st.password,
               autostart: st.autostart, legacy_bios: st.legacy,
             });
@@ -192,7 +186,7 @@ export async function renderWizard(el) {
         } }, 'Create virtual machine');
         return [
           kvList(rows.map(([k, v]) => [k, k === 'Installer' && st.iso ? h('code.vm-path', v) : v])),
-          notice('info', `Creating it sets aside ${st.disk} GB in pool ${st.pool}. Nothing starts until you press Start.`),
+          notice('info', `Creating it sets aside ${diskText(st.disk)} on ${st.pool}. Nothing starts until you press Start.`),
           nav(create),
         ];
       }

@@ -2,6 +2,7 @@
 // hardware (disks, network, USB, graphics card) and deleting it.
 import { h, mount, get, post, put, del, toast, action, confirmDialog, modal, field, formData, go, bytes, loading, errorBox, followJob, pageHead, notFound, card, list, kvList, empty, notice, icon } from '../../ui.js';
 import { statePill, powerButtons, memText, coresText, sizeText, pickISO, enc, osLabel, osIcon, deviceIcon, menu, staticRow } from './common.js';
+import { sizeControls } from './size.js';
 
 export async function renderDetail(el, ctx, id) {
   let data; let screen;
@@ -59,7 +60,7 @@ export async function renderDetail(el, ctx, id) {
   const yesNo = (b) => (b ? 'Yes' : 'No');
   const sizeCard = card({
     title: 'Size and start-up',
-    actions: [h('button.sm', { type: 'button', onclick: () => editDialog(v, data.host, refresh) }, icon('pencil'), 'Change')],
+    actions: [h('button.sm', { type: 'button', onclick: () => editDialog(v, data, refresh) }, icon('pencil'), 'Change')],
     foot: v.running || v.paused ? h('span.grow', 'Processor and memory changes take effect the next time it starts.') : null,
   }, kvList([
     ['Processor', coresText(v.cpus)],
@@ -117,21 +118,29 @@ function option(name, value, checked, onchange, title, help) {
     h('span.vm-opt-text', h('strong', title), h('span.hint', help)));
 }
 
-function editDialog(v, host, refresh) {
+function editDialog(v, data, refresh) {
+  const st = { cores: v.cpus || v.cores || 1, memory: v.memory_mib };
+  const ctl = sizeControls({ host: data.host, use: data.memory_use, st, disk: false });
+  const disks = data.devices.filter((d) => d.kind === 'disk' && d.size);
+  const diskNote = h('p.vm-size-note',
+    disks.length ? `${disks.length === 1 ? 'Its disk is' : 'Its disks are'} ${disks.map((d) => bytes(d.size)).join(' and ')}. ` : '',
+    'A disk cannot be made smaller or larger here. For more room, add another disk under Hardware.');
   const form = h('form.vm-edit',
-    h('div.vm-fields',
-      field('Processor cores', h('input', { name: 'cores', type: 'number', min: 1, max: host.max_cpus, value: v.cores }), `Up to ${host.max_cpus}.`),
-      field('Memory (GB)', h('input', { name: 'memory', type: 'number', min: 0.5, step: 0.5, value: v.memory_mib / 1024 }),
-        host.memory_mib ? `Your NAS has ${memText(host.memory_mib)} in total.` : null)),
-    field('Description', h('input', { name: 'description', value: v.description || '', maxlength: 250 })),
-    h('label.check', h('input', { name: 'autostart', type: 'checkbox', checked: v.autostart }), h('span', 'Start whenever the NAS starts')));
+    h('fieldset.vm-group', h('legend', 'Processor and memory'),
+      v.running || v.paused ? h('p.vm-size-note', 'Changes take effect the next time it starts.') : null,
+      ctl.el, diskNote),
+    h('fieldset.vm-group', h('legend', 'Details'),
+      field('Description', h('input', { name: 'description', value: v.description || '', maxlength: 250 })),
+      h('label.check', h('input', { name: 'autostart', type: 'checkbox', checked: v.autostart }), h('span', 'Start whenever the NAS starts'))));
   const dlg = modal({ title: `Change ${v.name}`, body: form, actions: [{ label: 'Save changes', primary: true, onclick: async () => {
+    const problem = ctl.problem();
+    if (problem) { toast(problem, 'error'); return false; }
     const f = formData(form);
-    await put(`/api/vms/${v.id}`, { cores: f.cores, memory_mib: Math.round(f.memory * 1024), autostart: f.autostart, description: f.description });
+    await put(`/api/vms/${v.id}`, { cores: st.cores, memory_mib: Math.round(st.memory), autostart: f.autostart, description: f.description });
     toast('Changes saved.');
     refresh();
   } }] });
-  dlg.el.classList.add('vm-dialog');
+  dlg.el.classList.add('vm-dialog', 'vm-size-dialog');
 }
 
 async function removeDevice(v, d, refresh) {

@@ -212,6 +212,7 @@ type poolChoice struct {
 	Name    string `json:"name"`
 	Free    int64  `json:"free"`
 	Healthy bool   `json:"healthy"`
+	Kind    string `json:"kind"` // SSD, HDD or "" when mixed or unknown
 }
 
 func pools(c *web.Ctx) ([]poolChoice, error) {
@@ -224,11 +225,74 @@ func pools(c *web.Ctx) ([]poolChoice, error) {
 	if err := c.Call("pool.query", &rows); err != nil {
 		return nil, err
 	}
+	kinds := map[string]string{}
+	var disks []struct {
+		Type string  `json:"type"`
+		Pool *string `json:"pool"`
+	}
+	if c.Call("disk.query", &disks, []any{}, map[string]any{"extra": map[string]any{"pools": true}}) == nil {
+		dk := []DiskKind{}
+		for _, d := range disks {
+			if d.Pool != nil {
+				dk = append(dk, DiskKind{Type: d.Type, Pool: *d.Pool})
+			}
+		}
+		kinds = PoolKinds(dk)
+	}
 	out := []poolChoice{}
 	for _, r := range rows {
-		out = append(out, poolChoice{Name: r.Name, Free: r.Free, Healthy: r.Healthy || r.Status == "ONLINE"})
+		out = append(out, poolChoice{Name: r.Name, Free: r.Free, Healthy: r.Healthy || r.Status == "ONLINE", Kind: kinds[r.Name]})
 	}
 	return out, nil
+}
+
+// memoryUse adds up what other virtual machines (on, or set to start with the
+// NAS) and running apps are set to use. except is the VM being changed, or 0.
+func memoryUse(c *web.Ctx, h hostInfo, except int) MemoryUse {
+	var vms, apps int64
+	nVMs, nApps, noLimit := 0, 0, 0
+	var rows []tnVM
+	if c.Call("vm.query", &rows) == nil {
+		for _, v := range rows {
+			st := strings.ToUpper(v.Status.State)
+			if v.ID == except || !(v.Autostart || st == "RUNNING" || st == "SUSPENDED") {
+				continue
+			}
+			vms += v.Memory
+			nVMs++
+		}
+	}
+	var running []struct {
+		State  string         `json:"state"`
+		Config map[string]any `json:"config"`
+	}
+	if c.Call("app.query", &running, []any{}, map[string]any{"extra": map[string]any{"retrieve_config": true}}) == nil {
+		for _, a := range running {
+			if st := strings.ToUpper(a.State); st != "RUNNING" && st != "DEPLOYING" {
+				continue
+			}
+			nApps++
+			if m := appMemoryLimit(a.Config); m > 0 {
+				apps += m
+			} else {
+				noLimit++
+			}
+		}
+	}
+	var total int64
+	if h.MemoryKnown {
+		total = h.MemoryMiB
+	}
+	u := ShareMemory(total, vms, apps)
+	u.VMs, u.Apps, u.AppsNoLimit = nVMs, nApps, noLimit
+	return u
+}
+
+// appMemoryLimit reads resources.limits.memory (MB) from an app's settings.
+func appMemoryLimit(cfg map[string]any) int64 {
+	res, _ := cfg["resources"].(map[string]any)
+	lim, _ := res["limits"].(map[string]any)
+	return num(lim["memory"])
 }
 
 func networks(c *web.Ctx) (bridges, ifaces []string) {
@@ -268,13 +332,14 @@ func createOptions(c *web.Ctx) (any, error) {
 		return nil, err
 	}
 	bridges, ifaces := networks(c)
+	h := host(c)
 	names := []string{}
 	for n := range vmNames(c) {
 		names = append(names, n)
 	}
 	return map[string]any{
 		"presets": Presets(), "pools": ps, "bridges": bridges, "interfaces": ifaces,
-		"host": host(c), "virtualization": virtualization(c), "taken_names": names,
+		"host": h, "memory_use": memoryUse(c, h, 0), "virtualization": virtualization(c), "taken_names": names,
 	}, nil
 }
 
@@ -509,7 +574,8 @@ func getVM(c *web.Ctx) (any, error) {
 	for _, d := range vm.Devices {
 		devs = append(devs, describeDevice(d, sizes))
 	}
-	return map[string]any{"vm": viewVM(vm), "devices": devs, "host": host(c), "virtualization": virtualization(c)}, nil
+	h := host(c)
+	return map[string]any{"vm": viewVM(vm), "devices": devs, "host": h, "memory_use": memoryUse(c, h, id), "virtualization": virtualization(c)}, nil
 }
 
 type updateIn struct {

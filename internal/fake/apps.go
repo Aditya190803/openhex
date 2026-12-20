@@ -216,6 +216,7 @@ func appDetails(train, name string) (map[string]any, error) {
 		meta["host_mounts"] = []any{}
 	}
 	meta["version"] = latest
+	schema = withResources(schema, title)
 	var schemaObj map[string]any
 	_ = json.Unmarshal(schema, &schemaObj)
 	version := func(v, h string) map[string]any {
@@ -881,6 +882,9 @@ func init() {
 			if err := s.checkHostPaths(vals); err != nil {
 				return nil, err
 			}
+			if err := checkLimits(vals, "app_create.values"); err != nil {
+				return nil, err
+			}
 			app.CatalogApp, app.Train, app.Version = *a.CatalogApp, a.Train, ver
 			app.HumanVersion, _ = vd["human_version"].(string)
 			app.Meta, _ = vd["app_metadata"].(map[string]any)
@@ -921,8 +925,27 @@ func init() {
 			if a.Custom && u.Compose != "" {
 				a.Compose = u.Compose
 			}
+			// Like TrueNAS: the new values replace the old ones key by key at the
+			// top level only, then the whole result is checked.
+			merged := map[string]any{}
+			for k, v := range a.Values {
+				merged[k] = v
+			}
 			for k, v := range u.Values {
-				a.Values[k] = v
+				merged[k] = v
+			}
+			if err := checkLimits(merged, "app_update.values"); err != nil {
+				return nil, err
+			}
+			if _, ok := u.Values["storage"]; ok {
+				if err := s.checkHostPaths(merged); err != nil {
+					return nil, err
+				}
+			}
+			a.Values = merged
+			if _, ok := u.Values["resources"]; ok && a.State == "RUNNING" {
+				// New limits recreate the app's containers.
+				a.State, a.DeployUntil = "DEPLOYING", time.Now().Add(s.deployDelay())
 			}
 			return s.appEntry(a, "", false), nil
 		}), nil

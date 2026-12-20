@@ -396,26 +396,81 @@ func init() {
 	})
 	Register("docker.update", func(s *Server, _ *Session, p []json.RawMessage) (any, error) {
 		var a struct {
-			Pool *string `json:"pool"`
+			Pool    *string `json:"pool"`
+			Migrate bool    `json:"migrate_applications"`
 		}
 		_ = Arg(p, 0, &a)
 		if a.Pool != nil && *a.Pool != "" && s.FindPool(*a.Pool) == nil {
 			return nil, Errorf("docker_update.pool: Pool not found")
 		}
+		old, _ := s.Ext["docker.pool"].(string)
+		if a.Migrate {
+			switch {
+			case a.Pool == nil || *a.Pool == old:
+				return nil, Errorf("docker_update.migrate_applications: Migration of applications dataset only happens when a new pool is configured.")
+			case old == "":
+				return nil, Errorf("docker_update.migrate_applications: A pool must have been configured previously for ix-apps dataset migration.")
+			case s.FindDataset(*a.Pool+"/ix-apps") != nil:
+				return nil, Errorf("docker_update.migrate_applications: Migration of '%s/ix-apps' to '%s' not possible as %s/ix-apps already exists.", old, *a.Pool, *a.Pool)
+			}
+		}
 		return s.StartJob("docker.update", func() (any, error) {
+			if a.Migrate {
+				// Moving copies every app's data: it takes a while.
+				time.Sleep(s.JobDelay * 3)
+			}
 			s.Mu.Lock()
 			defer s.Mu.Unlock()
 			if a.Pool == nil || *a.Pool == "" {
+				s.parkApps(old)
 				delete(s.Ext, "docker.pool")
-			} else {
-				s.Ext["docker.pool"] = *a.Pool
-				if s.FindDataset(*a.Pool+"/ix-apps") == nil {
-					s.Datasets = append(s.Datasets, &Dataset{ID: *a.Pool + "/ix-apps", Pool: *a.Pool, ShareType: "APPS", Used: 300 << 20})
+				return nil, nil
+			}
+			to := *a.Pool
+			if a.Migrate {
+				// The hidden ix-apps folder moves; the installed apps come along.
+				for _, d := range s.Datasets {
+					if d.ID == old+"/ix-apps" || strings.HasPrefix(d.ID, old+"/ix-apps/") {
+						d.ID = to + strings.TrimPrefix(d.ID, old)
+						d.Pool = to
+					}
 				}
+			} else if old != to {
+				// Apps installed on the old pool stay there, out of sight.
+				s.parkApps(old)
+				s.unparkApps(to)
+			}
+			s.Ext["docker.pool"] = to
+			if s.FindDataset(to+"/ix-apps") == nil {
+				s.Datasets = append(s.Datasets, &Dataset{ID: to + "/ix-apps", Pool: to, ShareType: "APPS", Used: 300 << 20})
 			}
 			return nil, nil
 		}), nil
 	})
+}
+
+// parkApps keeps the apps installed on a pool aside when apps move to
+// another pool without them (TrueNAS keeps them in that pool's ix-apps).
+func (s *Server) parkApps(pool string) {
+	if pool == "" {
+		return
+	}
+	parked, _ := s.Ext["apps.parked"].(map[string]map[string]*FakeApp)
+	if parked == nil {
+		parked = map[string]map[string]*FakeApp{}
+		s.Ext["apps.parked"] = parked
+	}
+	parked[pool] = s.Installed()
+	s.Ext["apps.installed"] = map[string]*FakeApp{}
+}
+
+// unparkApps brings back the apps left on a pool, if any.
+func (s *Server) unparkApps(pool string) {
+	parked, _ := s.Ext["apps.parked"].(map[string]map[string]*FakeApp)
+	if m, ok := parked[pool]; ok {
+		s.Ext["apps.installed"] = m
+		delete(parked, pool)
+	}
 }
 
 var _ = time.Now

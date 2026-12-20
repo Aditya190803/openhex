@@ -146,6 +146,64 @@ if (dialog() && button(dialog(), 'I saved them')) button(dialog(), 'I saved them
 if (location.pathname !== '/apps/installed/navidrome') fail('should go to the installed app page, at ' + location.pathname);
 ok('Navidrome installed through Change settings and the full form');
 
+// 4d. With a second pool, the sheet asks where the app and its photos go:
+// Immich's photos go in a new folder on the pool picked for them.
+await waitJob(await api('POST', '/api/storage/pools', { name: 'fast', layout: 'mirror', disks: ['sde', 'sdf'] }));
+await api('POST', '/api/shares', { name: 'Photos', pool: 'tank', access: { mode: 'everyone', write: true } });
+el = await render('/apps/catalog/immich');
+[...el.querySelectorAll('.page-head a.button.primary')].find((a) => a.textContent.trim() === 'Install').click();
+sheet = await until(() => dialog() && button(dialog(), 'Install') && dialog(), 'immich sheet');
+const drive = sheet.querySelector('select[id^=apps-drive]');
+const photos = sheet.querySelector('select[id^=apps-bulk]');
+if (!drive || drive.value !== 'tank' || ![...drive.options].some((o) => o.value === 'fast')) fail('sheet should offer the drive, tank first: ' + text(sheet));
+if (!photos || !text(sheet).includes('Where should Immich keep your photos?')) fail('sheet should ask where the photos go: ' + text(sheet));
+if (![...photos.options].some((o) => o.value === 'shared:/mnt/tank/Photos')) fail('photos can go in a shared folder too');
+photos.value = 'shared:/mnt/tank/Photos';
+photos.dispatchEvent(new window.Event('change'));
+await sleep(50);
+if (!text(sheet).includes('show up on the network')) fail('a shared folder should say the photos show up on the network: ' + text(sheet));
+const seen = [...sheet.querySelectorAll('.apps-sheet-folders input')].find((b) => b.getAttribute('aria-label') === 'Let Immich see Photos');
+if (seen && !seen.disabled) fail('the folder picked for photos should not be offered again as a folder it can see');
+if (!text(sheet).includes('Up to 2 cores and 4 GB') || !button(sheet, 'Edit')) fail('sheet should show processor and memory: ' + text(sheet));
+photos.value = 'new:fast';
+photos.dispatchEvent(new window.Event('change'));
+await sleep(50);
+if (!text(sheet).includes('fast/immich/data')) fail('the photos line should follow the choice: ' + text(sheet));
+button(sheet, 'Edit').click();
+const cores = sheet.querySelector('select[id^=apps-cores]');
+if (!cores || cores.options.length !== 12) fail('cores should go up to the NAS\'s 12');
+cores.value = '4';
+cores.dispatchEvent(new window.Event('change'));
+if (!text(sheet).includes('Up to 4 cores and 4 GB')) fail('the limits line should follow the choice');
+button(sheet, 'Install').click();
+await until(() => dialog() && button(dialog(), 'See app details'), 'immich install to finish');
+if (!text(dialog()).includes('fast/immich/data')) fail('done sheet should say where the photos go: ' + text(dialog()));
+dialog().close();
+let imm = await api('GET', '/api/apps/installed/immich');
+if (!imm.folders.some((f) => f.path === '/mnt/fast/immich/data') || !imm.own_folder_list.includes('fast/immich') || !imm.own_folder_list.includes('tank/immich')) {
+  fail('photos should be on fast, the rest on tank: ' + JSON.stringify(imm.folders) + JSON.stringify(imm.own_folder_list));
+}
+if (!imm.resources || imm.resources.cpus !== 4) fail('immich should have 4 cores: ' + JSON.stringify(imm.resources));
+ok('Immich installed with its photos on the fast pool and 4 cores');
+
+// 4e. Change an installed app's memory from its page.
+await sleep(1500);
+el = await render('/apps/installed/immich');
+if (!text(el).includes('Up to 4 cores and 4 GB')) fail('installed page should show processor and memory: ' + text(el));
+el.querySelector('button[aria-label="Change processor and memory"]').click();
+const lim = await until(() => dialog(), 'limits dialog');
+const mem = lim.querySelector('select[id^=apps-mem]');
+mem.value = '2048';
+button(lim, 'Save').click();
+await until(() => !dialog(), 'limits saved');
+for (let i = 0; i < 50; i++) {
+  imm = await api('GET', '/api/apps/installed/immich');
+  if (imm.resources && imm.resources.memory === 2048) break;
+  await sleep(200);
+}
+if (imm.resources.memory !== 2048 || imm.resources.cpus !== 4) fail('memory should be 2 GB now: ' + JSON.stringify(imm.resources));
+ok('Immich memory changed to 2 GB from its page');
+
 // 5. Installed page and overview.
 el = await render('/apps/installed/jellyfin');
 if (!text(el).includes('Jellyfin') || !button(el, 'Remove')) fail('installed page incomplete');
@@ -179,4 +237,27 @@ await until(() => location.pathname === '/apps', 'back to /apps after removing')
 const list = await api('GET', '/api/apps');
 if (list.apps.some((a) => a.name === 'jellyfin')) fail('jellyfin should be gone');
 ok('Jellyfin removed, files kept');
+
+// 8. Move apps to the fast pool, taking the installed apps along.
+el = await render('/apps');
+const where = el.querySelector('.apps-where');
+if (!where || !text(where).includes('Apps live on tank')) fail('/apps should say where apps live');
+button(where, 'Change').click();
+const mv = await until(() => dialog(), 'move dialog');
+const take = mv.querySelector('.apps-move-check input');
+if (!take || !take.checked || !text(mv).includes('This takes a while')) fail('moving should take the apps along by default: ' + text(mv));
+take.click();
+if (!text(mv).includes('do not move by themselves')) fail('leaving apps behind should warn: ' + text(mv));
+take.click();
+button(mv, 'Move apps to fast').click();
+for (let i = 0; i < 100; i++) {
+  const ov = await api('GET', '/api/apps');
+  if (ov.docker.pool === 'fast') {
+    if (!ov.apps.some((a) => a.name === 'immich')) fail('immich should move along');
+    break;
+  }
+  if (i === 99) fail('apps did not move');
+  await sleep(200);
+}
+ok('apps moved to the fast pool with their data');
 process.exit(0);

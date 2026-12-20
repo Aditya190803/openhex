@@ -55,6 +55,7 @@ the button at the bottom of the sidebar.
 | **Home in dark mode**<br>![Home, dark](docs/screenshots/19-home-dark.png) | **App catalog in dark mode**<br>![App catalog, dark](docs/screenshots/20-app-catalog-dark.png) |
 | **Activity**<br>![Activity](docs/screenshots/21-activity.png) | **Search (Ctrl+K)**<br>![Search](docs/screenshots/22-search.png) |
 | **Install in one tap**<br>![Installing Jellyfin: nothing to fill in](docs/screenshots/23-install-one-tap.png) | **Only what is needed**<br>![Installing Paperless-ngx: only an email is asked](docs/screenshots/24-install-one-question.png) |
+| **Choices that matter: drive, photos, processor and memory**<br>![Installing Immich: where the app lives and where photos go](docs/screenshots/25-install-immich-choices.png) | **Virtual machine size**<br>![Choosing cores, memory and disk for a new VM](docs/screenshots/26-vm-size.png) |
 
 ## Quick start (try it with no TrueNAS)
 

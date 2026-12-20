@@ -3,9 +3,10 @@
 // its full install form. Install is one tap: openInstallSheet() shows what
 // OpenHex will do and asks only what it cannot fill in itself.
 import { h, mount, get, post, followJob, toast, action, empty, link, go, modal, field, pageHead, card, notice,
-  badge, list, listRow, sectionHead, kvList, icon, iconButton, num } from '../../ui.js';
+  badge, list, listRow, sectionHead, kvList, icon, iconButton, num, bytes } from '../../ui.js';
 import { enc, avatar, outLink, catLabel, linkButton, catalogHref } from './common.js';
 import { fieldInput, readValues, applyShowIf, defaultsOf, withShowIf, sentence } from './form.js';
+import { limitControls, limitsText } from './limits.js';
 
 const PAGE = 48;
 const POPULAR = 8;
@@ -225,24 +226,39 @@ export async function renderCatalogApp(el, ctx, name) {
 function installForm(data) {
   const a = data.app;
   const f = data.form;
-  const pool = data.docker.pool;
+  const plan = data.plan || {};
+  const pools = plan.pools || [];
   const defaults = defaultsOf(f);
 
   const nameInput = h('input', { name: 'app_name', value: data.suggested_name, required: true, maxlength: 40,
     pattern: '[a-z]([\\-a-z0-9]*[a-z0-9])?', autocomplete: 'off', spellcheck: 'false' });
+  // The app's drive: where its own settings and database go.
+  const driveSel = pools.length > 1 ? h('select', { name: 'pool' },
+    pools.map((p) => h('option', { value: p.name, selected: p.name === data.docker.pool }, `${p.name} (${poolFacts(p)})`))) : null;
+  const drive = () => (driveSel ? driveSel.value : data.docker.pool);
   const folderHints = [];
-  const updateHints = () => { for (const fn of folderHints) fn(nameInput.value.trim() || 'app'); };
+  const updateHints = () => { for (const fn of folderHints) fn(nameInput.value.trim() || 'app', drive()); };
   nameInput.addEventListener('input', updateHints);
+  if (driveSel) driveSel.addEventListener('change', updateHints);
 
-  // Storage: one group of choices per place the app keeps files.
+  // Storage: one group of choices per place the app keeps files. The
+  // person's own files (photos, documents...) come first.
   const folders = data.shared_folders;
-  const slots = f.storage.map((s) => storageSlot(s, pool, folders, folderHints));
+  const ordered = [...f.storage.filter((s) => s.bulk), ...f.storage.filter((s) => !s.bulk)];
+  const slots = ordered.map((s) => storageSlot(s, pools, plan.bulk ? plan.bulk.pool : drive(), folders, folderHints));
   const extras = f.extra_storage && folders.length ? extraFolders(a, folders, data.plan) : null;
 
+  // Processor and memory: the same two controls as the install sheet, in
+  // place of the raw numbers among the advanced settings.
+  const limits = plan.resources ? limitControls(plan.resources, { paths: true }) : null;
+  const limitPaths = new Set(['resources.limits.cpus', 'resources.limits.memory']);
+  const advGroups = f.advanced.map((g) => ({ ...g, fields: limits ? g.fields.filter((x) => !limitPaths.has(x.path)) : g.fields }))
+    .filter((g) => g.fields.length);
+
   const main = f.main.map(fieldInput);
-  const advanced = f.advanced.length ? h('details.apps-advanced',
+  const advanced = advGroups.length ? h('details.apps-advanced',
     h('summary', 'Show advanced settings'),
-    f.advanced.map((g) => h('fieldset.apps-plain.apps-adv-group', h('legend', g.title), h('div.apps-fields', g.fields.map(fieldInput))))) : null;
+    advGroups.map((g) => h('fieldset.apps-plain.apps-adv-group', h('legend', g.title), h('div.apps-fields', g.fields.map(fieldInput))))) : null;
 
   const status = h('div.card-body.apps-status', { role: 'status' });
   const btn = h('button.primary', { type: 'submit' }, `Install ${a.title}`);
@@ -255,15 +271,18 @@ function installForm(data) {
   const formEl = card({
     tag: 'form', id: 'apps-install', cls: 'apps-form',
     title: `Install ${a.title}`,
-    sub: `It installs on the ${pool} pool. Every setting already has a sensible value: change only what you need.`,
+    sub: `Apps live on the ${data.docker.pool} pool. Every setting already has a sensible value: change only what you need.`,
     foot: [h('span.grow', 'You can stop or remove it at any time.'), btn],
   },
   part('App name', 'How the app shows up on your NAS.',
     field('Name', nameInput, 'Lowercase letters, numbers and hyphens.')),
+  driveSel ? part('Drive', 'Where its settings and database go. An SSD makes apps quicker.',
+    field('Installs on', driveSel)) : null,
   main.length ? part('Settings', (data.ask || []).length ? 'The answers this app needs. OpenHex filled in the rest.'
     : 'OpenHex filled these in for you.', h('div.apps-fields', main)) : null,
-  slots.length ? part('Where it keeps its files', `OpenHex makes a folder for each of these on ${pool}, unless you pick one of your shared folders.`, slots) : null,
+  slots.length ? part('Where it keeps its files', 'OpenHex makes a folder for each of these, unless you pick one of your shared folders.', slots) : null,
   extras ? part('Your shared folders', `Tick the folders ${a.title} may use, like your Movies or Photos.`, extras.node) : null,
+  limits ? part('Processor and memory', 'The most it may use. Most apps are fine as they are.', limits.node) : null,
   advanced ? part('Advanced', 'Change these only if you know you need to.', advanced) : null,
   status);
   formEl.setAttribute('aria-label', `Install ${a.title}`);
@@ -273,7 +292,7 @@ function installForm(data) {
     mount(status);
     const appName = nameInput.value.trim();
     try {
-      const body = { catalog_app: a.name, train: a.train, app_name: appName, values: readValues(formEl),
+      const body = { catalog_app: a.name, train: a.train, app_name: appName, pool: drive(), values: readValues(formEl),
         storage: readStorage(formEl), extra_storage: extras ? extras.read() : [] };
       const reply = await post('/api/apps/install', body);
       try {
@@ -296,24 +315,36 @@ function installForm(data) {
   return formEl;
 }
 
-function storageSlot(s, pool, folders, hints) {
+// One place the app keeps files: a new folder (on the app's drive, or for
+// the person's own files on a pool of their choice), one of their shared
+// folders, or the app's own default (temporary space).
+function storageSlot(s, pools, bulkPool, folders, hints) {
   const group = `slot-${s.key}-${Math.random().toString(36).slice(2, 7)}`;
   const newHint = h('code');
-  hints.push((name) => { newHint.textContent = `${pool}/${name}/${s.key}`; });
+  const poolPick = s.bulk && pools.length > 1 ? h('select.apps-slot-pool', { 'aria-label': `Pool for ${s.label}` },
+    pools.map((p) => h('option', { value: p.name, selected: p.name === bulkPool }, p.name))) : null;
+  let last = ['app', ''];
+  const hint = () => { const [name, drive] = last; newHint.textContent = `${poolPick ? poolPick.value : s.bulk ? bulkPool || drive : drive}/${name}/${s.key}`; };
+  hints.push((name, drive) => { last = [name, drive]; hint(); });
+  if (poolPick) poolPick.addEventListener('change', hint);
   const pick = h('select', { 'aria-label': `Shared folder for ${s.label}`, disabled: s.default_mode !== 'existing' },
     folders.map((x) => h('option', { value: x.path }, x.name)));
   const radio = (mode, checked, ...label) => h('label.check.apps-radio',
     h('input', { type: 'radio', name: group, value: mode, checked, dataset: { slot: s.path },
-      onchange: () => { pick.disabled = mode !== 'existing'; } }),
+      onchange: () => { pick.disabled = mode !== 'existing'; if (poolPick) poolPick.disabled = mode !== 'new'; } }),
     h('span', ...label));
   const rec = (mode) => (s.default_mode === mode ? h('span.apps-rec', 'Recommended') : null);
   const row = h('fieldset.apps-plain.apps-slot', { dataset: { slot: s.path } },
-    h('legend', s.label),
-    s.help ? h('p.hint', s.help) : null,
-    radio('new', s.default_mode === 'new', 'A new folder ', newHint, rec('new')),
+    h('legend', s.bulk && s.what ? `Your ${s.what}` : s.label),
+    s.bulk && s.what ? h('p.hint', s.help ? `${s.label}. ${s.help}` : s.label) : s.help ? h('p.hint', s.help) : null,
+    poolPick
+      ? h('div.apps-slot-existing', radio('new', s.default_mode === 'new', 'A new folder on'), poolPick, newHint, rec('new'))
+      : radio('new', s.default_mode === 'new', 'A new folder ', newHint, rec('new')),
     folders.length ? h('div.apps-slot-existing', radio('existing', false, 'One of my shared folders'), pick) : null,
     s.default_mode === 'keep' ? radio('keep', true, s.keep_label, rec('keep')) : null);
   row._pick = pick;
+  row._pool = poolPick;
+  if (!poolPick && s.bulk) row._fixedPool = bulkPool;
   return withShowIf(row, s.show_if);
 }
 
@@ -323,7 +354,8 @@ function readStorage(formEl) {
     if (row.hidden) continue;
     const r = row.querySelector('input[type=radio]:checked');
     if (!r) continue;
-    out[row.dataset.slot] = { mode: r.value, path: r.value === 'existing' ? row._pick.value : '' };
+    out[row.dataset.slot] = { mode: r.value, path: r.value === 'existing' ? row._pick.value : '',
+      pool: r.value === 'new' ? (row._pool ? row._pool.value : row._fixedPool || '') : '' };
   }
   return out;
 }
@@ -434,23 +466,121 @@ function sheet(dlg, id, data, close, onSettings) {
     return go(href + (href.includes('?') ? '&' : '?') + 'settings=1');
   };
 
-  // ---- ready: the plan, the few questions ----
+  // ---- ready: the plan, the few choices, the few questions ----
+  // Each choice is one row with a sensible value already picked; changing
+  // any of them is optional.
   const pools = plan.pools || [];
-  let poolSel = null;
-  const noPool = plan.needs_pool && !plan.pool && !pools.length;
+  const noPool = plan.needs_pool && !plan.pool;
   const rows = [];
-  if (plan.pool) {
-    rows.push(['hard-drive', [plan.folder
-      ? ['Installs on the ', h('strong', plan.pool), ' pool, in ', h('span.apps-mono', plan.folder)]
-      : ['Installs on the ', h('strong', plan.pool), ' pool'],
-    plan.needs_pool ? h('small.apps-plan-sub', `This is your first app, so OpenHex sets up apps on ${plan.pool} too.`) : null]]);
-  } else if (pools.length) {
-    poolSel = h('select', { 'aria-label': 'Pool for apps' }, pools.map((p) => h('option', { value: p }, p)));
-    rows.push(['hard-drive', h('span.apps-plan-pick', 'Installs on the pool ', poolSel)]);
+  // A row: icon, words and the control at the right; a question (stacked)
+  // has its answer under it.
+  const choice = (ic, title, sub, ctl, extra, stacked = false) => {
+    const subEl = h('span.apps-choice-sub', sub || '');
+    const li = stacked
+      ? h('li.apps-choice.stacked', icon(ic), h('div.apps-choice-text', title), h('div.apps-choice-ctl', ctl), subEl)
+      : h('li.apps-choice', icon(ic), h('div.apps-choice-text', title, subEl), ctl ? h('div.apps-choice-ctl', ctl) : null, extra || null);
+    li._sub = subEl;
+    rows.push(li);
+    return li;
+  };
+  const say = (ic, text) => rows.push(h('li.apps-choice', icon(ic), h('div.apps-choice-text', h('span.apps-choice-line', text))));
+
+  // Where the app (and, the first time, every app) lives.
+  let appsSel = null;
+  let driveSel = null;
+  const poolSel = (value, label) => h('select', { 'aria-label': label },
+    pools.map((p) => h('option', { value: p.name, selected: p.name === value }, p.name)));
+  if (plan.needs_pool && pools.length > 1) {
+    appsSel = poolSel(plan.pool, 'Pool for apps');
+    const id = `apps-pool-${sheetSeq}`;
+    appsSel.id = id;
+    const row = choice('hard-drive', h('label.apps-choice-title', { for: id }, 'Apps live on'), '', appsSel);
+    const sub = () => {
+      const p = poolInfo(pools, appsSel.value);
+      row._sub.textContent = appsSel.value === plan.pool && plan.why ? plan.why : `${poolFacts(p)}.`;
+    };
+    appsSel.addEventListener('change', sub);
+    sub();
+  } else if (plan.needs_pool && plan.pool) {
+    choice('hard-drive', h('span.apps-choice-title', ['Installs on ', h('strong', plan.pool)]),
+      `This is your first app, so OpenHex sets up apps on ${plan.pool} too.`);
+  } else if (pools.length > 1) {
+    driveSel = poolSel(plan.pool, `Pool for ${a.title}`);
+    const id = `apps-drive-${sheetSeq}`;
+    driveSel.id = id;
+    const row = choice('hard-drive', h('label.apps-choice-title', { for: id }, 'Installs on'), '', driveSel);
+    const sub = () => {
+      const p = poolInfo(pools, driveSel.value);
+      const ssd = p && p.kind === 'SSD' && p.healthy !== false ? ' A good place for its settings and database.' : '';
+      row._sub.textContent = `${poolFacts(p)}.${ssd}`;
+    };
+    driveSel.addEventListener('change', sub);
+    sub();
+  } else if (plan.pool) {
+    choice('hard-drive', h('span.apps-choice-title', ['Installs on ', h('strong', plan.pool)]),
+      plan.folder ? h('span.apps-mono', plan.folder) : null);
   }
-  if (plan.address) rows.push(['globe', ['Opens at ', h('span.apps-mono', plan.address)]]);
-  if ((plan.filled || []).length) rows.push(['check', `OpenHex fills in ${joinWords(plan.filled)}.`]);
-  const planList = rows.length ? h('ul.apps-plan', rows.map(([ic, text]) => h('li', icon(ic), h('span', text)))) : null;
+  const drive = () => (appsSel ? appsSel.value : driveSel ? driveSel.value : plan.pool);
+
+  // The person's own files: photos, documents, downloads...
+  const bulk = plan.bulk;
+  const allFolders = data.shared_folders || [];
+  let bulkSel = null;
+  if (bulk && !noPool) {
+    const id = `apps-bulk-${sheetSeq}`;
+    bulkSel = h('select', { id, 'aria-label': bulk.question },
+      h('optgroup', { label: 'A new folder' }, pools.map((p) => h('option', { value: `new:${p.name}`, selected: p.name === bulk.pool }, `New folder on ${p.name}`))),
+      allFolders.length ? h('optgroup', { label: 'A shared folder' }, allFolders.map((f) => h('option', { value: `shared:${f.path}` }, f.leaf))) : null);
+    const row = choice(bulkIcon(bulk.what), h('label.apps-choice-title', { for: id }, bulk.question), '', bulkSel, null, true);
+    const sub = () => {
+      const v = bulkSel.value;
+      if (v.startsWith('new:')) {
+        const p = poolInfo(pools, v.slice(4));
+        row._sub.textContent = `OpenHex makes ${v.slice(4)}/${appName}/${bulk.key} for them${p ? `, with ${bytes(p.free)} free` : ''}.`;
+      } else {
+        const f = allFolders.find((x) => `shared:${x.path}` === v);
+        row._sub.textContent = `In your ${f ? f.leaf : v.slice(7)} shared folder, so they show up on the network too.`;
+      }
+      syncShared();
+    };
+    bulkSel.addEventListener('change', sub);
+    queueMicrotask(sub);
+  }
+  // Where each storage slot of the person's files goes.
+  const bulkChoices = () => {
+    if (!bulkSel) return {};
+    const v = bulkSel.value;
+    const out = {};
+    if (v.startsWith('new:')) {
+      for (const slot of bulk.slots) out[slot] = { mode: 'new', pool: v.slice(4) };
+      return out;
+    }
+    const path = v.slice(7);
+    const f = allFolders.find((x) => x.path === path);
+    const pool = f ? f.name.split('/')[0] : drive();
+    bulk.slots.forEach((slot, i) => { out[slot] = i === 0 ? { mode: 'existing', path } : { mode: 'new', pool }; });
+    return out;
+  };
+
+  // Processor and memory: the app's own limits, changed only on Edit.
+  let limits = null;
+  const res = plan.resources;
+  if (res) {
+    limits = limitControls(res, { paths: true });
+    const panel = h('div.apps-choice-more', { hidden: true }, limits.node);
+    const edit = h('button.ghost.sm', { type: 'button', 'aria-label': 'Edit processor and memory', 'aria-expanded': 'false', onclick: () => {
+      panel.hidden = false;
+      edit.hidden = true;
+      edit.setAttribute('aria-expanded', 'true');
+      limits.cores.focus();
+    } }, 'Edit');
+    const row = choice('cpu', h('span.apps-choice-title', 'Processor and memory'), limitsText(res.cpus, res.memory), edit, panel);
+    limits.onChange((r) => { row._sub.textContent = limitsText(r.cpus, r.memory); });
+  }
+
+  if (plan.address) say('globe', ['Opens at ', h('span.apps-mono', plan.address)]);
+  if ((plan.filled || []).length) say('check', `OpenHex fills in ${joinWords(plan.filled)}.`);
+  const planList = rows.length ? h('ul.apps-plan', rows) : null;
 
   // Media apps: the person's shared folders, likely ones ticked and first.
   const shared = plan.media ? [...(plan.shared || [])].sort((x, y) => (y.selected ? 1 : 0) - (x.selected ? 1 : 0)) : [];
@@ -462,6 +592,17 @@ function sheet(dlg, id, data, close, onSettings) {
     for (const r of folderRows) r.hidden = false;
     more.remove();
   } }, `Show ${folderBoxes.length - FEW} more folders`) : null;
+  // A shared folder picked for the person's files is not offered again here.
+  function syncShared() {
+    const v = bulkSel ? bulkSel.value : '';
+    folderRows.forEach((r, i) => {
+      const { f, box } = folderBoxes[i];
+      const taken = v === `shared:${f.path}`;
+      if (taken) box.checked = false;
+      box.disabled = taken;
+      r.classList.toggle('apps-taken', taken);
+    });
+  }
   const folders = folderBoxes.length ? h('fieldset.apps-plain.apps-sheet-sec',
     h('legend', 'Shared folders it can see'),
     h('p.apps-sheet-hint', plan.read_only ? `${a.title} can look at them but not change or delete anything.` : `${a.title} can add and change files in them.`),
@@ -502,6 +643,7 @@ function sheet(dlg, id, data, close, onSettings) {
   }
 
   // ---- installing ----
+  let setUp = false;
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (askBox) {
@@ -509,9 +651,9 @@ function sheet(dlg, id, data, close, onSettings) {
         if (!input.closest('[hidden]') && !input.checkValidity()) { input.reportValidity(); input.focus(); return; }
       }
     }
-    const values = askBox ? readValues(askBox) : {};
+    const values = { ...(askBox ? readValues(askBox) : {}), ...(planList ? readValues(planList) : {}) };
     for (const w of askBox ? askBox.querySelectorAll('[data-show-if][hidden] [data-path]') : []) delete values[w.dataset.path];
-    const extra = folderBoxes.filter(({ box }) => box.checked)
+    const extra = folderBoxes.filter(({ box }) => box.checked && !box.disabled)
       .map(({ f }) => ({ path: f.path, mount_path: f.mount_path, read_only: !!plan.read_only }));
     installBtn.disabled = true;
     changeBtn.disabled = true;
@@ -525,14 +667,16 @@ function sheet(dlg, id, data, close, onSettings) {
       mount(foot, h('span.grow'), h('button', { type: 'button', onclick: close }, 'Hide'));
     };
     try {
-      if (plan.needs_pool) {
-        const pool = plan.pool || (poolSel && poolSel.value);
+      const pool = drive();
+      const storage = bulkChoices();
+      if (plan.needs_pool && !setUp) {
         working(`Setting up apps on ${pool}`);
         await followJob(await post('/api/apps/pool', { pool }), `Setting up apps on ${pool}…`);
+        setUp = true;
       }
       working('Downloading and starting it');
       const reply = await post('/api/apps/install', { catalog_app: a.name, train: a.train, app_name: appName,
-        values, extra_storage: extra });
+        pool, values, storage, extra_storage: extra });
       let done = false;
       const watch = (async () => {
         while (!done && dlg.isConnected) {
@@ -567,10 +711,12 @@ function sheet(dlg, id, data, close, onSettings) {
     titleEl.textContent = `${a.title} is installed`;
     subEl.textContent = 'It is starting up. This takes a minute.';
     const secrets = reply.secrets || [];
+    const kept = bulk && (reply.folders || []).find((f) => f.label === bulk.label && f.path);
     mount(body,
       h('div.apps-sheet-done', h('span.apps-sheet-done-ico', icon('circle-check')),
         h('div', h('strong', where ? ['Opens at ', h('span.apps-mono', where)] : `${a.title} runs on your NAS.`),
-          h('p', 'You can find it any time under Apps.'))),
+          h('p', kept ? ['Your ', bulk.what, ' go in ', h('span.apps-mono', kept.path.replace(/^\/mnt\//, '')), '. You can find the app any time under Apps.']
+            : 'You can find it any time under Apps.'))),
       secrets.length ? h('div.apps-sheet-sec',
         h('h3', 'Sign in with'),
         h('p.apps-sheet-hint', 'OpenHex made these for you. Save them in your password manager now: they are not shown again.'),
@@ -587,4 +733,17 @@ function sheet(dlg, id, data, close, onSettings) {
 function joinWords(w) {
   if (w.length < 2) return w.join('');
   return `${w.slice(0, -1).join(', ')} and ${w[w.length - 1]}`;
+}
+
+// A pool by name, and its facts in words: "SSD, 820 GB free".
+function poolInfo(pools, name) { return pools.find((p) => p.name === name); }
+function poolFacts(p) {
+  if (!p) return 'A pool on this NAS';
+  return `${p.kind ? `${p.kind}, ` : ''}${bytes(p.free)} free${p.healthy === false ? ', needs attention' : ''}`;
+}
+
+// The icon for what an app keeps: photos, music, documents...
+function bulkIcon(what) {
+  return { photos: 'image', music: 'music', documents: 'file-text', downloads: 'download', backups: 'archive', models: 'boxes',
+    recordings: 'film', videos: 'film', movies: 'film', books: 'book-open', audiobooks: 'book-open', games: 'disc-3' }[what] || 'folder';
 }

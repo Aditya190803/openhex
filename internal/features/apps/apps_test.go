@@ -723,3 +723,139 @@ func TestInstallSheet(t *testing.T) {
 		t.Errorf("mealie base url should follow the port: %v", v)
 	}
 }
+
+func TestDrivesAndLimits(t *testing.T) {
+	a := testkit.Start(t)
+	f := a.Fake
+	// Two pools: tank (big disks) and fast (two SSDs), apps not set up yet.
+	f.Mu.Lock()
+	tank, fast := "tank", "fast"
+	f.Disks = append(f.Disks,
+		&fake.Disk{Identifier: "{serial}SSD1", Name: "nvme1n1", Devname: "/dev/nvme1n1", Serial: "SSD1", Size: 1 << 40, Type: "SSD", Bus: "NVME"},
+		&fake.Disk{Identifier: "{serial}SSD2", Name: "nvme2n1", Devname: "/dev/nvme2n1", Serial: "SSD2", Size: 1 << 40, Type: "SSD", Bus: "NVME"})
+	f.Pools = append(f.Pools,
+		&fake.Pool{ID: f.NextID("pool"), Name: tank, Data: []fake.Vdev{{Type: "RAIDZ1", Disks: []string{"sda", "sdb", "sdc"}}}},
+		&fake.Pool{ID: f.NextID("pool"), Name: fast, Data: []fake.Vdev{{Type: "MIRROR", Disks: []string{"nvme1n1", "nvme2n1"}}}})
+	for _, d := range []string{"sda", "sdb", "sdc"} {
+		f.FindDisk(d).Pool = &tank
+	}
+	f.FindDisk("nvme1n1").Pool, f.FindDisk("nvme2n1").Pool = &fast, &fast
+	for _, d := range []string{"tank", "fast", "tank/Photos"} {
+		f.Datasets = append(f.Datasets, &fake.Dataset{ID: d, Pool: d[:4], ShareType: "SMB", Props: map[string]string{}})
+	}
+	f.Mu.Unlock()
+
+	type planReply struct {
+		Plan struct {
+			Pool      string `json:"pool"`
+			NeedsPool bool   `json:"needs_pool"`
+			Why       string `json:"why"`
+			Pools     []struct {
+				Name string `json:"name"`
+				Kind string `json:"kind"`
+				Free int64  `json:"free"`
+			} `json:"pools"`
+			Bulk *struct {
+				Slots    []string `json:"slots"`
+				Question string   `json:"question"`
+				Pool     string   `json:"pool"`
+			} `json:"bulk"`
+			Resources *struct {
+				CPUs      int `json:"cpus"`
+				Memory    int `json:"memory"`
+				NASCores  int `json:"nas_cores"`
+				NASMemory int `json:"nas_memory"`
+			} `json:"resources"`
+		} `json:"plan"`
+	}
+	var s planReply
+	a.Get("/api/apps/catalog/immich", &s)
+	p := s.Plan
+	if !p.NeedsPool || p.Pool != "fast" || !strings.Contains(p.Why, "SSD") || len(p.Pools) != 2 || p.Pools[0].Kind != "SSD" || p.Pools[1].Kind != "HDD" {
+		t.Fatalf("immich plan before apps are set up: %+v", p)
+	}
+	if p.Bulk == nil || p.Bulk.Question != "Where should Immich keep your photos?" || p.Bulk.Pool != "tank" || p.Bulk.Slots[0] != "storage.data" {
+		t.Fatalf("immich photos question: %+v", p.Bulk)
+	}
+	if p.Resources == nil || p.Resources.CPUs != 2 || p.Resources.Memory != 4096 || p.Resources.NASCores != 12 || p.Resources.NASMemory != 32768 {
+		t.Fatalf("immich limits: %+v", p.Resources)
+	}
+
+	// Set apps up on fast, install Immich with its photos on tank and 4 cores.
+	var job map[string]any
+	a.Post("/api/apps/pool", map[string]any{"pool": "fast"}, &job)
+	a.WaitJob(job)
+	if code := a.Do("POST", "/api/apps/install", map[string]any{"catalog_app": "immich", "app_name": "immich",
+		"values": map[string]any{"resources.limits.cpus": 13}}, nil); code != 400 {
+		t.Errorf("13 cores on a 12-core NAS: %d", code)
+	}
+	if code := a.Do("POST", "/api/apps/install", map[string]any{"catalog_app": "immich", "app_name": "immich",
+		"storage": map[string]any{"storage.data": map[string]any{"mode": "new", "pool": "nope"}}}, nil); code != 400 {
+		t.Errorf("a pool that does not exist: %d", code)
+	}
+	var res installReply
+	a.Post("/api/apps/install", map[string]any{"catalog_app": "immich", "app_name": "immich", "pool": "fast",
+		"values":  map[string]any{"resources.limits.cpus": 4, "resources.limits.memory": 8192},
+		"storage": map[string]any{"storage.data": map[string]any{"mode": "new", "pool": "tank"}}}, &res)
+	a.WaitJob(res)
+	vals := appValues(a, "immich")
+	if get(vals, "storage.data.host_path_config.path") != "/mnt/tank/immich/data" {
+		t.Errorf("photos should be on tank: %v", get(vals, "storage.data"))
+	}
+	if v, _ := get(vals, "storage.postgres_data.host_path_config.path").(string); !strings.HasPrefix(v, "/mnt/fast/immich/") {
+		t.Errorf("the database should be on fast: %v", get(vals, "storage.postgres_data"))
+	}
+	if get(vals, "resources.limits.cpus") != float64(4) || get(vals, "resources.limits.memory") != float64(8192) {
+		t.Errorf("limits: %v", get(vals, "resources"))
+	}
+	for _, d := range []string{"tank/immich", "tank/immich/data", "fast/immich"} {
+		if dataset(a, d) == nil {
+			t.Errorf("missing folder %s", d)
+		}
+	}
+	var det struct {
+		OwnFolders string   `json:"own_folders"`
+		List       []string `json:"own_folder_list"`
+		Resources  struct {
+			CPUs     int `json:"cpus"`
+			Memory   int `json:"memory"`
+			NASCores int `json:"nas_cores"`
+		} `json:"resources"`
+	}
+	a.Get("/api/apps/installed/immich", &det)
+	if strings.Join(det.List, ",") != "fast/immich,tank/immich" || det.OwnFolders != "fast/immich and tank/immich" || det.Resources.CPUs != 4 || det.Resources.NASCores != 12 {
+		t.Errorf("installed immich: %+v", det)
+	}
+
+	// Change its memory: the rest of resources (GPU choices) stays.
+	if code := a.Do("POST", "/api/apps/installed/immich/resources", map[string]any{"cpus": 2, "memory": 64 << 10}, nil); code != 400 {
+		t.Errorf("more memory than the NAS has: %d", code)
+	}
+	a.Post("/api/apps/installed/immich/resources", map[string]any{"cpus": 2, "memory": 2048}, &job)
+	a.WaitJob(job)
+	vals = appValues(a, "immich")
+	if get(vals, "resources.limits.memory") != float64(2048) || get(vals, "resources.limits.cpus") != float64(2) || get(vals, "resources.gpus") == nil {
+		t.Errorf("after the change: %v", get(vals, "resources"))
+	}
+
+	// Move apps to tank with their data: Immich comes along.
+	if code := a.Do("PUT", "/api/apps/pool", map[string]any{"pool": "fast", "move": true}, nil); code != 409 {
+		t.Errorf("moving to the same pool: %d", code)
+	}
+	a.Put("/api/apps/pool", map[string]any{"pool": "tank", "move": true}, &job)
+	a.WaitJob(job)
+	if ov := overview(t, a); ov["immich"].Name == "" {
+		t.Errorf("immich should move along: %+v", ov)
+	}
+	// Without moving them, apps stay behind on tank and come back with it.
+	a.Put("/api/apps/pool", map[string]any{"pool": "fast", "move": false}, &job)
+	a.WaitJob(job)
+	if ov := overview(t, a); len(ov) != 0 {
+		t.Errorf("apps left on tank should not be listed: %+v", ov)
+	}
+	a.Put("/api/apps/pool", map[string]any{"pool": "tank"}, &job)
+	a.WaitJob(job)
+	if ov := overview(t, a); ov["immich"].Name == "" {
+		t.Errorf("immich should be back: %+v", ov)
+	}
+}

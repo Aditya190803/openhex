@@ -243,16 +243,38 @@ dialog.modal.apps-sheet > .apps-sheet-form > .actions { position: sticky; bottom
 .apps-sheet-foot > .ghost { margin-left: -12px; }
 .apps-sheet-foot > .primary { min-width: 96px; }
 
-/* what will happen: inset rows, icon then words */
-.apps-plan { list-style: none; margin: 0; padding: 4px 16px; background: var(--panel-2); border-radius: 10px; display: grid; }
-.apps-plan > li { display: flex; gap: 12px; align-items: flex-start; padding: 10px 0; font-size: 13px; line-height: 20px; color: var(--text-2); min-width: 0; }
-.apps-plan > li + li { border-top: 1px solid var(--line); }
-.apps-plan > li > .ico { width: 16px; height: 16px; margin-top: 2px; color: var(--muted); flex: none; }
-.apps-plan > li > span { min-width: 0; overflow-wrap: anywhere; }
-.apps-plan strong { font-weight: 500; color: var(--text); }
-.apps-plan .apps-mono { font-size: 12px; color: var(--text); }
-.apps-plan-pick { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.apps-plan-pick select { width: auto; min-width: 8rem; height: 28px; }
+/* what will happen: inset rows, icon then words; a row that is a choice
+   has its control (a pool, a folder, Edit) at the right, already set */
+.apps-plan { list-style: none; margin: 0; padding: 0 16px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; display: grid; }
+.apps-choice { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; grid-template-areas: "ico text ctl" ". more more";
+  column-gap: 12px; align-items: center; min-height: 52px; padding: 12px 0; min-width: 0; }
+.apps-choice.stacked { grid-template-areas: "ico text text" ". ctl ctl" ". sub sub"; row-gap: 8px; }
+.apps-choice + .apps-choice { border-top: 1px solid var(--line); }
+.apps-choice > .ico { grid-area: ico; width: 16px; height: 16px; color: var(--muted); align-self: start; margin-top: 2px; }
+.apps-choice-text { grid-area: text; display: grid; gap: 2px; min-width: 0; }
+.apps-choice-title { font-size: 13px; line-height: 20px; font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
+.apps-choice-title strong { font-weight: 600; }
+.apps-choice-sub { font-size: 12px; line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
+.apps-choice-sub:empty { display: none; }
+.apps-choice > .apps-choice-sub { grid-area: sub; margin-top: -2px; }
+.apps-choice .apps-mono { font-size: 12px; }
+.apps-choice-line { font-size: 13px; line-height: 20px; color: var(--text-2); overflow-wrap: anywhere; }
+.apps-choice-line .apps-mono { color: var(--text); }
+.apps-choice-ctl { grid-area: ctl; display: flex; justify-content: flex-end; min-width: 0; }
+.apps-choice.stacked > .apps-choice-ctl { justify-content: flex-start; }
+.apps-choice-ctl select { width: auto; max-width: 100%; height: 32px; font-size: 13px; background-color: var(--panel); }
+.apps-choice:not(.stacked) .apps-choice-ctl select { max-width: 11rem; }
+.apps-choice-ctl > .ghost.sm { margin-right: -8px; color: var(--accent); }
+.apps-choice-more { grid-area: more; padding-top: 12px; min-width: 0; }
+.apps-choice-more[hidden] { display: none; }
+
+/* processor and memory: two selects side by side, what the NAS has under them */
+.apps-limits { display: grid; gap: 8px; min-width: 0; }
+.apps-limits-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.apps-limits-row > .field { margin: 0; }
+.apps-limits-row select { background-color: var(--panel); }
+.apps-limits-hint { margin: 0; font-size: 12px; line-height: 16px; color: var(--muted); }
+.apps-sheet-folders > li.apps-taken { opacity: .55; }
 
 /* a section of the sheet: shared folders, the questions, sign-in details */
 .apps-sheet-sec { display: grid; gap: 8px; min-width: 0; }
@@ -361,3 +383,17 @@ dialog.modal.apps-sheet > .apps-sheet-form > .actions { position: sticky; bottom
 .apps-compose { font-family: var(--mono); font-size: 13px; line-height: 20px; min-height: 20rem; }
 @media (max-width: 960px) { .apps-custom { grid-template-columns: minmax(0, 1fr); } }
 .apps-plan-sub { display: block; margin-top: 2px; font-size: 12px; line-height: 16px; color: var(--muted); }
+
+/* an installed app's details: a value with its Change button */
+.apps-kv-act { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.apps-kv-act > .ghost.sm { margin: -4px -8px -4px 0; color: var(--accent); flex: none; }
+.apps-dialog-text { margin: 0 0 16px; font-size: 14px; line-height: 20px; color: var(--text-2); }
+
+/* where apps live, and moving them */
+.apps-where .list-sub { white-space: normal; }
+.apps-move-pools { margin: 0 0 12px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.apps-move-check { margin: 4px 0 12px; }
+.apps-move-note > .notice { margin: 0; }
+dialog.modal .modal-body label.list-row.apps-pool { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 400; }
+dialog.modal .modal-body .apps-move-pools > li + li { border-top: 1px solid var(--line); }
+.apps-slot-existing > select.apps-slot-pool { min-width: 8rem; width: auto; }

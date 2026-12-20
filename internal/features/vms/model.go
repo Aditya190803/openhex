@@ -256,6 +256,7 @@ type Preset struct {
 	Help       string `json:"help"`
 	Name       string `json:"name"`
 	Cores      int    `json:"cores"`
+	MinCores   int    `json:"min_cores"`
 	MemoryMiB  int64  `json:"memory_mib"`
 	MinMemMiB  int64  `json:"min_memory_mib"`
 	DiskGiB    int    `json:"disk_gib"`
@@ -272,14 +273,98 @@ type Preset struct {
 
 var presets = []Preset{
 	{Kind: "windows", Label: "Windows desktop", Help: "Windows 10 or 11. Includes the security chip (TPM) and Secure Boot that Windows 11 asks for.",
-		Name: "Windows", Cores: 4, MemoryMiB: 8192, MinMemMiB: 4096, DiskGiB: 64, MinDiskGiB: 64, Bootloader: "UEFI", TPM: true, SecureBoot: true,
+		Name: "Windows", Cores: 4, MinCores: 2, MemoryMiB: 8192, MinMemMiB: 4096, DiskGiB: 64, MinDiskGiB: 64, Bootloader: "UEFI", TPM: true, SecureBoot: true,
 		HyperV: true, DiskBus: "AHCI", NICType: "E1000", Time: "LOCAL", Resolution: "1920x1080"},
 	{Kind: "linux", Label: "Linux", Help: "Ubuntu, Debian, Fedora, Home Assistant OS and most other Linux systems.",
-		Name: "Linux", Cores: 2, MemoryMiB: 4096, MinMemMiB: 512, DiskGiB: 32, MinDiskGiB: 8, Bootloader: "UEFI",
+		Name: "Linux", Cores: 2, MinCores: 1, MemoryMiB: 4096, MinMemMiB: 512, DiskGiB: 32, MinDiskGiB: 8, Bootloader: "UEFI",
 		DiskBus: "VIRTIO", NICType: "VIRTIO", Time: "UTC", Resolution: "1280x1024"},
 	{Kind: "other", Label: "Something else", Help: "Other systems such as BSD or older software. Uses the most compatible settings.",
-		Name: "MyVM", Cores: 2, MemoryMiB: 2048, MinMemMiB: 256, DiskGiB: 20, MinDiskGiB: 1, Bootloader: "UEFI",
+		Name: "MyVM", Cores: 2, MinCores: 1, MemoryMiB: 2048, MinMemMiB: 256, DiskGiB: 20, MinDiskGiB: 1, Bootloader: "UEFI",
 		DiskBus: "AHCI", NICType: "E1000", Time: "UTC", Resolution: "1024x768"},
+}
+
+// ---- sharing out memory and picking a pool ----
+
+// MemoryUse says how the NAS's memory is shared out, in MiB, so the size
+// controls can say what a virtual machine leaves for the NAS.
+type MemoryUse struct {
+	Known       bool  `json:"known"`
+	TotalMiB    int64 `json:"total_mib"`
+	VMsMiB      int64 `json:"vms_mib"` // other VMs that are on or start with the NAS
+	VMs         int   `json:"vms"`
+	AppsMiB     int64 `json:"apps_mib"` // memory limits of running apps
+	Apps        int   `json:"apps"`     // running apps
+	AppsNoLimit int   `json:"apps_no_limit"`
+	FloorMiB    int64 `json:"floor_mib"`    // what TrueNAS and its file cache should keep
+	SafeMaxMiB  int64 `json:"safe_max_mib"` // the most a VM can have and still leave the floor
+	HardMaxMiB  int64 `json:"hard_max_mib"` // the most OpenHex accepts (TrueNAS keeps 1 GB)
+}
+
+// NASFloorMiB is the memory TrueNAS should keep for itself and its ZFS file
+// cache: a fifth of the total, at least 4 GB and at most 8 GB.
+func NASFloorMiB(total int64) int64 {
+	f := total / 5
+	if f < 4096 {
+		f = 4096
+	}
+	if f > 8192 {
+		f = 8192
+	}
+	return f
+}
+
+// ShareMemory works out a MemoryUse from the NAS's total memory and what
+// other virtual machines and apps are set to use. total 0 means unknown.
+func ShareMemory(total, vms, apps int64) MemoryUse {
+	u := MemoryUse{TotalMiB: total, VMsMiB: vms, AppsMiB: apps}
+	if total <= 0 {
+		return u
+	}
+	u.Known = true
+	u.FloorMiB = NASFloorMiB(total)
+	u.HardMaxMiB = total - 1024
+	if u.HardMaxMiB < 256 {
+		u.HardMaxMiB = 256
+	}
+	u.SafeMaxMiB = total - u.FloorMiB - vms - apps
+	if u.SafeMaxMiB < 0 {
+		u.SafeMaxMiB = 0
+	}
+	if u.SafeMaxMiB > u.HardMaxMiB {
+		u.SafeMaxMiB = u.HardMaxMiB
+	}
+	return u
+}
+
+// DiskKind is one disk's type (HDD or SSD) and the pool it is in.
+type DiskKind struct {
+	Type string
+	Pool string
+}
+
+// PoolKinds says, per pool, "SSD" when every disk is an SSD and "HDD" when
+// every disk is a hard drive. Pools with both kinds, or unknown disks, are left out.
+func PoolKinds(disks []DiskKind) map[string]string {
+	out := map[string]string{}
+	mixed := map[string]bool{}
+	for _, d := range disks {
+		if d.Pool == "" {
+			continue
+		}
+		t := strings.ToUpper(d.Type)
+		if t != "SSD" && t != "HDD" {
+			mixed[d.Pool] = true
+			continue
+		}
+		if prev, ok := out[d.Pool]; ok && prev != t {
+			mixed[d.Pool] = true
+		}
+		out[d.Pool] = t
+	}
+	for p := range mixed {
+		delete(out, p)
+	}
+	return out
 }
 
 // Presets lists the starting points for the create wizard.
