@@ -1,7 +1,7 @@
 // /vms/<id>: one virtual machine: power, screen, size, installer disc,
-// hardware (disks, network, USB, graphics card) and the danger zone.
-import { h, mount, get, post, put, del, link, toast, action, confirmDialog, modal, field, formData, go, bytes, loading, errorBox, followJob, empty, icon, pill, pageHead, notFound } from '../../ui.js';
-import { statePill, powerButtons, memText, pickISO, enc, osLook, deviceLook, chip, tile, cardHead } from './common.js';
+// hardware (disks, network, USB, graphics card) and deleting it.
+import { h, mount, get, post, put, del, toast, action, confirmDialog, modal, field, formData, go, bytes, loading, errorBox, followJob, pageHead, notFound } from '../../ui.js';
+import { statePill, powerButtons, memText, coresText, sizeText, pickISO, enc, osLabel, deviceIcon, menu } from './common.js';
 
 export async function renderDetail(el, ctx, id) {
   let data; let screen;
@@ -12,127 +12,114 @@ export async function renderDetail(el, ctx, id) {
     ]);
   } catch (err) {
     if (err.status !== 404) throw err;
-    notFound(el, { back: { href: '/vms', label: 'Virtual machines' }, icon: 'monitor', title: 'This virtual machine does not exist', text: 'It may have been deleted.' });
+    notFound(el, { back: { href: '/vms', label: 'Virtual machines' }, title: 'This virtual machine does not exist', text: 'It may have been deleted.' });
     return;
   }
   const v = data.vm;
   const refresh = () => renderDetail(el, ctx, id);
   const run = (fn) => action(async () => { await fn(); refresh(); });
-  const look = osLook(v);
-  const state = v.running ? 'is-running' : v.paused ? 'is-paused' : 'is-off';
+  const runs = v.description || osLabel(v);
 
   const head = pageHead({
-    title: v.name, icon: look.icon, back: { href: '/vms', label: 'Virtual machines' },
+    title: v.name, back: { href: '/vms', label: 'Virtual machines' },
     badges: [statePill(v)],
-    text: [v.description ? h('span.vm-hero-desc', v.description) : null,
-      h('span.vm-chips',
-        chip('cpu', `${v.cpus} ${v.cpus === 1 ? 'core' : 'cores'}`),
-        chip('memory-stick', memText(v.memory_mib)),
-        chip('shield-check', v.firmware + (v.secure_boot ? ' · Secure Boot' : '')),
-        v.autostart ? chip('zap', 'Starts with the NAS') : null)],
+    text: runs ? `${runs}, with ${sizeText(v)}.` : `${sizeText(v)}.`,
     actions: [powerButtons(v, run, confirmDialog)],
   });
 
   const notices = [];
-  if (!data.virtualization.supported) notices.push(h('div.notice.warn', data.virtualization.message));
+  if (!data.virtualization.supported) notices.push(h('div.notice.warn', h('p', data.virtualization.message)));
   if (v.iso && !v.running) {
-    notices.push(h('div.notice.vm-install-tip', icon('lightbulb'), h('span.grow', 'To install: press Start, then Open screen and follow the installer. When it is done, eject the installer disc below.')));
+    notices.push(h('div.notice', h('p', 'To install: press Start, then Open screen and follow the installer. When it is done, eject the installer disc below.')));
   }
 
   // Screen
   let screenBody;
   if (screen.uri && v.running) {
     screenBody = [
-      h('div.vm-screen.on',
-        h('span.vm-screen-ico', icon('monitor-play')),
-        h('strong', 'The screen is ready'),
-        h('a.button.primary', { href: screen.uri, target: '_blank', rel: 'noopener noreferrer' }, 'Open screen')),
-      h('p.hint', 'The screen opens in a new tab, served by your TrueNAS box itself. The first time, your browser may warn about the NAS\'s certificate; that is expected on a home network.'),
+      h('p', 'The screen opens in a new tab, served by your TrueNAS box itself. The first time, your browser may warn about the NAS\'s certificate; that is expected on a home network.'),
+      h('div.vm-buttons', h('a.button.primary', { href: screen.uri, target: '_blank', rel: 'noopener noreferrer' }, 'Open screen')),
     ];
   } else if (screen.uri) {
-    screenBody = h('div.vm-screen', h('span.vm-screen-ico', icon('power')), h('span.muted', 'Start the virtual machine to see its screen here.'));
+    screenBody = h('p.muted', 'Start the virtual machine to see its screen. It opens in a new browser tab.');
   } else {
-    screenBody = h('div.vm-screen', h('span.vm-screen-ico', icon('monitor')),
-      h('span.muted', screen.error || 'This virtual machine has no screen in the browser.'),
-      !v.has_display ? h('button.small', { type: 'button', onclick: run(async () => { await post(`/api/vms/${v.id}/devices`, { kind: 'display' }); toast('Screen added.'); }) }, icon('plus'), 'Add a screen') : null);
+    screenBody = [h('p.muted', screen.error || 'This virtual machine has no screen in the browser.'),
+      !v.has_display ? h('div.vm-buttons', h('button', { type: 'button', onclick: run(async () => { await post(`/api/vms/${v.id}/devices`, { kind: 'display' }); toast('Screen added.'); }) }, 'Add a screen')) : null];
   }
-  const screenCard = h('section.card.vm-section', cardHead('monitor-play', 'violet', 'Screen'), screenBody);
+  const screenSection = h('section.vm-section', h('h2', 'Screen'), screenBody);
 
   // Size and start-up
-  const yesNo = (b) => h('span.vm-yn' + (b ? '.yes' : ''), icon(b ? 'check' : 'x'), b ? 'Yes' : 'No');
-  const sizeCard = h('section.card.vm-section',
-    cardHead('sliders-horizontal', 'accent', 'Size and start-up',
-      h('button.small', { type: 'button', onclick: () => editDialog(v, data.host, refresh) }, icon('pencil'), 'Change')),
-    h('dl.kv.vm-kv',
-      h('dt', icon('cpu'), 'Processor'), h('dd', `${v.cpus} ${v.cpus === 1 ? 'core' : 'cores'}`),
-      h('dt', icon('memory-stick'), 'Memory'), h('dd', memText(v.memory_mib)),
-      h('dt', icon('zap'), 'Starts with the NAS'), h('dd', yesNo(v.autostart)),
-      h('dt', icon('shield-check'), 'Firmware'), h('dd', v.firmware + (v.secure_boot ? ' with Secure Boot' : '')),
-      h('dt', icon('key-round'), 'Security chip (TPM)'), h('dd', yesNo(v.tpm))),
-    v.running || v.paused ? h('p.hint.vm-foot-hint', icon('info'), 'Changes to processor and memory take effect the next time it starts.') : null);
+  const yesNo = (b) => (b ? 'Yes' : 'No');
+  const sizeSection = h('section.vm-section',
+    sectionHead('Size and start-up', h('button.small', { type: 'button', onclick: () => editDialog(v, data.host, refresh) }, 'Change')),
+    h('div.card.vm-panel',
+      h('dl.vm-facts',
+        h('dt', 'Processor'), h('dd', coresText(v.cpus)),
+        h('dt', 'Memory'), h('dd', memText(v.memory_mib)),
+        h('dt', 'Starts with the NAS'), h('dd', yesNo(v.autostart)),
+        h('dt', 'Firmware'), h('dd', v.firmware + (v.secure_boot ? ' with Secure Boot' : '')),
+        h('dt', 'Security chip (TPM)'), h('dd', yesNo(v.tpm)))),
+    v.running || v.paused ? h('p.vm-note', 'Changes to processor and memory take effect the next time it starts.') : null);
 
   // Installer disc
   const cd = data.devices.find((d) => d.kind === 'cdrom');
-  const insert = (label, msg) => h('button' + (cd ? '.small' : '.small.primary'), { type: 'button', onclick: run(async () => {
+  const insert = (label, msg) => h('button.small', { type: 'button', onclick: run(async () => {
     const p = await pickISO();
     if (!p) return;
     await post(`/api/vms/${v.id}/devices`, { kind: 'cdrom', iso: p });
     toast(msg);
-  }) }, icon(cd ? 'refresh-cw' : 'disc-3'), label);
-  const discCard = h('section.card.vm-section',
-    cardHead('disc-3', 'violet', 'Installer disc', cd ? pill('Inserted', 'info') : null),
-    cd ? h('div.vm-disc',
-      h('span.vm-disc-ico', icon('disc-3')),
-      h('div.vm-row-text.grow', h('span.vm-disc-label', 'Inserted: '), h('code', cd.path)),
-      h('div.vm-row-actions',
-        h('button.small', { type: 'button', onclick: run(async () => {
-          const ok = await confirmDialog({ title: 'Eject the installer disc?', text: 'Do this once the system is installed, so the virtual machine starts from its own disk. The installer file stays in its shared folder.', confirm: 'Eject' });
-          if (!ok) return;
-          await del(`/api/vms/${v.id}/devices/${cd.id}`);
-          toast('Installer disc ejected.');
-        }) }, icon('arrow-up-from-line'), 'Eject'),
-        insert('Change disc', 'Installer disc changed.')))
-      : h('div.vm-disc.empty-disc',
-        h('span.vm-disc-ico', icon('disc-3')),
-        h('span.grow.muted', 'No disc inserted. The virtual machine starts from its own disk.'),
-        insert('Insert installer disc', 'Installer disc inserted. It is used the next time the virtual machine starts.')));
+  }) }, label);
+  const discSection = h('section.vm-section',
+    h('h2', 'Installer disc'),
+    h('div.card.vm-panel', h('ul.list.vm-list', cd
+      ? h('li.vm-item',
+        h('span.vm-row-ico', deviceIcon('cdrom')),
+        h('div.vm-item-main', h('code.vm-path', cd.path),
+          h('span.vm-item-sub', 'Inserted. Eject it once the system is installed, so the virtual machine starts from its own disk.')),
+        h('span.vm-item-act',
+          insert('Change disc', 'Installer disc changed.'),
+          h('button.small', { type: 'button', onclick: run(async () => {
+            const ok = await confirmDialog({ title: 'Eject the installer disc?', text: 'Do this once the system is installed, so the virtual machine starts from its own disk. The installer file stays in its shared folder.', confirm: 'Eject' });
+            if (!ok) return;
+            await del(`/api/vms/${v.id}/devices/${cd.id}`);
+            toast('Installer disc ejected.');
+          }) }, 'Eject')))
+      : h('li.vm-item',
+        h('span.vm-row-ico', deviceIcon('cdrom')),
+        h('div.vm-item-main', h('span.vm-item-name', 'No disc inserted'),
+          h('span.vm-item-sub', 'The virtual machine starts from its own disk.')),
+        h('span.vm-item-act', insert('Insert installer disc', 'Installer disc inserted. It is used the next time the virtual machine starts.'))))));
 
   // Hardware
   const others = data.devices.filter((d) => d.kind !== 'cdrom');
-  const addTile = (kind, name, label) => h('button.vm-add-tile', { type: 'button', onclick: () => addDialog(v, kind, refresh) }, icon(name), label);
-  const hwCard = h('section.card.vm-section',
-    cardHead('microchip', 'teal', 'Hardware', h('span.count-badge', String(others.length))),
-    others.length ? h('ul.list.vm-rows.vm-devices', others.map((d) => {
-      const [name, tone] = deviceLook(d.kind);
-      return h('li',
-        tile(name, tone),
-        h('span.grow.vm-row-text', h('strong', d.title), h('span.hint', d.detail, d.size ? ` · ${bytes(d.size)}` : '')),
-        h('button.small.ghost.vm-remove', { type: 'button', onclick: () => removeDevice(v, d, refresh) }, icon('trash-2'), 'Remove'));
-    }))
-      : h('div.vm-none', icon('microchip'), h('span', 'No hardware yet.')),
-    h('h3.vm-sub', 'Add hardware'),
-    h('div.vm-add',
-      addTile('disk', 'hard-drive', 'Add a disk'),
-      addTile('nic', 'network', 'Add a network connection'),
-      addTile('usb', 'usb', 'Add a USB device'),
-      addTile('gpu', 'monitor-cog', 'Add a graphics card'),
-      addTile('pci', 'microchip', 'Add another PCI device')),
-    v.running ? h('p.hint.vm-foot-hint', icon('info'), 'Hardware changes take effect the next time the virtual machine starts.') : null);
+  const add = (kind) => [ADD[kind].title, () => addDialog(v, kind, refresh)];
+  const hwSection = h('section.vm-section',
+    sectionHead('Hardware', menu('Add hardware', [add('disk'), add('nic'), add('usb'), add('gpu'), add('pci')], { small: true })),
+    others.length ? h('div.card.vm-panel', h('ul.list.vm-list', others.map((d) => h('li.vm-item',
+      h('span.vm-row-ico', deviceIcon(d.kind)),
+      h('div.vm-item-main', h('span.vm-item-name', d.title), h('span.vm-item-sub', d.detail)),
+      d.size ? h('span.vm-item-size', bytes(d.size)) : null,
+      h('span.vm-item-act', h('button.small', { type: 'button', onclick: () => removeDevice(v, d, refresh) }, 'Remove'))))))
+      : h('p.muted', 'There is no hardware yet. Add a disk to install a system on.'),
+    v.running ? h('p.vm-note', 'Hardware changes take effect the next time the virtual machine starts.') : null);
 
-  const danger = h('section.card.danger-zone.vm-danger',
-    cardHead('triangle-alert', 'bad', 'Danger zone'),
-    h('div.vm-danger-row',
-      h('div', h('strong', 'Delete this virtual machine'),
-        h('p.muted', 'Removes the virtual machine. You choose whether its disks, with everything installed on them, are erased too.')),
-      h('button.danger', { type: 'button', onclick: action(() => deleteFlow(v)) }, icon('trash-2'), 'Delete')));
+  const danger = h('section.vm-section.vm-danger',
+    h('h2', 'Delete this virtual machine'),
+    h('p.muted', 'Removes the virtual machine. You choose whether its disks, with everything installed on them, are erased too.'),
+    h('div.vm-buttons', h('button.vm-delete', { type: 'button', onclick: action(() => deleteFlow(v)) }, 'Delete')));
 
-  mount(el, head, notices, h('div.vm-cols', screenCard, sizeCard), discCard, hwCard, danger);
+  mount(el, head, notices, screenSection, sizeSection, discSection, hwSection, danger);
 }
 
-// A radio choice drawn as a card with an icon tile.
-function option(name, value, checked, onchange, ico, tone, title, help) {
+// A section heading with an action at its right.
+function sectionHead(title, ...right) {
+  return h('div.vm-section-head', h('h2', title), right.length ? h('div.vm-section-act', right) : null);
+}
+
+// A radio choice with a title and a line of help.
+function option(name, value, checked, onchange, title, help) {
   return h('label.choice.vm-opt', h('input', { type: 'radio', name, value, checked, onchange }),
-    tile(ico, tone), h('span.vm-opt-text', h('strong', title), h('span.hint', help)));
+    h('span.vm-opt-text', h('strong', title), h('span.hint', help)));
 }
 
 function editDialog(v, host, refresh) {
@@ -143,10 +130,10 @@ function editDialog(v, host, refresh) {
         host.memory_mib ? `Your NAS has ${memText(host.memory_mib)} in total.` : null)),
     field('Description', h('input', { name: 'description', value: v.description || '', maxlength: 250 })),
     h('label.check', h('input', { name: 'autostart', type: 'checkbox', checked: v.autostart }), h('span', 'Start whenever the NAS starts')));
-  const dlg = modal({ title: `Change ${v.name}`, body: form, actions: [{ label: 'Save', primary: true, onclick: async () => {
+  const dlg = modal({ title: `Change ${v.name}`, body: form, actions: [{ label: 'Save changes', primary: true, onclick: async () => {
     const f = formData(form);
     await put(`/api/vms/${v.id}`, { cores: f.cores, memory_mib: Math.round(f.memory * 1024), autostart: f.autostart, description: f.description });
-    toast('Saved.');
+    toast('Changes saved.');
     refresh();
   } }] });
   dlg.el.classList.add('vm-dialog');
@@ -160,8 +147,8 @@ async function removeDevice(v, d, refresh) {
         let done = false;
         const body = [
           h('p', 'What should happen to the data on ', h('code', d.zvol), '?'),
-          option('mode', 'keep', true, () => { mode = 'keep'; }, 'unplug', 'accent', 'Keep the data', 'Only unplugs the disk. It stays in the pool and still takes up space.'),
-          option('mode', 'erase', false, () => { mode = 'erase'; }, 'trash-2', 'bad', 'Erase the disk', 'Deletes everything on it for good and frees the space.'),
+          option('mode', 'keep', true, () => { mode = 'keep'; }, 'Keep the data', 'Only unplugs the disk. It stays in the pool and still takes up space.'),
+          option('mode', 'erase', false, () => { mode = 'erase'; }, 'Erase the disk', 'Deletes everything on it for good and frees the space.'),
         ];
         const dlg = modal({ title: 'Remove this disk?', body, actions: [{ label: 'Next', primary: true, onclick: () => { done = true; resolve(mode); } }] });
         dlg.el.classList.add('vm-dialog');
@@ -235,15 +222,14 @@ function addDialog(v, kind, refresh) {
       if (kind !== 'usb' && !pt.iommu) {
         parts.push(h('p.notice.warn', 'Device pass-through is turned off on this NAS. Turn on IOMMU (called VT-d on Intel and AMD-Vi on AMD) in the computer\'s BIOS settings, then restart the NAS.'));
       }
-      if (!list.length) parts.push(h('div.vm-none', icon(kind === 'usb' ? 'usb' : 'microchip'), h('span', kind === 'usb' ? 'No USB devices are plugged into the NAS.' : 'No such devices were found.')));
-      const [ico, tone] = deviceLook(kind === 'gpu' ? 'display' : kind);
+      if (!list.length) parts.push(h('p.muted', kind === 'usb' ? 'No USB devices are plugged into the NAS.' : 'No such devices were found.'));
       parts.push(h('ul.list.vm-pass', list.map((c) => h('li' + (c.available ? '' : '.vm-unavailable'),
         h('label.vm-pass-pick', h('input', { type: 'radio', name: 'dev', value: c.id, disabled: !c.available, onchange: () => { pickValue = c.id; } }),
-          tile(c.available ? (kind === 'gpu' ? 'monitor-cog' : ico) : 'lock', c.available ? tone : ''),
-          h('span.vm-pass-text', h('strong', c.name), h('span.hint.vm-mono', c.id, c.group ? ` · group ${c.group}` : ''),
-            c.problem ? h('span.vm-problem', icon('shield-alert'), c.problem) : h('span.vm-warning', icon('info'), c.warning)))))));
+          h('span.vm-pass-text', h('strong', c.name),
+            h('span.vm-mono', c.group ? `${c.id}, group ${c.group}` : c.id),
+            c.problem ? h('span.vm-problem', c.problem) : h('span.hint', c.warning)))))));
       if (kind === 'gpu' && list.length) {
-        parts.push(h('p.hint.vm-foot-hint', icon('lightbulb'), 'Tip: a graphics card often comes with a sound part in the same group. Add that too so HDMI sound works.'));
+        parts.push(h('p.hint', 'A graphics card often comes with a sound part in the same group. Add that too so HDMI sound works.'));
       }
     }
     mount(body, parts);
@@ -257,8 +243,8 @@ async function deleteFlow(v) {
     let done = false;
     const body = [
       h('p', `What should happen to ${v.name}'s disks?`),
-      option('disks', 'keep', true, () => { erase = false; }, 'hard-drive', 'accent', 'Keep the disks', 'They stay in the pool, so you can attach them to a new virtual machine later. They keep taking up space.'),
-      option('disks', 'erase', false, () => { erase = true; }, 'trash-2', 'bad', 'Erase the disks too', 'Everything installed inside the virtual machine is deleted for good and the space is freed.'),
+      option('disks', 'keep', true, () => { erase = false; }, 'Keep the disks', 'They stay in the pool, so you can attach them to a new virtual machine later. They keep taking up space.'),
+      option('disks', 'erase', false, () => { erase = true; }, 'Erase the disks too', 'Everything installed inside the virtual machine is deleted for good and the space is freed.'),
     ];
     const dlg = modal({ title: `Delete ${v.name}?`, body, actions: [{ label: 'Next', primary: true, onclick: () => { done = true; resolve(true); } }] });
     dlg.el.classList.add('vm-dialog');
@@ -272,6 +258,6 @@ async function deleteFlow(v) {
   });
   if (!ok) return;
   await followJob(await del(`/api/vms/${v.id}`, { confirm: v.name, delete_disks: erase }), `Deleting ${v.name}…`);
-  toast(`${v.name} was deleted.`);
+  toast(`${v.name} deleted.`);
   go('/vms');
 }

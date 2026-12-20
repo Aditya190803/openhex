@@ -1,7 +1,7 @@
 // Live usage per app (CPU, memory, network) from GET /api/apps/usage, which
-// OpenHex reads from TrueNAS's app.stats events. Small numbers with a line on
-// the app cards, and a chart on an app's own page.
-import { h, get, bytes, num, icon } from '../../ui.js';
+// OpenHex reads from TrueNAS's app.stats events. Plain numbers in the app list,
+// and on an app's own page a chart per measure with labelled values and times.
+import { h, get, bytes, num, dateTime } from '../../ui.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}, ...kids) => {
@@ -17,7 +17,7 @@ export const rateText = (v) => `${bytes(v || 0)}/s`;
 
 // Recent samples per app, kept across re-renders: name -> [[unix, cpu, mem, in, out]].
 const recent = new Map();
-const KEEP = 40;
+const KEEP = 200;
 function remember(name, sample) {
   const list = recent.get(name) || [];
   if (!list.length || list[list.length - 1][0] < sample[0]) list.push(sample);
@@ -54,81 +54,80 @@ export function watchUsage(anchor, onData, { app = null, ms = 2500 } = {}) {
 
 export const historyOf = (name) => recent.get(name) || [];
 
-// A small line chart. set(values, max) redraws it; values are drawn from
-// left to right, newest last, scaled to max (or the largest value).
-export function lineChart(cls = '', { w = 120, h: ht = 32, keep = KEEP, min = keep } = {}) {
-  const base = svg('line', { x1: '0', x2: String(w), y1: String(ht - .5), y2: String(ht - .5), class: 'apps-chart-base' });
-  const line = svg('path', { fill: 'none', class: 'apps-chart-line', 'vector-effect': 'non-scaling-stroke' });
-  const el = svg('svg', { viewBox: `0 0 ${w} ${ht}`, preserveAspectRatio: 'none', class: 'apps-chart ' + cls, 'aria-hidden': 'true' }, base, line);
+// The smallest round number at or above v: 1, 2, 2.5, 5 times a power of ten.
+function niceMax(v) {
+  if (!(v > 0)) return 1;
+  const p = 10 ** Math.floor(Math.log10(v));
+  for (const m of [1, 2, 2.5, 5, 10]) if (v <= m * p) return m * p;
+  return 10 * p;
+}
+
+const WINDOW = 300; // seconds shown: the last five minutes
+const W = 600;
+const H = 120;
+
+// One measure over the last five minutes: values on the left, times below.
+function chart(label, fmt, floor) {
+  const line = svg('path', { class: 'apps-chart-line', fill: 'none', 'vector-effect': 'non-scaling-stroke' });
+  const grid = [0, .5, 1].map((f) => svg('line', { x1: '0', x2: String(W), y1: String(H - f * H), y2: String(H - f * H),
+    class: f === 0 ? 'apps-chart-base' : 'apps-chart-grid', 'vector-effect': 'non-scaling-stroke' }));
+  const plot = svg('svg', { viewBox: `0 -2 ${W} ${H + 4}`, preserveAspectRatio: 'none', class: 'apps-chart', 'aria-hidden': 'true' }, ...grid, line);
+  const yTop = h('span');
+  const yMid = h('span');
+  const yZero = h('span', '0');
+  const xs = [h('span'), h('span'), h('span')];
+  const now = h('strong.apps-measure-now', '–');
+  const peak = h('span.apps-measure-peak');
+  const fig = h('figure.apps-measure', { 'aria-label': label },
+    h('figcaption', h('h3', label), h('p.apps-measure-val', now, peak)),
+    h('div.apps-chart-box',
+      h('div.apps-chart-y', yTop, yMid, yZero),
+      plot,
+      h('div.apps-chart-x', xs)));
   return {
-    el,
-    set(values, max) {
-      const vs = values.slice(-keep);
-      if (vs.length < 2) { line.setAttribute('d', ''); return; }
-      const top = Math.max(max || 0, ...vs, 1e-9) * 1.12;
-      // Spread few points over the width until there are `min` of them.
-      const step = w / (Math.max(vs.length, Math.min(min, keep)) - 1);
-      const x0 = w - (vs.length - 1) * step;
-      line.setAttribute('d', vs.map((v, i) => `${i ? 'L' : 'M'}${(x0 + i * step).toFixed(1)},${(ht - 1.5 - (v / top) * (ht - 4)).toFixed(1)}`).join(''));
+    el: fig,
+    set(points) {
+      // points: [[unix, value], ...], oldest first
+      if (!points.length) { now.textContent = '–'; peak.textContent = ''; line.setAttribute('d', ''); return; }
+      const end = points[points.length - 1][0];
+      const start = end - WINDOW;
+      const shown = points.filter((p) => p[0] >= start);
+      const top = niceMax(Math.max(floor, ...shown.map((p) => p[1])));
+      yTop.textContent = fmt(top);
+      yMid.textContent = fmt(top / 2);
+      xs[0].textContent = dateTime(start, 'time');
+      xs[1].textContent = dateTime(start + WINDOW / 2, 'time');
+      xs[2].textContent = dateTime(end, 'time');
+      now.textContent = fmt(shown[shown.length - 1][1]);
+      const max = Math.max(...shown.map((p) => p[1]));
+      peak.textContent = shown.length > 3 ? ` now, highest ${fmt(max)}` : ' now';
+      line.setAttribute('d', shown.length < 2 ? '' : shown.map((p, i) =>
+        `${i ? 'L' : 'M'}${(((p[0] - start) / WINDOW) * W).toFixed(1)},${(H - (p[1] / top) * H).toFixed(1)}`).join(''));
     },
   };
 }
 
-// CPU and memory of one app for its card: two numbers, each with a small line.
-export function usageStrip(name) {
-  const cpuVal = h('strong.apps-use-val', '–');
-  const memVal = h('strong.apps-use-val', '–');
-  const cpuLine = lineChart('', { w: 96, h: 22, keep: 30, min: 8 });
-  const memLine = lineChart('', { w: 96, h: 22, keep: 30, min: 8 });
-  const cell = (ic, label, val, chart) => h('div.apps-use',
-    h('div.apps-use-top', h('span.apps-use-label', icon(ic), label), val), chart.el);
-  const el = h('div.apps-usage', { 'aria-label': 'Live usage' },
-    cell('cpu', 'CPU', cpuVal, cpuLine), cell('memory-stick', 'Memory', memVal, memLine));
-  const update = (u) => {
-    if (!u) { cpuVal.textContent = '–'; memVal.textContent = '–'; return; }
-    cpuVal.textContent = cpuText(u.cpu);
-    memVal.textContent = memText(u.memory);
-    const hist = historyOf(name);
-    cpuLine.set(hist.map((s) => s[1]), 2);
-    memLine.set(hist.map((s) => s[2]));
-  };
-  return { el, update };
-}
-
-// The "Live usage" card body on an app's page: current CPU, memory and
-// network with a chart of the last few minutes each.
+// The usage section body on an app's page: CPU, memory and network, each a
+// labelled chart of the last five minutes, and a line on where the numbers come from.
 export function usagePanel(name) {
-  const mk = (ic, label, sub) => {
-    const val = h('div.apps-live-val', '–');
-    const note = h('div.apps-live-note', sub);
-    const chart = lineChart('', { w: 300, h: 72, keep: 150, min: 12 });
-    return { val, note, chart, el: h('div.apps-live', h('div.apps-live-label', icon(ic), label), val, note, chart.el) };
-  };
-  const cpu = mk('cpu', 'CPU', 'of the whole NAS');
-  const mem = mk('memory-stick', 'Memory', 'in use now');
-  const net = mk('network', 'Network', 'in and out');
-  const status = h('p.hint.apps-live-status', 'Reading live numbers from TrueNAS…');
-  const el = h('div.apps-live-body', h('div.apps-live-grid', cpu.el, mem.el, net.el), status);
+  const cpu = chart('CPU', cpuText, 1);
+  const mem = chart('Memory', (v) => (v ? bytes(v) : '0'), 1e6);
+  const net = chart('Network, in and out', rateText, 1e3);
+  const status = h('p.hint.apps-usage-status', 'Reading live numbers from TrueNAS…');
+  const el = h('div.apps-usage', h('div.card.apps-measures', cpu.el, mem.el, net.el), status);
   const update = (r) => {
     const u = (r.apps || []).find((x) => x.name === name);
     if (r.source === 'unavailable') {
       status.textContent = r.reason || 'TrueNAS is not sending live numbers right now.';
-      status.classList.add('warn');
     } else {
-      status.classList.remove('warn');
-      status.textContent = u ? 'Updated every few seconds. The charts show the last five minutes.' : 'TrueNAS has not reported numbers for this app yet.';
+      status.textContent = u ? 'The last five minutes, updated every few seconds. CPU is a share of the whole NAS.'
+        : 'TrueNAS has not reported numbers for this app yet.';
     }
     if (!u) return;
     const hist = historyOf(name);
-    cpu.val.textContent = cpuText(u.cpu);
-    mem.val.textContent = memText(u.memory);
-    net.val.textContent = rateText((u.net_in || 0) + (u.net_out || 0));
-    net.note.textContent = `${rateText(u.net_in)} in · ${rateText(u.net_out)} out`;
-    const peak = Math.max(0, ...hist.map((s) => s[1]));
-    cpu.note.textContent = hist.length > 3 ? `of the whole NAS · peak ${cpuText(peak)}` : 'of the whole NAS';
-    cpu.chart.set(hist.map((s) => s[1]), 2);
-    mem.chart.set(hist.map((s) => s[2]));
-    net.chart.set(hist.map((s) => (s[3] || 0) + (s[4] || 0)));
+    cpu.set(hist.map((s) => [s[0], s[1]]));
+    mem.set(hist.map((s) => [s[0], s[2]]));
+    net.set(hist.map((s) => [s[0], (s[3] || 0) + (s[4] || 0)]));
   };
   return { el, update };
 }

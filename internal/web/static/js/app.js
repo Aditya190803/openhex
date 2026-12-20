@@ -1,9 +1,9 @@
 // OpenHex shell: sign-in, navigation, page routing, live updates and the
 // connection state. The frame (sidebar, phone bars) is built once after
 // sign-in; navigating only swaps the content area.
-import { h, mount, api, get, post, go, toast, errorBox, skeleton, prefs, busy, tasksRunning, muteToasts, localGet, localSet, icon } from './ui.js';
+import { h, mount, api, get, post, go, toast, errorBox, skeleton, prefs, busy, tasksRunning, muteToasts, localGet, localSet } from './ui.js';
 import pages from './pages/index.js';
-import { buildShell, popupOpen } from './shell/layout.js';
+import { buildShell, popupOpen, logoMark } from './shell/layout.js';
 import { openSearch, searchOpen } from './shell/search.js';
 import { onboard, tourOpen } from './shell/tour.js';
 import { applyTheme } from './shell/theme.js';
@@ -58,10 +58,10 @@ function ctxFor() {
   return { parts: route.parts, meta, path: route.path, refresh: () => refresh() };
 }
 
-// Skeleton shape by page: lists for list-like pages, cards elsewhere.
+// Skeleton shape by page: a bare list for list pages, a head and sections elsewhere.
 function skeletonFor(r) {
   if (r.parts.length) return 'page';
-  return ({ '/people': 'list', '/shares': 'list', '/vms': 'list', '/activity': 'list', '/help': 'cards' })[r.page.path] || 'page';
+  return ({ '/people': 'list', '/shares': 'list', '/vms': 'list', '/activity': 'list' })[r.page.path] || 'page';
 }
 
 const scrolls = new Map();
@@ -86,7 +86,7 @@ async function navigate({ pop = false, initial = false } = {}) {
   const gen = ++navGen;
   dirty = false;
   shell.setCurrent(route.path, route.page);
-  document.title = route.page.path === '/' ? 'OpenHex' : `${route.page.title} · OpenHex`;
+  document.title = route.page.path === '/' ? 'OpenHex' : `${route.page.title} – OpenHex`;
   const content = h('main#content', { tabindex: '-1' }, skeleton(skeletonFor(route)));
   shell.content.replaceWith(content);
   if (!pop) window.scrollTo(0, 0);
@@ -97,10 +97,10 @@ async function navigate({ pop = false, initial = false } = {}) {
   } catch (err) {
     if (gen === navGen) mount(content, errorBox(err, () => navigate()));
   }
-  // A more specific title from the page's own heading, e.g. "sda · Storage · OpenHex".
+  // A more specific title from the page's own heading, e.g. "sda · Storage – OpenHex".
   const h1 = gen === navGen && content.querySelector('h1');
   const name = h1 && h1.textContent.trim();
-  if (name && route.parts.length && name !== route.page.title && name.length < 60) document.title = `${name} · ${route.page.title} · OpenHex`;
+  if (name && route.parts.length && name !== route.page.title && name.length < 60) document.title = `${name} – ${route.page.title} – OpenHex`;
   if (pop && gen === navGen) {
     const y = scrolls.get(lastKey) || 0;
     requestAnimationFrame(() => window.scrollTo(0, y));
@@ -245,7 +245,7 @@ function cameBack() {
   retryTimer = null;
   if (!shell || !meta.user) return;
   shell.setConnection('online');
-  toast('Connected to your NAS again.', 'ok');
+  toast('Connected to your NAS again');
   scheduleLive(300);
 }
 
@@ -294,10 +294,19 @@ function signedOutNotice() {
         : 'Your session ended, perhaps after a long time without use. Sign in again to carry on where you were.')));
 }
 
-function renderLogin() {
-  document.title = 'Sign in · OpenHex';
-  window.scrollTo(0, 0);
+// The sign-in and two-step pages share one frame: the wordmark, a form in a
+// panel, and one line about where OpenHex runs.
+function loginFrame(form) {
   root.className = 'login-page';
+  mount(root, h('main.login-wrap',
+    h('div.login-brand', logoMark(), h('span', 'OpenHex')),
+    form,
+    h('p.login-note', 'OpenHex runs on your own network and never contacts an online service.')));
+}
+
+function renderLogin() {
+  document.title = 'Sign in – OpenHex';
+  window.scrollTo(0, 0);
   const lastUser = localGet('openhex.lastUser', '');
   const user = h('input', { name: 'username', autocomplete: 'username', required: true, value: meta.demo ? 'truenas_admin' : (signedOutWhy && lastUser) || '' });
   const pass = h('input', { name: 'password', type: 'password', autocomplete: 'current-password', required: true });
@@ -308,8 +317,8 @@ function renderLogin() {
       servers.map((n) => h('option', { value: n, selected: n === last }, n)))
     : null;
   const msg = h('p.error', { role: 'alert' });
-  const btn = h('button.primary', { type: 'submit' }, 'Sign in', icon('arrow-right'));
-  const form = h('form.card.login', { onsubmit: async (e) => {
+  const btn = h('button.primary', { type: 'submit' }, 'Sign in');
+  const form = h('form.login-form', { 'aria-labelledby': 'login-title', onsubmit: async (e) => {
     e.preventDefault();
     msg.textContent = '';
     btn.disabled = true;
@@ -322,41 +331,39 @@ function renderLogin() {
       await signedIn(r.user, body.server || '');
     } catch (err) { msg.textContent = err.message; } finally { btn.disabled = false; }
   } },
-  h('div.brand.big', h('img', { src: '/img/logo.svg', alt: '' }), h('h1', 'OpenHex')),
+  h('h1#login-title', 'Sign in'),
+  h('p.login-lead', 'Use your TrueNAS account.'),
   signedOutNotice(),
-  h('p.muted', 'Sign in with your TrueNAS account. OpenHex runs on your own network and never contacts any online service.'),
-  meta.demo ? h('div.demo-hint', icon('sparkles'), h('span', 'Demo: sign in as ', h('code', 'truenas_admin'), ' with the password ', h('code', 'demo'), '.')) : null,
+  meta.demo ? h('p.login-demo', 'This is a demo. Sign in as ', h('code', 'truenas_admin'), ' with the password ', h('code', 'demo'), '.') : null,
   server ? h('label.field', h('span.label', 'NAS'), server) : null,
   h('label.field', h('span.label', 'Username'), user),
   h('label.field', h('span.label', 'Password'), pass),
   msg, btn);
-  mount(root, h('main.login-wrap', form, loginFoot()));
+  loginFrame(form);
   (meta.demo || user.value ? pass : user).focus();
 }
 
 function renderOTP(username, serverName) {
+  document.title = 'Two-step sign-in – OpenHex';
   const code = h('input', { name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', required: true, pattern: '[0-9]{6,8}' });
   const msg = h('p.error', { role: 'alert' });
-  const form = h('form.card.login', { onsubmit: async (e) => {
+  const btn = h('button.primary', { type: 'submit' }, 'Continue');
+  const form = h('form.login-form', { 'aria-labelledby': 'login-title', onsubmit: async (e) => {
     e.preventDefault();
+    msg.textContent = '';
+    btn.disabled = true;
     try {
       await api('POST', '/api/login/otp', { code: code.value });
       await signedIn(username, serverName);
-    } catch (err) { msg.textContent = err.message; }
+    } catch (err) { msg.textContent = err.message; } finally { btn.disabled = false; }
   } },
-  h('div.brand.big', h('img', { src: '/img/logo.svg', alt: '' }), h('h1', 'Two-step sign-in')),
-  h('p.muted', 'Enter the code from your authenticator app.'),
+  h('h1#login-title', 'Two-step sign-in'),
+  h('p.login-lead', `Enter the code from the authenticator app for ${username}.`),
   h('label.field', h('span.label', 'Code'), code), msg,
-  h('button.primary', { type: 'submit' }, 'Continue'));
-  mount(root, h('main.login-wrap', form, loginFoot()));
+  btn,
+  h('button.link.login-back', { type: 'button', onclick: () => renderLogin() }, 'Sign in as someone else'));
+  loginFrame(form);
   code.focus();
-}
-
-function loginFoot() {
-  return h('div.login-foot',
-    h('span', icon('shield-check'), 'Stays on your network'),
-    h('span', icon('cloud-off'), 'No cloud account'),
-    h('span', icon('badge-check'), 'Open source'));
 }
 
 // Exposed for pages that want to jump elsewhere.

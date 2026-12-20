@@ -5,7 +5,6 @@ export const ARTICLES = [
   {
     id: 'storage',
     title: 'Storage and pools',
-    icon: 'hard-drive',
     summary: 'How disks become a pool, what “can fail” means, and how to keep a pool healthy.',
     keywords: 'pool disk raid raidz mirror vdev group spare scrub integrity check replace grow space boot drive',
     sections: [
@@ -25,7 +24,6 @@ export const ARTICLES = [
   {
     id: 'shares',
     title: 'Shared folders and connecting',
-    icon: 'folder-open',
     summary: 'Make a folder everyone (or only some people) can open from their computers and phones.',
     keywords: 'share smb nfs windows mac finder explorer connect network drive map time machine folder access',
     sections: [
@@ -47,7 +45,6 @@ export const ARTICLES = [
   {
     id: 'people',
     title: 'People and access',
-    icon: 'users',
     summary: 'Accounts, administrators, groups, and who can open which folder.',
     keywords: 'user account password admin administrator group access permission lock two-step 2fa otp sign in',
     sections: [
@@ -65,7 +62,6 @@ export const ARTICLES = [
   {
     id: 'apps',
     title: 'Apps',
-    icon: 'layout-grid',
     summary: 'Install apps from the catalog, open them, update them and keep their files safe.',
     keywords: 'app catalog install docker container jellyfin immich plex update remove compose custom port open',
     sections: [
@@ -82,7 +78,6 @@ export const ARTICLES = [
   {
     id: 'backups',
     title: 'Backups and undo points',
-    icon: 'history',
     summary: 'Undo points let you roll back mistakes; backups keep a copy somewhere else.',
     keywords: 'backup snapshot undo point restore rollback replication buddy friend copy pool rsync import ransomware delete recover',
     sections: [
@@ -99,7 +94,6 @@ export const ARTICLES = [
   {
     id: 'vms',
     title: 'Virtual machines',
-    icon: 'monitor',
     summary: 'Run a whole computer, such as Home Assistant or Windows, on your NAS.',
     keywords: 'vm virtual machine iso install windows linux home assistant cpu memory screen display usb pci passthrough container',
     sections: [
@@ -114,7 +108,6 @@ export const ARTICLES = [
   {
     id: 'remote',
     title: 'Remote access',
-    icon: 'globe',
     summary: 'Reach your NAS safely when you are away from home, without opening ports.',
     keywords: 'remote access away vpn tailscale wireguard internet outside phone travel port forwarding',
     sections: [
@@ -128,7 +121,6 @@ export const ARTICLES = [
   {
     id: 'updates',
     title: 'Updates',
-    icon: 'refresh-cw',
     summary: 'Keep TrueNAS and your apps up to date, and what happens when you update.',
     keywords: 'update upgrade version release restart reboot train security patch',
     sections: [
@@ -143,7 +135,6 @@ export const ARTICLES = [
   {
     id: 'limits',
     title: 'What OpenHex can’t do',
-    icon: 'info',
     summary: 'Things TrueNAS’s API does not offer, and how to do them instead.',
     keywords: 'limits cannot rename move delete files file manager upload download big limitation missing feature truenas web interface',
     sections: [

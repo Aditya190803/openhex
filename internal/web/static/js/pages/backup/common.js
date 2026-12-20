@@ -1,5 +1,5 @@
 // Shared bits for the Backups pages.
-import { h, post, put, del, pill, link, empty, toast, action, followJob, confirmDialog, modal, field, bytes, ago, icon, pageHead } from '../../ui.js';
+import { h, post, put, del, pill, link, empty, toast, action, followJob, confirmDialog, modal, field, bytes, ago, pageHead, moreList } from '../../ui.js';
 
 export const enc = encodeURIComponent;
 
@@ -8,53 +8,51 @@ export function undoPath(folder) { return '/backup/undo/' + folder.split('/').ma
 
 export function baseName(id) { const i = id.lastIndexOf('/'); return i < 0 ? id : id.slice(i + 1); }
 
-const tones = { ok: 'ok', warn: 'warn', bad: 'bad', off: 'muted', new: 'info', running: 'info' };
+const tones = { ok: 'ok', warn: 'warn', bad: 'bad', off: 'muted', new: 'muted', running: 'muted' };
 export function healthPill(health) { return pill(health.title, tones[health.level] || 'muted'); }
 
 export const kindText = {
   buddy: 'Buddy backup', local: 'Copy to another pool', restore: 'Restore from a buddy', import: 'Bring over',
 };
-export const kindIcon = { buddy: 'users', local: 'hard-drive', restore: 'hard-drive-download', import: 'folder-input' };
-const kindTone = { buddy: 'accent', local: 'teal', restore: 'violet', import: 'violet' };
 
-// A button or link label with an icon in front.
-export function ic(name, text) { return [icon(name), text]; }
-
-// A tone tile with an icon in it.
-export function tile(name, tone = 'accent', big = false) { return h(`span.tone-tile.${tone}${big ? '.big' : ''}`, icon(name)); }
-
-// Card header: tone tile, title and optional extras on the right.
-export function cardHead(iconName, tone, title, ...right) {
-  return h('div.card-head', h('div.card-title', tile(iconName, tone), h('h2', title)), right.length ? h('div.bk-head-right', right) : null);
+// "a", "a and b", "a, b and c"
+export function andList(items) {
+  const a = items.filter(Boolean);
+  if (a.length < 2) return a.join('');
+  return `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
 }
 
-// Section heading between cards, with an optional button on the right.
-export function sectionHead(title, text, ...right) {
-  return h('div.bk-section-head', h('div', h('h2', title), text ? h('p.hint', text) : null), right.length ? h('div.bk-head-right', right) : null);
+// "Hourly, kept 2 days + Daily, kept 4 weeks (set on tank)" -> "Hourly, kept 2 days; daily, kept 4 weeks (set on tank)"
+export function scheduleText(summary) {
+  const m = /^(.*?)( \(set on .+\))?$/.exec(summary || '') || [];
+  const parts = (m[1] || summary || '').split(' + ').filter(Boolean)
+    .map((t, i) => (i ? t.charAt(0).toLowerCase() + t.slice(1) : t));
+  return parts.join('; ') + (m[2] || '');
+}
+
+// A section of a page: a plain heading (with optional buttons on its right), then its content.
+export function section(title, right, ...content) {
+  const r = [].concat(right || []).filter(Boolean);
+  return h('section.bk-section',
+    r.length ? h('div.bk-section-head', h('h2', title), h('div.bk-section-actions', r)) : h('h2', title),
+    content);
 }
 
 // A link that looks like a button.
-export function buttonLink(path, iconName, text, cls = '') { return link(path, h('span.button' + cls, iconName ? icon(iconName) : null, text)); }
-
-// A protection summary ("Hourly, kept 2 days + Daily, kept 4 weeks") as pills.
-export function schedulePills(summary) {
-  const m = /^(.*?)( \(set on .+\))?$/.exec(summary) || [];
-  const parts = (m[1] || summary).split(' + ').filter(Boolean);
-  return h('span.bk-scheds', parts.map((t) => h('span.bk-sched', icon('clock'), t)), m[2] ? h('span.hint', m[2].trim()) : null);
-}
+export function buttonLink(path, text, cls = '') { return link(path, h('span.button' + cls, text)); }
 
 // Shown when there is no pool yet.
 export function needPool(what) {
-  return empty({ icon: 'hard-drive', title: 'Set up storage first' },
+  return empty('Set up storage first',
     `${what} need a storage pool. Once your disks are set up you can come back here.`,
-    buttonLink('/setup', 'sparkles', 'Set up storage', '.primary'));
+    buttonLink('/setup', 'Set up storage', '.primary'));
 }
 
 // Page header with a back link (to /backup unless title.back says otherwise).
-// title may be { title, icon, back: {href, label} }.
+// title may be { title, back: {href, label} }.
 export function head(title, text, ...actions) {
   const t = typeof title === 'object' && title ? title : { title };
-  return pageHead({ title: t.title, icon: t.icon || 'history', back: t.back || { href: '/backup', label: 'Backups' },
+  return pageHead({ title: t.title, back: t.back || { href: '/backup', label: 'Backups' },
     text, actions, help: 'backups' });
 }
 
@@ -67,12 +65,10 @@ export function folderChecks(folders, name = 'folders', checked = []) {
   if (!folders.length) return h('p.muted', 'There are no folders yet.');
   return h('div.bk-checks', folders.map((f) => {
     const has = f.protection && f.protection.protected;
-    return h('label.choice.bk-option',
+    return h('label.bk-check',
       h('input', { type: 'checkbox', name: `${name}:${f.id}`, value: f.id, checked: checked.includes(f.id) }),
-      tile(f.is_pool ? 'layers' : 'folder', has ? 'accent' : 'muted'),
-      h('span.bk-option-text', h('strong', f.is_pool ? `${f.id} (whole pool)` : f.name),
-        h('span.hint', `${f.id}, ${bytes(f.used)}${has ? '' : ', no undo points yet'}`)),
-      has ? null : pill('No undo points', 'warn'));
+      h('span.bk-check-text', h('strong', f.is_pool ? `${f.id} (whole pool)` : f.name),
+        h('span.bk-sub', `${f.id}, ${bytes(f.used)}${has ? '' : '. No undo points yet; daily ones are turned on for it.'}`)));
   }));
 }
 
@@ -80,34 +76,44 @@ export function checkedValues(form, name = 'folders') {
   return [...form.querySelectorAll(`input[type=checkbox][name^="${name}:"]`)].filter((i) => i.checked).map((i) => i.value);
 }
 
-// One end of a source → destination picture.
-function routeEnd(iconName, tone, label, value, sub) {
-  return h('div.bk-end', tile(iconName, tone),
-    h('div.bk-end-text', h('span.bk-end-label', label), h('strong.bk-end-value', value), sub ? h('span.hint', sub) : null));
+// Where a plan sends its copies, in words.
+function placeOf(p) {
+  if (p.kind === 'buddy' || p.kind === 'restore') {
+    return p.connection ? `${p.connection.name}${p.connection.host ? ' (' + p.connection.host + ')' : ''}` : 'a box that is no longer paired';
+  }
+  return 'this NAS';
 }
 
-// One backup plan as a card, with its buttons.
+// What a plan does, as one sentence.
+function planSentence(p) {
+  const where = placeOf(p);
+  const folders = andList(p.folders) || 'no folders';
+  const when = p.kind === 'restore' ? '' : p.enabled ? ` ${p.when.charAt(0).toLowerCase()}${p.when.slice(1)}` : '';
+  if (p.kind === 'restore') return `Copies ${folders} from ${where} into ${p.target} on this NAS.`;
+  return `Copies ${folders} to ${p.target} on ${where}${when}.`
+    + (p.encrypted ? ' Locked with your passphrase.' : '')
+    + (!p.enabled ? ' Paused: nothing is copied until you resume.' : '');
+}
+
+// One backup plan as a row of a list, with its buttons.
 export function planCard(p, refresh) {
-  const lastGood = p.last_good ? `Last good copy ${ago(p.last_good)}` : 'No good copy yet';
   const runLabel = p.kind === 'restore' ? 'Copy again' : 'Back up now';
-  const where = p.kind === 'buddy' || p.kind === 'restore'
-    ? (p.connection ? `${p.connection.name}${p.connection.host ? ' (' + p.connection.host + ')' : ''}` : 'a box that is no longer paired')
-    : 'this NAS';
+  const where = placeOf(p);
   const running = p.health.level === 'running';
-  const runBtn = h('button.small.primary', { type: 'button', disabled: !p.enabled && p.kind !== 'restore' || running,
+  const runBtn = h('button.small', { type: 'button', disabled: !p.enabled && p.kind !== 'restore' || running,
     onclick: action(async () => {
       const reply = await post(`/api/backup/plans/${p.id}/run`);
       try {
         await followJob(reply, p.kind === 'restore' ? 'Copying your files back…' : 'Backing up…');
         toast(p.kind === 'restore' ? 'Your files are back.' : 'Backup finished.');
       } finally { refresh(); }
-    }) }, icon(p.kind === 'restore' ? 'refresh-cw' : 'play'), runLabel);
+    }) }, runLabel);
   const pauseBtn = p.kind === 'restore' ? null : h('button.small', { type: 'button', onclick: action(async () => {
     await put(`/api/backup/plans/${p.id}`, { enabled: !p.enabled });
     toast(p.enabled ? 'Paused. Nothing is copied until you resume.' : 'Resumed.');
     refresh();
-  }) }, icon(p.enabled ? 'pause' : 'play'), p.enabled ? 'Pause' : 'Resume');
-  const timeBtn = p.kind === 'restore' ? null : h('button.small', { type: 'button', onclick: () => timeDialog(p, refresh) }, icon('clock'), 'Change time');
+  }) }, p.enabled ? 'Pause' : 'Resume');
+  const timeBtn = p.kind === 'restore' ? null : h('button.small', { type: 'button', onclick: () => timeDialog(p, refresh) }, 'Change time');
   const delBtn = h('button.small.ghost.bk-remove', { type: 'button', onclick: action(async () => {
     const ok = await confirmDialog({ title: `Remove “${p.name}”?`, danger: true, confirm: 'Remove plan',
       text: p.kind === 'restore'
@@ -117,38 +123,32 @@ export function planCard(p, refresh) {
     await del(`/api/backup/plans/${p.id}`);
     toast('Plan removed.');
     refresh();
-  }) }, icon('trash-2'), 'Remove');
+  }) }, 'Remove');
 
-  const folders = p.folders.join(', ') || '–';
-  const route = p.kind === 'restore'
-    ? [routeEnd('server', 'violet', 'From', folders, `on ${where}`), routeEnd('house', 'accent', 'Into', p.target, 'on this NAS')]
-    : [routeEnd('folder', 'accent', 'Folders', folders, 'on this NAS'),
-      routeEnd(p.kind === 'local' ? 'hard-drive' : 'server', p.kind === 'local' ? 'teal' : 'violet', 'Kept at', p.target, `on ${where}`)];
-  const tone = { ok: 'ok', bad: 'bad', warn: 'warn' }[p.health.level] || kindTone[p.kind] || 'accent';
   let bar = null;
   if (running && p.percent) {
-    bar = h('div.meter.bk-progress', h('span'));
+    bar = h('div.meter.bk-progress', { role: 'progressbar', 'aria-valuenow': Math.round(p.percent), 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('span'));
     bar.firstChild.style.width = `${Math.min(100, Math.round(p.percent))}%`;
   }
-  const stat = (label, value, ico) => [h('dt', ico ? icon(ico) : null, label), h('dd', value)];
+  const facts = running && p.percent ? `Copying, ${Math.round(p.percent)}% done.`
+    : `${p.last_good ? `Last good copy ${ago(p.last_good)}` : 'No good copy yet'}${p.size ? `, ${bytes(p.size)}` : ''}.`;
 
-  return h('section.card.bk-plan' + (p.enabled || p.kind === 'restore' ? '' : '.bk-paused'),
-    h('div.bk-plan-head',
-      tile(kindIcon[p.kind] || 'history', tone),
-      h('div.bk-plan-title', h('h3.bk-title', p.name), h('span.hint', kindText[p.kind] || p.kind)),
-      healthPill(p.health)),
-    p.health.warning ? h('div.notice.warn.bk-stale', h('p', p.health.stale ? h('strong', 'Check this backup. ') : null, p.health.warning)) : null,
+  return h('li.bk-plan' + (p.enabled || p.kind === 'restore' ? '' : '.bk-paused'),
+    h('div.bk-plan-top',
+      h('div.bk-plan-text',
+        h('h3.bk-title', p.name),
+        h('p.bk-sentence', planSentence(p)),
+        h('p.bk-sub', facts)),
+      h('div.bk-plan-status', healthPill(p.health))),
+    p.health.warning && p.health.level !== 'off' ? h('div.notice.warn.bk-stale', h('p', p.health.warning)) : null,
     !p.health.warning && p.error ? h('div.notice.warn', h('p', `Last try: ${p.error}`)) : null,
-    h('div.bk-route', route[0],
-      h('div.bk-arrow', { 'aria-hidden': 'true' }, h('span.bk-arrow-line'), h('span.bk-arrow-head' + (p.encrypted ? '.bk-lock' : ''), icon(p.encrypted ? 'lock' : 'arrow-right'))),
-      route[1]),
     bar,
-    h('dl.bk-stats',
-      stat('Status', running && p.percent ? `Copying, ${Math.round(p.percent)}% done` : lastGood, 'circle-check'),
-      stat('When', p.enabled || p.kind === 'restore' ? p.when : 'Paused', 'calendar-clock'),
-      stat('Size', bytes(p.size), 'database'),
-      p.encrypted ? stat('Locked', 'Yes, with your passphrase', 'lock') : null),
-    h('div.bk-buttons', runBtn, pauseBtn, timeBtn, h('span.grow'), delBtn));
+    h('div.bk-buttons', runBtn, pauseBtn, timeBtn, delBtn));
+}
+
+// A list of plans in one panel.
+export function planList(plans, refresh, shown = 8) {
+  return h('div.card.bk-list-card', moreList('ul.bk-plans', plans, (p) => planCard(p, refresh), { shown }));
 }
 
 function timeDialog(p, refresh) {
@@ -163,24 +163,20 @@ function timeDialog(p, refresh) {
   } }] });
 }
 
-// Connections (paired boxes) as a list with a remove button.
+// Connections (paired boxes) as a list with an unpair button.
 export function connectionList(conns, refresh) {
-  if (!conns.length) {
-    return h('div.bk-none', icon('unplug'), h('span', 'No other box is paired yet.'));
-  }
+  if (!conns.length) return h('p.bk-card-note', 'No other box is paired yet.');
   return h('ul.list.bk-rows', conns.map((c) => h('li',
-    tile('server', 'violet'),
-    h('div.bk-row-main', h('strong', c.name),
-      h('span.hint', `${c.username ? c.username + '@' : ''}${c.host || 'address hidden'}${c.port && c.port !== 22 ? ':' + c.port : ''}`
-        + (c.used_by.length ? `, used by ${c.used_by.join(', ')}` : ', not used yet'))),
-    c.used_by.length ? pill('In use', 'ok') : pill('Not used yet', 'muted'),
+    h('div.bk-row-text', h('strong', c.name),
+      h('span.bk-sub', `${c.username ? c.username + '@' : ''}${c.host || 'address hidden'}${c.port && c.port !== 22 ? ':' + c.port : ''}. `
+        + (c.used_by.length ? `Used by ${andList(c.used_by)}.` : 'Not used by a plan yet.'))),
     h('button.small.ghost', { type: 'button', onclick: action(async () => {
-      if (c.used_by.length) { toast(`Remove ${c.used_by.join(', ')} first.`, 'error'); return; }
+      if (c.used_by.length) { toast(`Remove ${andList(c.used_by)} first.`, 'error'); return; }
       if (!await confirmDialog({ title: `Unpair ${c.name}?`, text: 'OpenHex forgets how to reach this box. Nothing on either box is deleted.', confirm: 'Unpair' })) return;
       await del(`/api/backup/connections/${c.id}`);
       toast('Unpaired.');
       refresh();
-    }) }, icon('unplug'), 'Unpair'))));
+    }) }, 'Unpair'))));
 }
 
 // pairDialog asks for the other box's address and admin sign-in, once.
@@ -220,16 +216,16 @@ export async function keyDialog(done, purpose = 'backups') {
   const key = h('textarea.bk-key', { readonly: true, rows: 4, 'aria-label': 'Public key' });
   key.value = kp.public_key;
   const copy = h('button.small', { type: 'button', onclick: action(async () => {
-    await navigator.clipboard.writeText(kp.public_key); toast('Copied.');
-  }) }, icon('copy'), 'Copy key');
+    await navigator.clipboard.writeText(kp.public_key); toast('Key copied.');
+  }) }, 'Copy key');
   const form = h('form.stack.bk-form', { autocomplete: 'off' },
     h('ol.bk-steps',
       h('li', 'Send this key to the other side. It is safe to share: it only lets this NAS in, nobody else.'),
       purpose === 'backups'
-        ? h('li', 'Your buddy opens OpenHex, goes to Backups → Be someone’s buddy, and adds you with this key. They tell you the username they made.')
+        ? h('li', 'Your buddy opens Backups, then Be someone’s buddy, in their OpenHex and adds you with this key. They tell you the username they made.')
         : h('li', 'On the computer, add the key to the ~/.ssh/authorized_keys file of the account you copy from.'),
       h('li', 'Fill in the address and username below.')),
-    h('div.bk-keybox', h('div.bk-keybox-head', h('span.bk-end-label', icon('key-round'), 'This NAS’s public key'), copy), key),
+    h('div.bk-keybox', h('div.bk-keybox-head', h('span.bk-label', 'This NAS’s public key'), copy), key),
     h('div.bk-grid-host',
       field('Address of the other box', h('input', { name: 'host', required: true, autocapitalize: 'off' })),
       field('Port', h('input', { name: 'port', type: 'number', value: '22', min: 1, max: 65535 }))),

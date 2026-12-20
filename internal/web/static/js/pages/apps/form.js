@@ -23,7 +23,7 @@ export function fieldInput(f) {
         value: f.default ?? '', required: f.required && f.default === null ? true : null });
       break;
     case 'list':
-      input = h('textarea.apps-list', { ...attrs, rows: 3 });
+      input = h('textarea.apps-lines', { ...attrs, rows: 3 });
       input.value = Array.isArray(f.default) ? f.default.join('\n') : '';
       break;
     case 'password':

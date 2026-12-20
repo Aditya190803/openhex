@@ -1,6 +1,6 @@
 // /people/me: my own account: password and two-step sign-in.
-import { h, mount, get, post, put, del, modal, confirmDialog, toast, field, action, pill, icon, link, pageHead } from '../../ui.js';
-import { tabs, avatar, passwordField, cardHead, settingRow, switchBox, personPath } from './common.js';
+import { h, mount, get, post, put, del, modal, confirmDialog, toast, field, action, pill, link, pageHead } from '../../ui.js';
+import { tabs, avatar, passwordField, settingRow, switchBox, personPath, section } from './common.js';
 
 export async function renderMe(el, ctx) {
   const me = await get('/api/people/me');
@@ -11,82 +11,75 @@ export async function renderMe(el, ctx) {
   // Password
   const current = h('input', { type: 'password', name: 'current', autocomplete: 'current-password' });
   const pw = passwordField({ label: 'New password', name: 'new', username: me.username, generate: true });
-  const pwForm = h('form.pp-form', { onsubmit: (e) => e.preventDefault() },
+  const pwForm = h('form.card.pp-form', { onsubmit: (e) => e.preventDefault() },
     field('Current password', current),
     pw.el,
-    h('div.actions.pp-actions', h('button.primary', { type: 'button', onclick: action(async () => {
+    h('div.pp-form-foot', h('button', { type: 'button', onclick: action(async () => {
       if (!current.value) { toast('Enter your current password.', 'error'); return; }
       const problem = pw.problem();
       if (problem) { toast(problem, 'error'); return; }
       await post('/api/people/me/password', { current: current.value, new: pw.value() });
       current.value = ''; pw.input.value = ''; pw.refresh();
-      toast('Your password was changed. Use the new one next time you sign in and to open shared folders.');
-    }) }, icon('key-round'), 'Change password')));
+      toast('Password changed. Use the new one next time you sign in and to open shared folders.');
+    }) }, 'Change password')));
 
   // Two-step sign-in
   const state = tf.configured ? (tf.nas_requires === false ? 'partly' : 'on') : 'off';
   const status = {
-    on: { tone: 'ok', ic: 'shield-check', pill: pill('On', 'ok'), title: 'Your account is protected',
+    on: { pill: pill('On', 'ok'),
       text: 'When you sign in, you also enter the 6-digit code from the authenticator app on your phone.' },
-    partly: { tone: 'warn', ic: 'shield-alert', pill: pill('Set up', 'warn'), title: 'Set up, but not asked for yet',
-      text: 'Your code is set up, but this NAS does not ask for codes yet.' + (tf.can_change_policy ? ' Turn on "Ask for a code" below.' : ' An administrator can turn that on.') },
-    off: { tone: 'muted', ic: 'shield-off', pill: pill('Off', 'muted'), title: 'Only a password protects your account',
-      text: 'Two-step sign-in asks for a code from your phone as well as your password, so a stolen password alone is not enough.' },
+    partly: { pill: pill('Not asked for yet', 'warn'),
+      text: 'Your code is set up, but this NAS does not ask for codes yet.' + (tf.can_change_policy ? ' Turn on “Ask for a code on this NAS” below.' : ' An administrator can turn that on.') },
+    off: { pill: pill('Off', 'muted'),
+      text: 'Only your password protects your account. Two-step sign-in also asks for a code from your phone, so a stolen password alone is not enough.' },
   }[state];
 
   const buttons = [
-    tf.configured && tf.can_turn_off ? h('button.ghost.pp-delete', { type: 'button', onclick: action(async () => {
+    h('button' + (tf.configured ? '.small' : '.primary'), { type: 'button', onclick: () => setupDialog(me, refresh) },
+      tf.configured ? 'Set up on a new phone' : 'Set up two-step sign-in'),
+    tf.configured && tf.can_turn_off ? h('button.small.ghost.pp-delete', { type: 'button', onclick: action(async () => {
       const ok = await confirmDialog({ title: 'Turn off two-step sign-in?', text: 'You will sign in with only your password. You can set it up again at any time.', confirm: 'Turn off', danger: true });
       if (!ok) return;
       await del('/api/people/me/twofactor');
-      toast('Two-step sign-in is off for your account.');
+      toast('Two-step sign-in turned off for your account.');
       refresh();
-    }) }, icon('shield-off'), 'Turn off') : null,
-    h('button' + (tf.configured ? '' : '.primary'), { type: 'button', onclick: () => setupDialog(me, refresh) },
-      icon(tf.configured ? 'smartphone' : 'shield-check'), tf.configured ? 'Set up on a new phone' : 'Set up two-step sign-in'),
+    }) }, 'Turn off') : null,
   ];
 
   let policy = null;
   if (tf.can_change_policy && tf.nas_requires !== null && tf.nas_requires !== undefined) {
-    const box = switchBox({ checked: tf.nas_requires, disabled: !tf.configured && !tf.nas_requires, 'aria-label': 'Ask for a code on this NAS' });
-    policy = h('div.pp-policy',
-      h('span.pp-eyebrow', 'For everyone on this NAS'),
-      h('div.pp-settings',
-        settingRow({ tag: 'label', ic: 'users', title: 'Ask for a code on this NAS',
-          text: 'Everyone who has set up two-step sign-in must enter a code. People who have not set it up still sign in with only their password.',
-          control: box })),
-      h('div.pp-policy-foot',
-        !tf.configured && !tf.nas_requires ? h('p.hint', icon('info'), 'Set it up for your own account first.') : h('span'),
-        h('button.small', { type: 'button', onclick: action(async () => {
-          if (box.checked === tf.nas_requires) { toast('Nothing to change.'); return; }
-          await put('/api/people/twofactor-policy', { enabled: box.checked });
-          toast(box.checked ? 'This NAS now asks for codes.' : 'This NAS no longer asks for codes.');
-          refresh();
-        }) }, icon('check'), 'Save')));
+    const blocked = !tf.configured && !tf.nas_requires;
+    const box = switchBox({ checked: tf.nas_requires, disabled: blocked, 'aria-label': 'Ask for a code on this NAS' });
+    policy = [
+      settingRow({ tag: 'label', title: 'Ask for a code on this NAS',
+        text: 'For everyone on this NAS: people who have set up two-step sign-in must enter a code. People who have not still sign in with only their password.'
+          + (blocked ? ' Set it up for your own account first.' : ''),
+        control: box }),
+      blocked ? null : h('div.pp-form-foot', h('button.small', { type: 'button', onclick: action(async () => {
+        if (box.checked === tf.nas_requires) { toast('Nothing to change.'); return; }
+        await put('/api/people/twofactor-policy', { enabled: box.checked });
+        toast(box.checked ? 'This NAS now asks for codes.' : 'This NAS no longer asks for codes.');
+        refresh();
+      }) }, 'Save')),
+    ];
   }
 
   mount(el,
-    pageHead({ title: 'My account', icon: 'user-cog', text: 'Your own password and how you sign in.', help: 'people' }),
+    pageHead({
+      title: 'My account', media: avatar(name, me.username, 'lg'), help: 'people',
+      text: `${name}, signed in as ${me.username}. ` + (me.admin ? 'You can manage this NAS.' : 'You have a regular account.'),
+      actions: me.admin ? [link(personPath(me.username), h('span.button', 'Name, email and SSH key'))] : [],
+    }),
     tabs('me', me.admin),
-    h('section.card.pp-hero.pp-hero-me',
-      avatar(name, me.username, 'xl'),
-      h('div.pp-hero-text',
-        h('h2.pp-hero-name', name),
-        h('p.pp-hero-facts', h('span', icon('at-sign'), `signed in as ${me.username}`)),
-        h('div.pp-pills', me.admin ? pill('Can manage this NAS', 'ok') : pill('Regular account', 'muted'),
-          tf.configured ? pill('Two-step sign-in on', 'info') : null)),
-      me.admin ? link(personPath(me.username), h('span.button.pp-hero-action', icon('square-pen'), 'Name, email and SSH key')) : null),
-    h('div.pp-me-grid',
-      h('section.card.pp-section',
-        cardHead('lock-keyhole', 'accent', 'Change your password', null, 'This password is also the one you use to open shared folders.'),
+    h('div.pp-page',
+      section('Change your password',
+        h('p.pp-lead', 'This password is also the one you use to open shared folders.'),
         pwForm),
-      h('section.card.pp-section',
-        cardHead('smartphone', 'violet', 'Two-step sign-in', status.pill),
-        h('div.pp-status.' + status.tone,
-          h('span.pp-status-ico', icon(status.ic)),
-          h('div', h('strong', status.title), h('p.muted', status.text))),
-        h('div.actions.pp-actions', buttons),
-        policy)));
+      section('Two-step sign-in',
+        h('div.card.pp-rows',
+          settingRow({ title: 'Code from your phone', text: status.text, control: status.pill }),
+          h('div.pp-form-foot', buttons),
+          policy))));
 }
 
 // Group the secret in blocks of four so it is easy to type into a phone.
@@ -119,13 +112,13 @@ async function setupDialog(me, onDone) {
       step(2, 'Type this setup key', h('p.muted', 'Spaces don\'t matter. Choose "time based" if the app asks.'),
         h('div.pp-secret-box',
           h('p.pp-secret', h('code', spaced(st.secret))),
-          h('button.small', { type: 'button', onclick: () => copyText(st.secret, 'Key') }, icon('copy'), 'Copy key'))),
+          h('button.small', { type: 'button', onclick: () => copyText(st.secret, 'Key') }, 'Copy key'))),
       step(3, 'Or use the setup link', h('p.muted', 'On a phone, you can instead ', h('a', { href: st.uri }, 'open this setup link'), ' or copy it into the app:'), uri),
       step(4, 'Check that it works', h('p.muted', 'Enter the code the app now shows.'),
         h('div.pp-code-row', field('Code from the app', code)))),
-    askRequire ? h('label.check.choice.pp-require', require, h('span', h('strong', 'Also ask for codes on this NAS'), h('br'),
-      h('span.muted', 'When anyone with two-step sign-in signs in to this NAS (recommended).'))) : null,
-    h('div.notice.pp-keep', h('p', 'Keep the key somewhere safe, such as a password manager. If you lose your phone, an administrator can turn two-step sign-in off for you.')),
+    askRequire ? h('label.check.pp-require', require, h('span', h('strong', 'Also ask for codes on this NAS'), h('br'),
+      h('span.pp-sub', 'When anyone with two-step sign-in signs in to this NAS. Recommended.'))) : null,
+    h('p.pp-sub.pp-keep', 'Keep the key somewhere safe, such as a password manager. If you lose your phone, an administrator can turn two-step sign-in off for you.'),
   ], actions: [
     { label: 'Cancel', cancel: true, onclick: async () => {
       if (finished) return true;

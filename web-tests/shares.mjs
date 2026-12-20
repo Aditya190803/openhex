@@ -92,17 +92,11 @@ ok('pool created');
 
 // ---- list ----
 el = await render('/shares');
-const cards = el.querySelectorAll('.sh-card');
+const cards = el.querySelectorAll('.sh-share');
 if (cards.length !== 2 || !el.textContent.includes('Family') || !el.textContent.includes('Media')) fail('demo shares should be listed');
 if (!el.textContent.includes('File sharing is turned off')) fail('stopped SMB service should be pointed out');
 if (!el.textContent.includes('can only read files')) fail('Media access text');
-const how = cards[0].querySelector('details.sh-how');
-if (!how.querySelector('code') || !how.textContent.includes('\\\\TRUENAS\\Family') && !how.textContent.includes('smb://truenas.local/Family')) fail('connect help: ' + how.textContent);
-const tabs = [...how.querySelectorAll('.sh-tab')].map((b) => b.textContent);
-if (tabs.join(',') !== 'Windows,Mac,Linux,iPhone and iPad,Android') fail('connect tabs: ' + tabs);
-how.querySelectorAll('.sh-tab')[1].click();
-if (!how.textContent.includes('smb://truenas.local/Family')) fail('Mac tab');
-ok('list shows folders, space, access and how to connect');
+ok('list shows folders, space and access');
 
 button(el, 'Turn on').click();
 await until(() => document.querySelector('#toasts') && document.querySelector('#toasts').textContent.includes('File sharing is on'), 'service toast');
@@ -141,6 +135,14 @@ if (!names.some((n) => n.includes('Photos')) || !names.some((n) => n.includes('b
 if (names.some((n) => n.includes('Link to system') || n.includes('.DS_Store'))) fail('hidden items shown');
 if (el.textContent.includes('Picture previews and downloads are not available')) fail('previews should be available now');
 ok('file list: ' + names.join(', '));
+
+const how = el.querySelector('details.sh-how');
+if (!how.querySelector('code') || !how.textContent.includes('\\\\TRUENAS\\Family') && !how.textContent.includes('smb://truenas.local/Family')) fail('connect help: ' + how.textContent);
+const tabs = [...how.querySelectorAll('.sh-tab')].map((b) => b.textContent);
+if (tabs.join(',') !== 'Windows,Mac,Linux,iPhone and iPad,Android') fail('connect tabs: ' + tabs);
+how.querySelectorAll('.sh-tab')[1].click();
+if (!how.textContent.includes('smb://truenas.local/Family')) fail('Mac tab');
+ok('folder page shows how to connect');
 
 button(el, 'Pictures').click();
 if (!el.querySelector('.sh-grid .sh-tile')) fail('grid view');

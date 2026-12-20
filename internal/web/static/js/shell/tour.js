@@ -1,13 +1,13 @@
 // First-run tour: four short steps pointing at the main sections. Remembered
 // with the pref "tour.done"; can be skipped, and taken again from Help.
-import { h, prefs, go, icon } from '../ui.js';
+import { h, prefs, go } from '../ui.js';
 import { RELEASE, showWhatsNew } from './whatsnew.js';
 
 const STEPS = [
-  { path: '/', title: 'Your NAS at a glance', text: 'Home shows what needs your attention, how busy the NAS is and how full your storage is.' },
-  { path: '/storage', title: 'Disks and pools', text: 'Turn your disks into a pool, check their health, and add space when you need more.' },
-  { path: '/shares', title: 'Folders for every device', text: 'Make shared folders and open them from Windows, a Mac or your phone, with access for the right people.' },
-  { path: '/apps', title: 'Apps on your NAS', text: 'Install a media server, a photo library and more from the catalog, and open them from here.' },
+  { path: '/', title: 'Home', text: 'Home says whether everything is all right, what needs your attention, and how full your storage is.' },
+  { path: '/storage', title: 'Storage', text: 'Turn your disks into a pool, check their health, and add space when you need more.' },
+  { path: '/shares', title: 'Folders', text: 'Make shared folders and open them from Windows, a Mac or your phone, with access for the right people.' },
+  { path: '/apps', title: 'Apps', text: 'Install a media server, a photo library and more from the catalog, and open them from here.' },
 ];
 
 let open = null;
@@ -24,13 +24,12 @@ export function startTour() {
   const spot = h('div.shell-tour-spot');
   const count = h('span.shell-tour-count');
   const title = h('h2', { id: 'shell-tour-title' });
-  const text = h('p.muted');
-  const dots = h('div.shell-tour-dots', STEPS.map(() => h('span')));
-  const back = h('button.small', { type: 'button' }, icon('arrow-left'), 'Back');
+  const text = h('p');
+  const back = h('button.small', { type: 'button' }, 'Back');
   const next = h('button.small.primary', { type: 'button' });
   const skip = h('button.small.ghost', { type: 'button' }, 'Skip tour');
   const card = h('div.shell-tour-card', { role: 'document' }, count, title, text,
-    h('div.shell-tour-foot', dots, h('div.shell-tour-btns', skip, back, next)));
+    h('div.shell-tour-foot', skip, h('div.shell-tour-btns', back, next)));
   const dlg = h('dialog.shell-tour', { 'aria-labelledby': 'shell-tour-title' }, spot, card);
 
   const place = () => {
@@ -57,9 +56,8 @@ export function startTour() {
     count.textContent = `Step ${i + 1} of ${STEPS.length}`;
     title.textContent = s.title;
     text.textContent = s.text;
-    [...dots.children].forEach((d, n) => d.classList.toggle('on', n === i));
     back.hidden = i === 0;
-    next.replaceChildren(...(i === STEPS.length - 1 ? [icon('check'), 'Done'] : ['Next', icon('arrow-right')]));
+    next.textContent = i === STEPS.length - 1 ? 'Done' : 'Next';
     if (location.pathname !== s.path) go(s.path);
     requestAnimationFrame(place);
     next.focus();

@@ -8,8 +8,8 @@ export const THEMES = [
   { id: 'dark', label: 'Dark', icon: 'moon', long: 'Dark' },
 ];
 
-// Bar colour phones use for the status bar, matching --panel.
-const BAR = { light: '#ffffff', dark: '#121722' };
+// Bar colour phones use for the status bar, matching --rail (the top bar).
+const BAR = { light: '#e9ebe6', dark: '#0c0f0e' };
 
 export function currentTheme() {
   const t = prefs.get('theme', 'system');

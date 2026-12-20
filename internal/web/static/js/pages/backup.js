@@ -7,7 +7,7 @@
 //   /backup/restore        get files back from a buddy
 //   /backup/host           be someone's buddy
 //   /backup/import         bring files over from elsewhere
-import { h, mount, empty, link, notFound } from '../ui.js';
+import { notFound } from '../ui.js';
 import { renderOverview } from './backup/overview.js';
 import { renderUndoList, renderUndoFolder } from './backup/undo.js';
 import { renderBuddy, renderLocal, renderRestore } from './backup/plans.js';
@@ -27,7 +27,7 @@ export default {
     if (section === 'undo' && !rest.length) return renderUndoList(el, ctx);
     if (section === 'undo') return renderUndoFolder(el, ctx, rest.map((p) => decodeIfNeeded(p)).join('/'));
     if (sections[section] && !rest.length) return sections[section](el, ctx);
-    notFound(el, { back: { href: '/backup', label: 'Backups' }, icon: 'history' });
+    notFound(el, { back: { href: '/backup', label: 'Backups' } });
   },
 };
 

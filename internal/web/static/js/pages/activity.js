@@ -4,7 +4,7 @@
 // on the server), marks items read with POST /api/activity/read and brings
 // dismissed alerts back from the archive.
 import * as ui from '../ui.js';
-import { h, mount, get, post, link, icon, empty, action, toast, ago } from '../ui.js';
+import { h, mount, get, post, link, empty, action, toast, ago } from '../ui.js';
 
 // Filters: id, label, test.
 const FILTERS = [
@@ -15,16 +15,6 @@ const FILTERS = [
   ['backups', 'Backups', (i) => i.kind === 'backup'],
   ['updates', 'Updates', (i) => i.kind === 'update'],
 ];
-
-const KIND_ICON = {
-  alert: 'bell', job: 'list-checks', update: 'download', login: 'key-round', change: 'pencil',
-  app: 'layout-grid', storage: 'hard-drive', backup: 'history',
-};
-const TONE_ICON = { bad: 'circle-x', warn: 'triangle-alert' };
-
-export function kindIcon(item) {
-  return TONE_ICON[item.tone] || KIND_ICON[item.kind] || 'circle-dot';
-}
 
 // The time of day, in the browser's language.
 function clock(d) {
@@ -54,30 +44,31 @@ export function detailsBox(text, cls = 'act-details') {
   return h('details.' + cls, h('summary', 'Details'), h('p', text));
 }
 
-// One activity row. opts.compact drops the details and actions (home card).
+// One activity row: the title (a link when there is somewhere to go), a
+// secondary line, TrueNAS's own words under "Details", and the time on the
+// right. opts.compact (Home) shows how long ago and no details or buttons.
 export function activityRow(item, { compact = false, onDismiss, onRestore } = {}) {
-  const tone = item.tone === 'bad' || item.tone === 'warn' ? '.' + item.tone : '';
-  const go = item.link ? link(item.link, compact ? null : h('span', item.open ? 'Look' : 'Open'), icon('chevron-right')) : null;
-  if (go) {
-    go.className = compact ? 'act-go icon-only' : 'button small ghost act-go';
-    go.setAttribute('aria-label', `Open: ${item.title}`);
-  }
-  const actions = compact ? [go] : [
-    onDismiss && item.open && item.alert_id ? h('button.small.ghost', { type: 'button', onclick: action(() => onDismiss(item)) }, icon('check'), 'Dismiss') : null,
-    onRestore && item.archived ? h('button.small', { type: 'button', onclick: action(() => onRestore(item)) }, icon('undo-2'), 'Bring back') : null,
-    go,
-  ];
+  const tone = item.tone === 'bad' || item.tone === 'warn' ? item.tone : '';
+  const title = item.link ? link(item.link, item.title) : h('span', item.title);
+  title.className = 'act-name';
+  const when = h('time.act-time', { datetime: item.time, title: fullDate(item.time) },
+    compact ? ago(item.time) : item.archived ? fullDate(item.time) : clock(item.time));
+  const buttons = compact ? [] : [
+    onDismiss && item.open && item.alert_id ? h('button.small.ghost', { type: 'button', onclick: action(() => onDismiss(item)) }, 'Dismiss') : null,
+    onRestore && item.archived ? h('button.small', { type: 'button', onclick: action(() => onRestore(item)) }, 'Bring back') : null,
+  ].filter(Boolean);
   return h('li.act-item' + (item.unread ? '.unread' : '') + (item.archived ? '.archived' : ''), { dataset: { id: item.id } },
-    h('span.act-ico.tone-tile' + (item.archived ? '' : tone), icon(kindIcon(item))),
     h('div.act-body',
-      h('p.act-title', item.unread ? h('span.act-new', { title: 'New' }, h('span.sr-only', 'New: ')) : null, item.title),
-      compact ? (item.text ? h('p.act-text', item.text) : null)
-        : h('p.act-text', h('time.act-time', { datetime: item.time, title: fullDate(item.time) }, item.archived ? fullDate(item.time) : clock(item.time)),
-          item.text ? [h('span.act-sep', { 'aria-hidden': 'true' }, '·'), h('span', item.text)] : null),
+      h('p.act-title',
+        // One mark at most: a problem's colour, else the "new" dot. New rows
+        // are also set in bold.
+        tone && !item.archived ? h('span.dot.' + tone, { 'aria-hidden': 'true' })
+          : item.unread ? h('span.act-new', { title: 'New', 'aria-hidden': 'true' }) : null,
+        item.unread ? h('span.sr-only', 'New: ') : null,
+        title),
+      item.text ? h('p.act-text', item.text) : null,
       compact ? null : detailsBox(item.details)),
-    h('div.act-side',
-      compact ? h('time.act-time', { datetime: item.time, title: fullDate(item.time) }, ago(item.time)) : null,
-      h('div.act-actions', actions)));
+    h('div.act-side', when, buttons.length ? h('div.act-actions', buttons) : null));
 }
 
 let state = null;
@@ -148,19 +139,23 @@ function setFilter(id) {
 }
 
 function head() {
-  const mark = h('button', { type: 'button', disabled: !state.unread, onclick: action(markAllRead) }, icon('check'), 'Mark all as read');
-  const settings = link('/system/alerts', icon('bell'), h('span', 'Alert settings'));
+  const mark = h('button', { type: 'button', disabled: !state.unread, onclick: action(markAllRead) }, 'Mark all as read');
+  const settings = link('/system/alerts', 'Alert settings');
   settings.className = 'button ghost';
-  const text = 'What happened on your NAS: problems, changes, apps, backups and updates.';
-  return ui.pageHead({ title: 'Activity', text, icon: 'bell', actions: [settings, mark] });
+  const text = state.unread
+    ? `What happened on your NAS, newest first. ${state.unread === 1 ? '1 thing is' : `${state.unread} things are`} new since you last looked.`
+    : 'What happened on your NAS, newest first. You have seen everything.';
+  return ui.pageHead({ title: 'Activity', text, actions: [settings, mark] });
 }
 
+// Filters as tabs over the list. A number says how many of the loaded
+// events each one holds.
 function filters() {
-  return h('div.act-filters', { role: 'toolbar', 'aria-label': 'Show' },
+  return h('div.act-tabs', { role: 'toolbar', 'aria-label': 'Show' },
     FILTERS.map(([id, label, test]) => {
       const n = state.items.filter(test).length;
-      return h('button.act-filter', { type: 'button', 'aria-pressed': String(state.filter === id), onclick: () => setFilter(id) },
-        label, id !== 'all' && n ? h('span.act-count', String(n)) : null);
+      return h('button.act-tab', { type: 'button', 'aria-pressed': String(state.filter === id), onclick: () => setFilter(id) },
+        label, id !== 'all' && n ? h('span.act-tab-n', String(n)) : null);
     }));
 }
 
@@ -173,7 +168,7 @@ function timeline(items) {
     g.items.push(it);
   }
   return h('div.act-days', groups.map((g) => h('section.act-day',
-    h('h2.act-day-head', h('span', g.label), h('span.act-day-count', `${g.items.length} ${g.items.length === 1 ? 'event' : 'events'}`)),
+    h('h2', g.label),
     h('ul.card.act-list', g.items.map((i) => activityRow(i, { onDismiss: dismiss }))))));
 }
 
@@ -183,21 +178,19 @@ function draw() {
   const test = FILTERS.find((f) => f[0] === filter)[2];
   const shown = items.filter(test);
   const label = FILTERS.find((f) => f[0] === filter)[1].toLowerCase();
-  const summary = state.unread
-    ? h('p.act-summary', h('span.act-new'), `${state.unread} new since you last looked`)
-    : h('p.act-summary.muted', icon('circle-check'), 'You are all caught up');
   mount(el,
-    head(),
-    state.problems.length ? h('div.notice.warn', h('p', `Some activity could not be read just now: ${state.problems.join(', ')}. The rest is up to date.`)) : null,
-    h('div.act-bar', filters(), summary),
-    shown.length ? timeline(shown)
-      : empty({ icon: filter === 'problems' ? 'circle-check-big' : 'list-checks', title: filter === 'all' ? 'Nothing has happened yet' : `No ${label} to show` },
-        filter === 'problems' ? 'Nothing needs your attention. Problems TrueNAS notices show here.'
-          : filter === 'all' ? 'Alerts, finished tasks and changes show here as they happen.'
-            : state.more ? 'Nothing in the latest events. Older events may have some.' : 'Nothing of this kind in the history TrueNAS keeps.'),
-    state.more ? h('div.act-more', h('button', { type: 'button', onclick: (e) => showOlder(e.currentTarget) }, icon('history'), 'Show older activity')) : null,
-    archived.length ? h('details.card.act-archive',
-      h('summary', h('span.act-archive-title', icon('archive'), 'Dismissed alerts'), h('span.count-badge', String(archived.length))),
-      h('p.act-archive-note', 'Alerts you dismissed. TrueNAS still has them; bring one back to see it on Home again.'),
-      h('ul.act-list.act-list-flat', archived.map((i) => activityRow(i, { onRestore: restore })))) : null);
+    h('div.act-page',
+      head(),
+      state.problems.length ? h('div.notice.warn', h('p', `Some activity could not be read just now: ${state.problems.join(', ')}. The rest is up to date.`)) : null,
+      filters(),
+      shown.length ? timeline(shown)
+        : empty(filter === 'all' ? 'Nothing has happened yet' : filter === 'problems' ? 'No problems' : `No ${label} to show`,
+          filter === 'problems' ? 'Nothing needs your attention. Problems TrueNAS notices show here.'
+            : filter === 'all' ? 'Alerts, finished tasks and changes show here as they happen.'
+              : state.more ? 'Nothing in the latest events. Older events may have some.' : 'Nothing of this kind in the history TrueNAS keeps.'),
+      state.more ? h('div.act-more', h('button', { type: 'button', onclick: (e) => showOlder(e.currentTarget) }, 'Show older activity')) : null,
+      archived.length ? h('details.act-archive',
+        h('summary', archived.length === 1 ? '1 dismissed alert' : `${archived.length} dismissed alerts`),
+        h('p.act-archive-note', 'Alerts you dismissed. TrueNAS still has them; bring one back to see it on Home again.'),
+        h('ul.card.act-list', archived.map((i) => activityRow(i, { onRestore: restore })))) : null));
 }

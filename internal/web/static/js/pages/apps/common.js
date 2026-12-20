@@ -1,30 +1,22 @@
 // Small helpers shared by the apps pages.
-import { h, pill, post, del, followJob, toast, confirmDialog, action, icon, link } from '../../ui.js';
+import { h, pill, post, del, followJob, toast, confirmDialog, action } from '../../ui.js';
 import { appIcon } from './icons.js';
 
 export const enc = encodeURIComponent;
 
-// A coloured pill for an app status ({text, tone}).
+// An app's status as a dot and a word ({text, tone}).
 export function statusPill(st) {
   return pill((st && st.text) || 'Unknown', (st && st.tone) || 'muted');
 }
 
-// An icon for each catalog category, used on tiles and filter chips.
-const catIcons = {
-  ai: 'sparkles', authentication: 'key-round', backup: 'archive', cameras: 'camera', database: 'database',
-  development: 'code', financial: 'chart-line', fitness: 'activity', games: 'puzzle', health: 'heart',
-  'home-automation': 'house', management: 'sliders-horizontal', media: 'film', monitoring: 'gauge',
-  networking: 'network', productivity: 'list-checks', security: 'shield', storage: 'hard-drive', utilities: 'wrench',
-};
-export const catIcon = (c) => catIcons[c] || 'box';
 const catNames = { ai: 'AI' };
 export function catLabel(c) {
   if (catNames[c]) return catNames[c];
   return String(c).split('-').map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w)).join(' ');
 }
 
-// The picture of an app: its brand mark where OpenHex bundles one, else a
-// letter tile (see icons.js). size: 'xs' | 'sm' | '' | 'lg' | 'big'.
+// The picture of an app: its brand mark where OpenHex bundles one, else its
+// first letter (see icons.js). size: 'xs' | 'sm' | '' | 'lg' | 'big'.
 export function avatar(name, title, size = '') {
   return appIcon(name, title, { size });
 }
@@ -40,7 +32,7 @@ export function fixPortal(url) {
 // An "Open" link for a portal. Always a new tab, never sharing this page.
 export function portalLink(p, label, cls = '.button') {
   return h('a' + cls, { href: fixPortal(p.url), target: '_blank', rel: 'noopener noreferrer' },
-    icon('external-link'), label || (p.name === 'Web UI' ? 'Open' : `Open ${p.name}`));
+    label || (p.name === 'Web UI' ? 'Open' : `Open ${p.name}`));
 }
 
 // The address of a portal as people would type it (host:port), as a link.
@@ -48,7 +40,7 @@ export function portalAddress(p) {
   const url = fixPortal(p.url);
   let text = url;
   try { const u = new URL(url); text = u.host + (u.pathname !== '/' ? u.pathname : ''); } catch { /* keep the url */ }
-  return h('a.apps-addr', { href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('link'), h('span', text));
+  return h('a.apps-addr', { href: url, target: '_blank', rel: 'noopener noreferrer' }, text);
 }
 
 // An external link (opens in a new tab, never shares this page).
@@ -60,8 +52,8 @@ const busy = (s) => s === 'DEPLOYING' || s === 'STOPPING';
 export const isBusy = busy;
 
 // Start / Stop / Restart / Update buttons for an app. done() runs after each.
-export function actionButtons(app, done, small = true) {
-  const cls = small ? 'button.small' : 'button';
+// None of them is primary: on an app's page, Open is the one primary action.
+export function actionButtons(app, done) {
   const run = (verb, title, msg) => action(async () => {
     await followJob(await post(`/api/apps/installed/${enc(app.name)}/${verb}`), title);
     toast(msg);
@@ -69,29 +61,31 @@ export function actionButtons(app, done, small = true) {
   });
   const out = [];
   if (app.state === 'STOPPED' || app.state === 'CRASHED') {
-    out.push(h(cls, { type: 'button', onclick: run('start', `Starting ${app.title}…`, `${app.title} is starting.`) }, icon('play'), 'Start'));
+    out.push(h('button', { type: 'button', onclick: run('start', `Starting ${app.title}…`, `${app.title} is starting.`) }, 'Start'));
   }
   if (app.state === 'RUNNING' || app.state === 'DEPLOYING' || app.state === 'CRASHED') {
-    out.push(h(cls, { type: 'button', onclick: run('restart', `Restarting ${app.title}…`, `${app.title} is restarting.`) }, icon('rotate-cw'), 'Restart'));
+    out.push(h('button', { type: 'button', onclick: run('restart', `Restarting ${app.title}…`, `${app.title} is restarting.`) }, 'Restart'));
   }
   if (app.state === 'RUNNING' || app.state === 'DEPLOYING') {
-    out.push(h(cls, { type: 'button', onclick: action(async () => {
+    out.push(h('button', { type: 'button', onclick: action(async () => {
       if (!await confirmDialog({ title: `Stop ${app.title}?`, text: 'It stops running until you start it again. Nothing is deleted.', confirm: 'Stop' })) return;
       await followJob(await post(`/api/apps/installed/${enc(app.name)}/stop`), `Stopping ${app.title}…`);
       toast(`${app.title} is stopped.`);
       done();
-    }) }, icon('square'), 'Stop'));
+    }) }, 'Stop'));
   }
-  if (app.upgrade_available) {
-    out.push(h(cls + '.primary', { type: 'button', onclick: action(async () => {
-      const to = app.latest_version ? ` to version ${app.latest_version}` : '';
-      if (!await confirmDialog({ title: `Update ${app.title}${to}?`, text: 'The app restarts while it updates. Your settings and files stay as they are.', confirm: 'Update' })) return;
-      await followJob(await post(`/api/apps/installed/${enc(app.name)}/update`), `Updating ${app.title}…`);
-      toast(`${app.title} is updated.`);
-      done();
-    }) }, icon('arrow-up'), 'Update'));
-  }
+  if (app.upgrade_available) out.push(updateButton(app, done));
   return out;
+}
+
+export function updateButton(app, done, cls = 'button') {
+  return h(cls, { type: 'button', onclick: action(async () => {
+    const to = app.latest_version ? ` to version ${app.latest_version}` : '';
+    if (!await confirmDialog({ title: `Update ${app.title}${to}?`, text: 'The app restarts while it updates. Your settings and files stay as they are.', confirm: 'Update' })) return;
+    await followJob(await post(`/api/apps/installed/${enc(app.name)}/update`), `Updating ${app.title}…`);
+    toast(`${app.title} is updated.`);
+    done();
+  }) }, 'Update');
 }
 
 // Remove an app, keeping or deleting its data. Resolves true when removed.
@@ -117,4 +111,9 @@ export function pollWhile(el, cond, fn, ms = 3000) {
   if (!cond) return;
   const t = setTimeout(() => { if (el.isConnected) fn(); }, ms);
   void t;
+}
+
+// A section of a page: a plain heading followed by its content.
+export function section(title, ...content) {
+  return h('section.apps-sec', h('h2', title), ...content);
 }

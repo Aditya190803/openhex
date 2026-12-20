@@ -1,42 +1,44 @@
 // /backup/buddy    pair with a friend's box and back up to it every night
 // /backup/local    keep a second copy on another pool of this NAS
 // /backup/restore  copy a backup back from a buddy into a new folder
-import { h, mount, get, post, modal, toast, action, field, followJob, link, empty, bytes, icon, moreList } from '../../ui.js';
-import { head, needPool, planCard, connectionList, pairDialog, keyDialog, hourSelect, folderChecks, checkedValues, baseName, cardHead, sectionHead, tile, buttonLink } from './common.js';
+import { h, mount, get, post, modal, toast, action, field, followJob, link, empty, bytes } from '../../ui.js';
+import { head, needPool, planList, connectionList, pairDialog, keyDialog, hourSelect, folderChecks, checkedValues, baseName, section, buttonLink } from './common.js';
 
-// A list of short points, each with an icon.
+// A list of short points.
 export function points(items) {
-  return h('ul.bk-points', items.map(([ic, ...text]) => h('li', h('span.bk-point-ico', icon(ic)), h('span', text))));
+  return h('ul.bk-points', items.map((text) => h('li', text)));
 }
 
 export async function renderBuddy(el, ctx) {
   const data = await get('/api/backup/plans');
   const refresh = () => renderBuddy(el, ctx);
-  const newPlan = h('button.primary', { type: 'button', onclick: action(() => planDialog(data, refresh)) }, icon('plus'), 'New buddy backup');
-  const top = head({ title: 'Buddy backup', icon: 'users', tone: 'violet' },
+  const plans = data.plans.filter((p) => p.kind === 'buddy');
+  const newPlan = h('button.primary', { type: 'button', onclick: action(() => planDialog(data, refresh)) }, 'New buddy backup');
+  const top = head({ title: 'Buddy backup' },
     'Swap backups with a friend or family member who also has a NAS. Every night your folders are copied to their box, and theirs can come to yours. If this NAS breaks or is stolen, your files are safe there.',
     ...(data.pools.length ? [newPlan] : []));
   if (!data.pools.length) { mount(el, top, needPool('Buddy backups')); return; }
-  const plans = data.plans.filter((p) => p.kind === 'buddy');
+  const pairButtons = [
+    h('button.small', { type: 'button', onclick: () => pairDialog(refresh,
+      'Your buddy’s box must be a TrueNAS that you can reach from here. Over the internet, they forward a port to it, or you both use a VPN such as Tailscale.') }, 'Pair with a buddy'),
+    h('button.small.ghost', { type: 'button', onclick: action(() => keyDialog(refresh)) }, 'Pair using a key'),
+  ];
+  const paired = section('Paired boxes', pairButtons, h('div.card.bk-list-card', connectionList(data.connections, refresh)));
   mount(el, top,
-    h('section.card.bk-paired',
-      cardHead('server', 'violet', 'Paired boxes',
-        h('button.small', { type: 'button', onclick: () => pairDialog(refresh,
-          'Your buddy’s box must be a TrueNAS that you can reach from here. Over the internet, they forward a port to it, or you both use a VPN such as Tailscale.') }, icon('link'), 'Pair with a buddy'),
-        h('button.small.ghost', { type: 'button', onclick: action(() => keyDialog(refresh)) }, icon('key-round'), 'Pair using a key')),
-      connectionList(data.connections, refresh)),
-    sectionHead('Your buddy backups', plans.length ? `${plans.length} plan${plans.length === 1 ? '' : 's'}, copied every night` : null),
-    plans.length ? moreList('div.stack', plans, (p) => planCard(p, refresh), { shown: 8 })
-      : empty({ icon: 'users', title: 'No buddy backup yet' }, data.connections.length ? 'Pick which folders to send to your buddy.' : 'Pair with your buddy’s box first, then pick which folders to send.',
-        h('button.primary', { type: 'button', onclick: action(() => planDialog(data, refresh)) }, icon('plus'), 'New buddy backup')),
-    h('section.card.bk-help',
-      cardHead('info', 'accent', 'How it works'),
-      points([
-        ['history', 'Backups are made from undo points, so only what changed is sent after the first night.'],
-        ['folder-input', `Your files arrive in a folder called openhex-backups/${data.hostname} on your buddy’s box. They can see the files unless you lock the backup with a passphrase.`],
-        ['undo-2', 'Your buddy’s copy keeps the same undo points as here, so you can go back in time there too.'],
-        ['bell', 'If no good copy is made for 3 days, OpenHex tells you here.'],
-      ])));
+    h('div.bk-page',
+      // Pairing comes first until there is something paired.
+      data.connections.length ? null : paired,
+      section('Your buddy backups', null,
+        plans.length ? planList(plans, refresh)
+          : empty('No buddy backup yet', data.connections.length ? 'Pick which folders to send to your buddy with New buddy backup.' : 'Pair with your buddy’s box first, then pick which folders to send.')),
+      data.connections.length ? paired : null,
+      section('How it works', null,
+        points([
+          'Backups are made from undo points, so after the first night only what changed is sent.',
+          `Your files arrive in a folder called openhex-backups/${data.hostname} on your buddy’s box. They can see the files unless you lock the backup with a passphrase.`,
+          'Your buddy’s copy keeps the same undo points as here, so you can go back in time there too.',
+          'If no good copy is made for 3 days, OpenHex tells you here.',
+        ]))));
 }
 
 async function planDialog(data, refresh, kind = 'buddy') {
@@ -75,7 +77,7 @@ async function planDialog(data, refresh, kind = 'buddy') {
     h('div.bk-grid2',
       field('Passphrase', pass1, 'At least 8 characters. Write it down somewhere safe.'),
       field('Same passphrase again', pass2)),
-    h('div.notice.warn', icon('triangle-alert'), h('p', 'If you lose this passphrase, nobody can open the backup, not even you. OpenHex does not show it again.')));
+    h('div.notice.warn', h('p', 'If you lose this passphrase, nobody can open the backup, not even you. OpenHex does not show it again.')));
   lockBox.addEventListener('change', () => passFields.classList.toggle('bk-hidden', !lockBox.checked));
 
   if (kind === 'buddy') {
@@ -91,7 +93,7 @@ async function planDialog(data, refresh, kind = 'buddy') {
         field('Every night at', hour))),
     kind === 'buddy' ? h('fieldset.bk-fieldset', h('legend', 'Privacy'),
       h('label.check', lockBox, h('span', h('strong', 'Lock my backup with a passphrase'), h('br'),
-        h('span.hint', 'Your buddy then cannot look at your files. Folders that are already locked here stay locked there anyway.'))),
+        h('span.bk-sub', 'Your buddy then cannot look at your files. Folders that are already locked here stay locked there anyway.'))),
       h('div.bk-grid2-wrap', passFields)) : null,
     field('Name (optional)', name));
   await loadPools();
@@ -119,44 +121,44 @@ export async function renderLocal(el, ctx) {
   const refresh = () => renderLocal(el, ctx);
   const plans = data.plans.filter((p) => p.kind === 'local');
   const canPlan = data.pools.length >= 2 || plans.length;
-  const newCopy = h('button.primary', { type: 'button', onclick: action(() => planDialog(data, refresh, 'local')) }, icon('plus'), 'New copy');
-  const top = head({ title: 'Copy to another pool', icon: 'hard-drive', tone: 'teal' },
+  const newCopy = h('button.primary', { type: 'button', onclick: action(() => planDialog(data, refresh, 'local')) }, 'New copy');
+  const top = head({ title: 'Copy to another pool' },
     'Keep a second copy of your folders on another pool, for example a disk you plug in for backups. It protects against a pool that breaks, but not against fire or theft: for that, use a buddy backup too.',
     ...(data.pools.length && canPlan ? [newCopy] : []));
   if (!data.pools.length) { mount(el, top, needPool('Copies')); return; }
   if (!canPlan) {
-    mount(el, top, empty({ icon: 'hard-drive-upload', title: 'You need a second pool' }, 'Connect another disk and set it up as its own pool. Then come back here to copy folders onto it every night.',
-      buttonLink('/setup', 'plus', 'Set up another pool', '.primary')));
+    mount(el, top, empty('You need a second pool', 'Connect another disk and set it up as its own pool. Then come back here to copy folders onto it every night.',
+      buttonLink('/setup', 'Set up another pool', '.primary')));
     return;
   }
   mount(el, top,
-    sectionHead('Your copies', plans.length ? `${plans.length} cop${plans.length === 1 ? 'y' : 'ies'}, made every night` : null),
-    plans.length ? moreList('div.stack', plans, (p) => planCard(p, refresh), { shown: 8 })
-      : empty({ icon: 'copy', title: 'No copies yet' }, 'Pick folders to copy to another pool every night.'),
-    h('div.bk-footnote', icon('lock'), h('span', 'Copies go into a folder called openhex-copies on the other pool. They are read-only, so a mistake here does not spread there.')));
+    h('div.bk-page',
+      section('Your copies', null,
+        plans.length ? planList(plans, refresh) : empty('No copies yet', 'Pick folders to copy to another pool every night with New copy.'),
+        h('p.bk-after', 'Copies go into a folder called openhex-copies on the other pool. They are read-only, so a mistake here does not spread there.'))));
 }
 
 export async function renderRestore(el, ctx) {
   const data = await get('/api/backup/plans');
   const refresh = () => renderRestore(el, ctx);
   const restores = data.plans.filter((p) => p.kind === 'restore');
-  const start = h('button.primary', { type: 'button', onclick: action(() => restoreDialog(data, refresh)) }, icon('hard-drive-download'), 'Get files back');
-  const top = head({ title: 'Get files back from a buddy', icon: 'hard-drive-download', tone: 'violet' },
+  const start = h('button.primary', { type: 'button', onclick: action(() => restoreDialog(data, refresh)) }, 'Get files back');
+  const top = head({ title: 'Get files back from a buddy' },
     'Copy a backup from your buddy’s box into a new folder here. Your current folders are not touched.',
     ...(data.pools.length && data.connections.length ? [start] : []));
   if (!data.pools.length) { mount(el, top, needPool('Restoring')); return; }
+  const n = data.connections.length;
   mount(el, top,
-    h('div.notice', icon('lightbulb'), h('p', 'Only a few files or a recent mistake? ', link('/backup/undo', 'Undo points'), ' on this NAS are quicker.')),
-    data.connections.length
-      ? h('section.card.bk-help',
-        cardHead('list-checks', 'violet', 'How getting files back works'),
-        h('ol.bk-steps.bk-steps-row',
-          h('li', h('strong', 'Pick the box'), h('span.hint', `One of your ${data.connections.length} paired box${data.connections.length === 1 ? '' : 'es'}.`)),
-          h('li', h('strong', 'Pick the backup'), h('span.hint', 'OpenHex lists the backups it finds there.')),
-          h('li', h('strong', 'Get a new folder'), h('span.hint', 'The files are copied into a new folder here. Nothing is overwritten.'))))
-      : empty({ icon: 'unplug', title: 'No buddy paired' }, 'Pair with the box that holds your backup. After a new install, pair again the same way.',
-        h('button.primary', { type: 'button', onclick: () => pairDialog(refresh) }, icon('link'), 'Pair with a buddy')),
-    restores.length ? [sectionHead('Restores'), h('div.stack', restores.map((p) => planCard(p, refresh)))] : null);
+    h('div.bk-page',
+      h('p.bk-lead', 'Only a few files or a recent mistake? ', link('/backup/undo', 'Undo points'), ' on this NAS are quicker.'),
+      n ? section('How getting files back works', null,
+        h('ol.bk-steps',
+          h('li', h('strong', 'Pick the box. '), `One of your ${n} paired box${n === 1 ? '' : 'es'}.`),
+          h('li', h('strong', 'Pick the backup. '), 'OpenHex lists the backups it finds there.'),
+          h('li', h('strong', 'Get a new folder. '), 'The files are copied into a new folder here. Nothing is overwritten.')))
+        : empty('No buddy paired', 'Pair with the box that holds your backup. After a new install, pair again the same way.',
+          h('button.primary', { type: 'button', onclick: () => pairDialog(refresh) }, 'Pair with a buddy')),
+      restores.length ? section('Restores', null, planList(restores, refresh)) : null));
 }
 
 async function restoreDialog(data, refresh) {
@@ -174,10 +176,9 @@ async function restoreDialog(data, refresh) {
       list.replaceChildren(h('p.muted', showAll.checked ? 'That box has no folders.' : 'No OpenHex backups there. Tick “Show every folder” to pick another one.'));
       return;
     }
-    list.replaceChildren(...items.map((d, i) => h('label.choice.bk-option',
+    list.replaceChildren(...items.map((d, i) => h('label.bk-check',
       h('input', { type: 'radio', name: 'remote', value: d, checked: i === 0 }),
-      tile('folder', 'violet'),
-      h('span.bk-option-text', h('strong', baseName(d)), h('span.hint', d)))));
+      h('span.bk-check-text', h('strong', baseName(d)), h('span.bk-sub', d)))));
     if (!name.value) name.value = `${baseName(items[0])} restored`;
   };
   const load = async () => {
@@ -211,6 +212,6 @@ async function restoreDialog(data, refresh) {
 
 export function summary(title, text) {
   modal({ title, body: [
-    h('div.bk-done', tile('circle-check', 'ok', true), h('p', text)),
-    h('p', link('/shares', 'Go to shared folders', icon('arrow-right')))] });
+    h('p', text),
+    h('p', link('/shares', 'Go to shared folders'))] });
 }

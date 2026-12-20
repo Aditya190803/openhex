@@ -1,54 +1,64 @@
 // /system/alerts: every alert TrueNAS raised, dismiss or bring back.
 // /system/email: send alerts by email.
-import { h, mount, get, put, post, field, formData, followJob, toast, action, pill, ago, link, icon, empty, moreList } from '../../ui.js';
-import { page, cardHead, settingRow, switchFor, cardFoot } from './common.js';
+import { h, mount, get, put, post, field, formData, followJob, toast, action, ago, link, icon, empty, moreList } from '../../ui.js';
+import { page, settingRow, switchFor, cardFoot } from './common.js';
 
-const alertIcon = { bad: 'circle-x', warn: 'triangle-alert', info: 'info', ok: 'circle-check' };
+// A section heading inside a panel: title and one muted line.
+const panelHead = (title, sub) => h('div.card-head', h('div', h('h2', title), sub ? h('p.sys-sub', sub) : null));
 
 export async function renderAlerts(el, ctx) {
   const list = await get('/api/system/alerts');
   const refresh = () => renderAlerts(el, ctx);
   const open = list.filter((a) => !a.dismissed);
   const dismissed = list.filter((a) => a.dismissed);
-  const row = (a) => h('li.sys-alert' + (a.dismissed ? '.dismissed' : ''),
-    h('span.tone-tile' + (a.dismissed ? '' : '.' + (a.tone || 'info')), icon(alertIcon[a.tone] || 'bell')),
-    h('div.sys-alert-text',
-      h('p.sys-alert-msg', a.text),
-      a.hint && !a.dismissed ? h('p.muted.sys-small', a.hint) : null,
-      h('div.sys-alert-meta', pill(a.label, a.dismissed ? 'muted' : a.tone), a.when ? h('span.muted.sys-small', icon('clock-3'), ago(a.when)) : null,
-        a.link && a.link !== '/system/alerts' ? link(a.link, 'Look', icon('chevron-right')) : null),
-      // TrueNAS's own words, kept for anyone who wants them.
-      a.details && a.details !== a.text ? h('details.act-details', h('summary', 'Details'), h('p', a.details)) : null),
-    h('button.small' + (a.dismissed ? '' : '.ghost'), { type: 'button', onclick: action(async () => {
-      const verb = a.dismissed ? 'restore' : 'dismiss';
-      await post(`/api/system/alerts/${encodeURIComponent(a.id)}/${verb}`);
-      if (a.dismissed) toast('Alert brought back.');
-      else {
-        toast('Alert dismissed.', 'ok', { action: { label: 'Undo', run: async () => {
-          await post(`/api/system/alerts/${encodeURIComponent(a.id)}/restore`);
+  // Rows use the Activity list's classes (activity.css).
+  const row = (a) => {
+    const tone = !a.dismissed && (a.tone === 'bad' || a.tone === 'warn') ? a.tone : '';
+    const when = a.when ? ago(a.when) : '';
+    const name = a.link && a.link !== '/system/alerts' ? link(a.link, a.text) : h('span', a.text);
+    name.className = 'act-name';
+    return h('li.act-item' + (a.dismissed ? '.archived' : ''),
+      h('div.act-body',
+        h('p.act-title', tone ? h('span.dot.' + tone, { 'aria-hidden': 'true' }) : null, name),
+        a.hint && !a.dismissed ? h('p.act-text', a.hint) : null,
+        h('p.act-text', when ? `${a.label}, ${when}.` : `${a.label}.`),
+        // TrueNAS's own words, kept for anyone who wants them.
+        a.details && a.details !== a.text ? h('details.act-details', h('summary', 'Details'), h('p', a.details)) : null),
+      h('div.act-side', h('div.act-actions',
+        h('button.small' + (a.dismissed ? '' : '.ghost'), { type: 'button', onclick: action(async () => {
+          const verb = a.dismissed ? 'restore' : 'dismiss';
+          await post(`/api/system/alerts/${encodeURIComponent(a.id)}/${verb}`);
+          if (a.dismissed) toast('Alert brought back.');
+          else {
+            toast('Alert dismissed.', 'ok', { action: { label: 'Undo', run: async () => {
+              await post(`/api/system/alerts/${encodeURIComponent(a.id)}/restore`);
+              refresh();
+            } } });
+          }
           refresh();
-        } } });
-      }
-      refresh();
-    }) }, icon(a.dismissed ? 'undo-2' : 'check'), a.dismissed ? 'Bring back' : 'Dismiss'));
+        }) }, a.dismissed ? 'Bring back' : 'Dismiss'))));
+  };
 
   const count = (tone) => open.filter((a) => a.tone === tone).length;
-  const worst = count('bad') ? 'bad' : count('warn') ? 'warn' : 'info';
-  const stat = (n, label, tone) => h('div.sys-stat.' + tone, h('span.sys-stat-num', String(n)), h('span.sys-stat-label', label));
-  mount(el, page('alerts', { title: 'Alerts', text: 'What TrueNAS noticed about your NAS. Dismiss an alert once you have dealt with it; it comes back if the problem returns.',
-    actions: [link('/system/email', h('span.button', icon('mail'), 'Get alerts by email'))] },
-    open.length ? h('div.sys-stats',
-      stat(count('bad'), 'Problems', count('bad') ? 'bad' : 'none'),
-      stat(count('warn'), 'Warnings', count('warn') ? 'warn' : 'none'),
-      stat(open.length - count('bad') - count('warn'), 'For your information', 'info'),
-      stat(dismissed.length, 'Dismissed', 'none')) : null,
-    open.length ? h('section.card.sys-section',
-      cardHead('bell', worst, `${open.length} open`, 'Newest first. Dismiss the ones you have dealt with.'),
-      moreList('ul.sys-alerts', open, row, { shown: 10 }))
-      : empty({ icon: 'circle-check-big', title: 'Nothing open' }, 'No alerts right now.'),
-    dismissed.length ? h('details.card.sys-section.sys-dismissed', { open: !open.length ? true : null },
-      h('summary', h('span', 'Dismissed'), h('span.count-badge', String(dismissed.length))),
-      moreList('ul.sys-alerts', dismissed, row, { shown: 10 })) : null));
+  const bad = count('bad'); const warn = count('warn'); const info = open.length - bad - warn;
+  const parts = [];
+  if (bad) parts.push(bad === 1 ? '1 problem' : `${bad} problems`);
+  if (warn) parts.push(warn === 1 ? '1 warning' : `${warn} warnings`);
+  if (info) parts.push(info === 1 ? '1 note' : `${info} notes`);
+  const listed = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
+  const text = open.length
+    ? `${listed} open. Dismiss an alert once you have dealt with it; it comes back if the problem returns.`
+    : 'What TrueNAS noticed about your NAS. Dismiss an alert once you have dealt with it; it comes back if the problem returns.';
+  const email = link('/system/email', 'Get alerts by email');
+  email.className = 'button';
+  mount(el, page('alerts', { title: 'Alerts', text, actions: [email] },
+    open.length ? h('section.sys-alerts-open',
+      h('h2', 'Open, newest first'),
+      moreList('ul.card.act-list', open, row, { shown: 10 }))
+      : empty('Nothing open', 'No alerts right now. TrueNAS lists problems here as soon as it notices them.'),
+    dismissed.length ? h('details.act-archive', { open: !open.length ? true : null },
+      h('summary', dismissed.length === 1 ? '1 dismissed alert' : `${dismissed.length} dismissed alerts`),
+      moreList('ul.card.act-list', dismissed, row, { shown: 10 })) : null));
 }
 
 const levels = [
@@ -86,12 +96,12 @@ export async function renderEmail(el, ctx) {
   const sendTo = h('input', { name: 'send_to', type: 'email', value: m.send_to || m.admin_email || '', placeholder: 'you@example.com', autocomplete: 'email' });
   const form = h('form.sys-form.sys-email', { onsubmit: (e) => e.preventDefault() },
     h('section.card.sys-section',
-      cardHead('bell', 'warn', 'Where alerts go', 'Who gets the emails, and for which alerts.'),
+      panelHead('Where alerts go', 'Who gets the emails, and for which alerts.'),
       h('div.sys-two.even',
         field('Send alerts to', sendTo, 'Leave empty to stop alert emails.'),
         field('Which alerts', h('select', { name: 'level' }, levels.map(([v, l]) => h('option', { value: v, selected: v === m.level }, l)))))),
     h('section.card.sys-section',
-      cardHead('send', 'violet', 'How the NAS sends email', oauth ? `Through ${m.provider === 'outlook' ? 'Outlook' : 'Gmail'} sign-in` : 'Through your mail provider\'s server'),
+      panelHead('How the NAS sends email', oauth ? `Through ${m.provider === 'outlook' ? 'Outlook' : 'Gmail'} sign-in` : 'Through your mail provider\'s server'),
       h('div.sys-two.even',
         field('Send from', h('input', { name: 'from', type: 'email', value: m.from, placeholder: 'nas@example.com', autocomplete: 'off' }),
           'The address the emails come from. Many providers only allow your own address here.'),

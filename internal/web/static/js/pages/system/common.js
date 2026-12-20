@@ -1,65 +1,47 @@
 // Helpers shared by the settings pages and the home page.
-import { h, link, bytes, icon, pageHead } from '../../ui.js';
+import { h, bytes, icon, pageHead } from '../../ui.js';
 
-// The settings sections, in menu order. icon and tone set the tile beside
-// each one; group sorts them on the overview.
+// The settings sections, in the overview's order. group sorts them there.
 export const sections = [
-  { id: 'general', title: 'Name and time', about: 'Your NAS\'s name on the network and its time zone.', icon: 'server', tone: '', group: 'This NAS' },
-  { id: 'network', title: 'Network', about: 'How the NAS connects: automatic or fixed address, router and DNS.', icon: 'network', tone: '', group: 'This NAS' },
-  { id: 'updates', title: 'Updates', about: 'Check for a new TrueNAS version and install it.', icon: 'download', tone: '', group: 'This NAS' },
-  { id: 'services', title: 'Services', about: 'Turn file sharing, remote access and UPS monitoring on or off.', icon: 'layers', tone: '', group: 'This NAS' },
-  { id: 'alerts', title: 'Alerts', about: 'Everything TrueNAS has noticed, and what you dismissed.', icon: 'bell', tone: '', group: 'Alerts' },
-  { id: 'email', title: 'Email', about: 'Get alerts by email.', icon: 'mail', tone: '', group: 'Alerts' },
-  { id: 'ups', title: 'UPS', about: 'Shut down safely in a power cut when a battery backup is plugged in.', icon: 'battery-charging', tone: '', group: 'Power and safety' },
-  { id: 'backup', title: 'Settings backup', about: 'Download a copy of all TrueNAS settings.', icon: 'save', tone: '', group: 'Power and safety' },
-  { id: 'power', title: 'Restart or shut down', about: 'Restart the NAS or turn it off safely.', icon: 'power', tone: '', group: 'Power and safety' },
-  { id: 'about', title: 'About', about: 'Versions, hardware and where OpenHex comes from.', icon: 'info', tone: '', group: 'Power and safety' },
+  { id: 'general', title: 'Name and time', about: 'Your NAS\'s name on the network and its time zone.', group: 'This NAS' },
+  { id: 'network', title: 'Network', about: 'How the NAS connects: automatic or fixed address, router and DNS.', group: 'This NAS' },
+  { id: 'updates', title: 'Updates', about: 'Check for a new TrueNAS version and install it.', group: 'This NAS' },
+  { id: 'services', title: 'Services', about: 'Turn file sharing, remote access and UPS monitoring on or off.', group: 'This NAS' },
+  { id: 'alerts', title: 'Alerts', about: 'Everything TrueNAS has noticed, and what you dismissed.', group: 'Alerts and email' },
+  { id: 'email', title: 'Email', about: 'Get alerts by email.', group: 'Alerts and email' },
+  { id: 'ups', title: 'UPS', about: 'Shut down safely in a power cut when a battery backup is plugged in.', group: 'Power and safety' },
+  { id: 'backup', title: 'Settings backup', about: 'Download a copy of all TrueNAS settings.', group: 'Power and safety' },
+  { id: 'power', title: 'Restart or shut down', about: 'Restart the NAS or turn it off safely.', group: 'Power and safety' },
+  { id: 'about', title: 'About', about: 'Versions, hardware and where OpenHex comes from.', group: 'Power and safety' },
 ];
 
 export const section = (id) => sections.find((s) => s.id === id);
 
-// A tone tile with a section's (or any) icon.
-export function tile(name, tone, big) {
-  return h('span.tone-tile' + (tone ? '.' + tone : '') + (big ? '.big' : ''), icon(name));
-}
-
-// The settings menu beside (wide screens) or above (narrow screens) each section.
-export function subnav(current) {
-  const item = (href, ic, text) => {
-    const a = link(href, h('span.sys-nav-ico', icon(ic)), h('span', text));
-    if (href === (current ? `/system/${current}` : '/system')) a.setAttribute('aria-current', 'page');
-    return h('li', a);
-  };
-  return h('nav.sys-nav', { 'aria-label': 'Settings sections' },
-    h('ul', item('/system', 'layout-grid', 'Overview'), sections.map((s) => item(`/system/${s.id}`, s.icon, s.title))));
-}
-
-// A page heading with the settings menu (kept for any caller that wants the
-// plain heading; settings pages use page()).
-export function head(current, title, text, ...actions) {
-  return [subnav(current), heading(current, title, text, actions)];
-}
-
-function heading(current, title, text, actions) {
-  const s = section(current);
-  return pageHead({ title, text, icon: s ? s.icon : 'settings', back: { href: '/system', label: 'Settings' }, actions,
-    help: current === 'updates' ? 'updates' : null });
-}
-
-// A whole settings page: menu, heading and content.
-//   page('general', { title, text, actions: [button] }, card, card)
+// A whole settings page: breadcrumb back to Settings, the page head, then content.
+//   page('general', { title, text, actions: [button] }, block, block)
 export function page(current, { title, text, actions = [] }, ...content) {
-  return h('div.sys-layout',
-    subnav(current),
-    h('div.sys-main',
-      heading(current, title, text, actions),
-      h('div.sys-body', content)));
+  return h('div.sys-page',
+    pageHead({ title, text, back: { href: '/system', label: 'Settings' }, actions,
+      help: current === 'updates' ? 'updates' : null }),
+    h('div.sys-body', content));
 }
 
-// A card with a header: cardHead('bell', 'warn', 'Title', 'muted line', right).
+// A section of a settings page: a plain heading, an optional line, then content.
+export function block(title, text, ...content) {
+  return h('section.sys-block', title ? h('h2', title) : null, text ? h('p.sys-lead', text) : null, content);
+}
+
+// A panel that groups a list of settings rows or a form.
+export function panel(...kids) {
+  return h('div.card.sys-panel', kids);
+}
+
+// A heading inside a panel: cardHead(icon, tone, 'Title', 'muted line', right).
+// icon and tone are accepted for older callers and not drawn.
 export function cardHead(ic, tone, title, sub, ...right) {
-  return h('div.card-head',
-    h('div.card-title', tile(ic, tone), h('div.sys-ct', h('h2', title), sub ? h('p.sys-sub', sub) : null)),
+  void ic; void tone;
+  return h('div.sys-card-head',
+    h('div.sys-ct', h('h2', title), sub ? h('p.sys-sub', sub) : null),
     right.length ? h('div.sys-head-right', right) : null);
 }
 
@@ -68,7 +50,7 @@ export function cardHead(ic, tone, title, sub, ...right) {
 export function settingRow(label, help, control, { wide = false, tag = 'label' } = {}) {
   return h(`${tag}.sys-row${wide ? '.wide' : ''}`,
     h('span.sys-row-text', h('span.sys-row-label', label), help ? h('span.sys-row-help', help) : null),
-    h('span.sys-row-control', control));
+    control ? h('span.sys-row-control', control) : null);
 }
 
 // A toggle switch around a checkbox input.
@@ -77,7 +59,7 @@ export function switchFor(input) {
   return h('span.sys-toggle', input, h('span.sys-switch-track', { 'aria-hidden': 'true' }));
 }
 
-// The bottom bar of a card holding its buttons.
+// The bottom of a panel holding its buttons.
 export function cardFoot(...kids) {
   return h('div.sys-foot', kids);
 }
@@ -100,13 +82,13 @@ export function rate(n) {
   return `${bytes(n)}/s`;
 }
 
-// A link that leaves OpenHex (opens in a new tab).
+// A link that leaves OpenHex (opens in a new tab). The small icon says so.
 export function outside(href, text) {
   return h('a.sys-out', { href, target: '_blank', rel: 'noopener noreferrer' }, text, icon('external-link'));
 }
 
-// A list of label/value pairs.
+// A list of label/value pairs, inside a panel.
 export function facts(rows) {
-  return h('dl.kv.sys-facts', rows.filter((r) => r[1] !== null && r[1] !== undefined && r[1] !== '')
+  return h('dl.sys-facts', rows.filter((r) => r[1] !== null && r[1] !== undefined && r[1] !== '')
     .map(([k, v]) => [h('dt', k), h('dd', v)]));
 }

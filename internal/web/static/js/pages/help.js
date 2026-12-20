@@ -6,55 +6,60 @@ import { h, mount, link, pageHead, empty, icon } from '../ui.js';
 import { ARTICLES, article } from '../shell/help-content.js';
 import { startTour } from '../shell/tour.js';
 import { showWhatsNew } from '../shell/whatsnew.js';
+import { searchKeys } from '../shell/layout.js';
+
+const button = (href, text, primary) => { const b = link(href, text); b.className = 'button' + (primary ? ' primary' : ''); return b; };
 
 function renderIndex(el) {
-  const filter = h('input', { type: 'search', placeholder: 'Filter guides', 'aria-label': 'Filter guides', autocomplete: 'off' });
-  const grid = h('div.shell-help-grid');
-  const none = h('p.muted.shell-help-none', { hidden: true }, 'No guide matches that. Try fewer words, or search everything with Ctrl K.');
-  const cards = ARTICLES.map((a) => {
-    const c = link(`/help/${a.id}`, h('span.tone-tile', icon(a.icon)), h('span.shell-help-card-text', h('strong', a.title), h('span.muted', a.summary)), icon('chevron-right'));
-    c.className = 'card shell-help-card';
-    c.dataset.words = `${a.title} ${a.summary} ${a.keywords}`.toLowerCase();
-    return c;
+  const filter = h('input#shell-help-filter', { type: 'search', placeholder: 'Filter guides', autocomplete: 'off' });
+  const none = h('p.muted.shell-help-none', { hidden: true }, `No guide matches that. Try fewer words, or search everything with ${searchKeys}.`);
+  const rows = ARTICLES.map((a) => {
+    const li = h('li', link(`/help/${a.id}`,
+      h('span.shell-help-row-text', h('span.shell-help-row-title', a.title), h('span.shell-help-row-sub', a.summary)),
+      icon('chevron-right')));
+    li.dataset.words = `${a.title} ${a.summary} ${a.keywords}`.toLowerCase();
+    return li;
   });
-  grid.append(...cards);
+  const list = h('ul.shell-help-rows', rows);
   filter.addEventListener('input', () => {
     const words = filter.value.toLowerCase().split(/\s+/).filter(Boolean);
     let shown = 0;
-    for (const c of cards) { c.hidden = !words.every((w) => c.dataset.words.includes(w)); if (!c.hidden) shown++; }
+    for (const r of rows) { r.hidden = !words.every((w) => r.dataset.words.includes(w)); if (!r.hidden) shown++; }
+    list.hidden = shown === 0;
     none.hidden = shown > 0;
   });
   mount(el,
-    pageHead({ title: 'Help', icon: 'life-buoy', text: 'Short guides to looking after your NAS with OpenHex.' }),
-    h('div.shell-help-tools', filter),
-    grid, none,
-    h('div.card.shell-help-more',
-      h('div.card-head', h('div.card-title', h('span.tone-tile', icon('rocket')), h('h2', 'Getting around'))),
+    pageHead({ title: 'Help', text: `${ARTICLES.length} short guides to looking after your NAS with OpenHex.` }),
+    h('section.shell-help-sec', { 'aria-labelledby': 'shell-help-guides' },
+      h('div.shell-help-bar', h('h2#shell-help-guides', 'Guides'),
+        h('label.shell-help-filter', h('span.sr-only', 'Filter guides'), icon('search'), filter)),
+      h('div.card.shell-help-panel', list, none)),
+    h('section.shell-help-sec', { 'aria-labelledby': 'shell-help-around' },
+      h('h2#shell-help-around', 'Getting around'),
       h('ul.shell-help-tips',
-        h('li', h('kbd', 'Ctrl K'), ' or ', h('kbd', '⌘ K'), ' opens search from anywhere. ', h('kbd', '/'), ' does too when you are not typing.'),
-        h('li', 'Long tasks show in the Tasks panel at the bottom right; you can keep working while they run.'),
-        h('li', 'Pages like Home and Storage refresh by themselves while they are open.')),
+        h('li', h('kbd', 'Ctrl K'), ' (', h('kbd', '⌘K'), ' on a Mac) opens search from anywhere. So does ', h('kbd', '/'), ' when you are not typing.'),
+        h('li', 'Long tasks show in the Tasks panel at the bottom right, and you can keep working while they run.'),
+        h('li', 'Home, Storage and the other main pages refresh by themselves while they are open.')),
       h('div.actions',
-        h('button', { type: 'button', onclick: () => startTour() }, icon('play'), 'Take the tour'),
-        h('button', { type: 'button', onclick: () => showWhatsNew() }, icon('sparkles'), 'What’s new'))));
+        h('button', { type: 'button', onclick: () => startTour() }, 'Take the tour'),
+        h('button', { type: 'button', onclick: () => showWhatsNew() }, 'What’s new'))));
 }
 
 function renderArticle(el, a) {
-  const section = (s) => h('section.shell-help-sec',
+  const links = a.links || [];
+  const section = (s) => h('section',
     h('h2', s.h),
     (s.p || []).map((t) => h('p', t)),
-    s.steps ? h('ol.shell-help-steps', s.steps.map((t) => h('li', t))) : null,
-    s.tips ? h('ul.shell-help-list', s.tips.map((t) => h('li', icon('check'), h('span', t)))) : null);
-  const others = ARTICLES.filter((x) => x.id !== a.id).slice(0, 8);
+    s.steps ? h('ol', s.steps.map((t) => h('li', t))) : null,
+    s.tips ? h('ul', s.tips.map((t) => h('li', t))) : null);
+  const others = ARTICLES.filter((x) => x.id !== a.id);
   mount(el,
-    pageHead({ title: a.title, icon: a.icon, text: a.summary, back: { href: '/help', label: 'Help' },
-      actions: (a.links || []).slice(0, 1).map((l) => { const b = link(l.href, h('span', l.label), icon('arrow-right')); b.className = 'button primary'; return b; }) }),
-    h('div.shell-help-layout',
-      h('article.card.shell-help-article', a.sections.map(section),
-        (a.links || []).length ? h('div.shell-help-links', a.links.map((l) => { const b = link(l.href, h('span', l.label), icon('arrow-right')); b.className = 'button small'; return b; })) : null),
-      h('aside.card.shell-help-side', { 'aria-label': 'Other guides' },
-        h('h2', 'Other guides'),
-        h('ul', others.map((x) => h('li', link(`/help/${x.id}`, icon(x.icon), h('span', x.title))))))));
+    pageHead({ title: a.title, text: a.summary, back: { href: '/help', label: 'Help' },
+      actions: [...links.slice(1, 2).map((l) => button(l.href, l.label)), ...links.slice(0, 1).map((l) => button(l.href, l.label, true))] }),
+    h('article.shell-article', a.sections.map(section)),
+    h('nav.shell-help-others', { 'aria-labelledby': 'shell-help-others' },
+      h('h2#shell-help-others', 'Other guides'),
+      h('ul', others.map((x) => h('li', link(`/help/${x.id}`, x.title))))));
 }
 
 export default {
@@ -68,6 +73,6 @@ export default {
     const a = article(topic);
     if (a) return renderArticle(el, a);
     mount(el, pageHead({ title: 'Not found', back: { href: '/help', label: 'Help' } }),
-      empty({ icon: 'book-open', title: 'There is no guide by that name' }, 'Pick one from the list of guides.', (() => { const b = link('/help', h('span.button', icon('arrow-left'), 'All guides')); return b; })()));
+      empty({ title: 'There is no guide by that name' }, 'Pick one from the list of guides.', button('/help', 'All guides')));
   },
 };

@@ -2,13 +2,13 @@
 //   - list or picture grid, sorted by name, size or date, filtered by a search box
 //   - one selected item; arrow keys move it, Enter opens, Space previews,
 //     Backspace or Alt+Up goes to the parent folder, Shift+F10 opens the menu
-//   - right-click (or the ⋯ button) for Open, Preview, Download, Copy path,
+//   - right-click (or the row's More button) for Open, Preview, Download, Copy path,
 //     Copy network address and Properties
 //   - Upload button and drag and drop, with progress in a corner panel
 // TrueNAS's API cannot rename, move or delete files, so the browser offers
 // none of that; a short note points to doing it from a computer.
 import { h, mount, get, post, link, go, modal, toast, field, action, bytes, ago, empty, errorBox, icon } from '../../ui.js';
-import { enc, folderPath, kindIcon, kindTone, copy, netAddress, nasPath, download, typeLabel, when } from './common.js';
+import { enc, folderPath, kindIcon, copy, netAddress, nasPath, download, typeLabel, when } from './common.js';
 import { openMenu, closeMenu } from './menu.js';
 import { quickLook, properties, cannotNote } from './preview.js';
 import { uploadFiles, droppedFiles } from './upload.js';
@@ -37,9 +37,8 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
   try {
     data = await get(`/api/shares/${enc(s.name)}/files?path=${enc(rel)}`);
   } catch (err) {
-    mount(box, h('div.sh-bar', h('div.card-title', h('span.tone-tile', icon('folder-open')), h('h2', 'Files'))),
-      h('div.sh-files', errorBox(err, () => renderFiles(box, s, rel, { howTo })),
-        h('p.sh-back-top', link(folderPath(s.name), icon('arrow-left'), 'Go to the top of the folder'))));
+    mount(box, h('div.sh-files.sh-files-error', errorBox(err, () => renderFiles(box, s, rel, { howTo })),
+      h('p.sh-back-top', link(folderPath(s.name), `Go to the top of ${s.name}`))));
     return;
   }
 
@@ -68,9 +67,9 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
 
   const last = data.crumbs.length - 1;
   const crumbs = h('nav.sh-crumbs', { 'aria-label': 'Folder path' }, data.crumbs.map((c, i) => [
-    i ? h('span.sh-crumb-sep', icon('chevron-right')) : null,
-    i === last ? h('strong.sh-crumb-here', { 'aria-current': 'location' }, i === 0 ? icon('folder-open') : null, c.name)
-      : crumbLink(link(folderPath(s.name, c.path), i === 0 ? icon('folder') : null, c.name))]));
+    i ? h('span.sh-crumb-sep', { 'aria-hidden': 'true' }, '/') : null,
+    i === last ? h('strong.sh-crumb-here', { 'aria-current': 'location' }, c.name)
+      : crumbLink(link(folderPath(s.name, c.path), c.name))]));
   const up = data.parent !== null && data.parent !== undefined
     ? h('button.icon-btn.ghost.small.sh-up-btn', { type: 'button', title: 'Up to the folder above (Backspace)', 'aria-label': 'Up to the folder above', onclick: () => goUp() }, icon('arrow-up'))
     : null;
@@ -80,8 +79,8 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
     : null;
   // Quiet actions first, the main one (Upload) last, as in every page header.
   const actionsBar = h('div.sh-actions',
-    h('button.small.ghost.sh-refresh', { type: 'button', title: 'Refresh', onclick: action(reload) }, icon('refresh-cw'), h('span.sh-tool-text', 'Refresh')),
-    h('button.small', { type: 'button', onclick: action(() => newFolder(s, data.path, (name) => { memory.select = (data.path ? data.path + '/' : '') + name; renderFiles(box, s, data.path, { howTo }); })) }, icon('folder-plus'), 'New folder'),
+    h('button.small.ghost.icon-btn.sh-refresh', { type: 'button', title: 'Refresh the list', 'aria-label': 'Refresh the list', onclick: action(reload) }, icon('refresh-cw')),
+    h('button.small', { type: 'button', onclick: action(() => newFolder(s, data.path, (name) => { memory.select = (data.path ? data.path + '/' : '') + name; renderFiles(box, s, data.path, { howTo }); })) }, 'New folder'),
     uploadBtn);
 
   const search = h('input.sh-search-input', { type: 'search', placeholder: `Search in ${label}`, 'aria-label': `Search in ${label}`, autocomplete: 'off', spellcheck: 'false',
@@ -92,13 +91,13 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
     } });
   const clearBtn = h('button.icon-btn.ghost.small.sh-search-clear', { type: 'button', hidden: true, title: 'Clear the search', 'aria-label': 'Clear the search',
     onclick: () => { search.value = ''; search.dispatchEvent(new Event('input')); search.focus(); } }, icon('x'));
-  const sortSel = h('select.sh-sort', { 'aria-label': 'Sort by', onchange: () => setSort(sortSel.value) },
+  const sortSel = h('select.sh-sort', { 'aria-label': 'Sort by', hidden: view !== 'grid', onchange: () => setSort(sortSel.value) },
     Object.entries(sorts).map(([v, t]) => h('option', { value: v, selected: v === sort }, t)));
-  const listBtn = h('button.small', { type: 'button', title: 'Show as a list', 'aria-pressed': String(view === 'list'), onclick: () => setView('list') }, icon('layout-list'), h('span.sh-tool-text', 'List'));
-  const gridBtn = h('button.small', { type: 'button', title: 'Show as pictures', 'aria-pressed': String(view === 'grid'), onclick: () => setView('grid') }, icon('grid-2x2'), h('span.sh-tool-text', 'Pictures'));
+  const listBtn = h('button.small', { type: 'button', title: 'Show as a list', 'aria-pressed': String(view === 'list'), onclick: () => setView('list') }, 'List');
+  const gridBtn = h('button.small', { type: 'button', title: 'Show as pictures', 'aria-pressed': String(view === 'grid'), onclick: () => setView('grid') }, 'Pictures');
   const filterBar = h('div.sh-filter',
     h('div.sh-search', icon('search'), search, clearBtn),
-    h('div.sh-filter-end', h('label.sh-sort-wrap', h('span.sh-sort-ico', icon('arrow-up-down')), sortSel),
+    h('div.sh-filter-end', sortSel,
       h('div.sh-toggle', { role: 'group', 'aria-label': 'Show as' }, listBtn, gridBtn)));
 
   const list = h('div.sh-files', { tabindex: '0', role: 'region', 'aria-label': `Files in ${label}`,
@@ -106,7 +105,7 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
     oncontextmenu: (e) => { if (e.target.closest('.sh-row, .sh-tile')) return; e.preventDefault(); folderMenu({ at: { x: e.clientX, y: e.clientY } }); } });
   const foot = h('div.sh-foot');
   const drop = h('div.sh-drop', { hidden: true, 'aria-hidden': 'true' },
-    h('div.sh-drop-inner', h('div.sh-drop-msg', h('span.sh-drop-ico', icon('upload')), h('strong', `Drop to upload to ${label}`), h('span.muted', 'Files only; folders cannot be uploaded here.'))));
+    h('div.sh-drop-inner', h('div.sh-drop-msg', h('strong', `Drop to upload to ${label}`), h('span.muted', 'Files only; folders cannot be uploaded here.'))));
 
   // ---- sorting and filtering ----
   function sorted() {
@@ -136,6 +135,7 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
     save(viewKey, v);
     listBtn.setAttribute('aria-pressed', String(v === 'list'));
     gridBtn.setAttribute('aria-pressed', String(v === 'grid'));
+    sortSel.hidden = v !== 'grid';
     draw();
   }
   function refilter() {
@@ -149,13 +149,14 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
   function draw() {
     closeMenu();
     if (!data.entries.length) {
-      list.replaceChildren(empty({ icon: 'folder-open', title: 'This folder is empty' },
-        'Drop files here or upload them. Files you put here from your computer or phone show up here too.',
-        uploadBtn ? h('button.primary', { type: 'button', onclick: pickFiles }, icon('upload'), 'Upload files') : null));
+      list.replaceChildren(empty('This folder is empty',
+        uploadBtn ? 'Drop files here or upload them. Files you put here from your computer or phone show up here too.'
+          : 'Files you put here from your computer or phone show up here.',
+        uploadBtn ? h('button', { type: 'button', onclick: pickFiles }, 'Upload files') : null));
     } else if (!shown.length) {
-      list.replaceChildren(empty({ icon: 'search', title: `Nothing called “${search.value.trim()}” here` },
+      list.replaceChildren(empty(`Nothing called “${search.value.trim()}” here`,
         'Only this folder is searched, not the folders inside it.',
-        h('button', { type: 'button', onclick: () => { search.value = ''; search.dispatchEvent(new Event('input')); search.focus(); } }, icon('x'), 'Clear the search')));
+        h('button', { type: 'button', onclick: () => { search.value = ''; search.dispatchEvent(new Event('input')); search.focus(); } }, 'Clear the search')));
     } else {
       list.replaceChildren(view === 'grid' ? grid() : table());
     }
@@ -167,15 +168,15 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
   function drawFoot() {
     const folders = data.entries.filter((e) => e.folder).length;
     const files = data.entries.length - folders;
-    const counts = [folders ? `${folders} folder${folders === 1 ? '' : 's'}` : null, files ? `${files} file${files === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ') || 'Empty';
+    const parts = [folders ? `${folders} folder${folders === 1 ? '' : 's'}` : null, files ? `${files} file${files === 1 ? '' : 's'}` : null].filter(Boolean);
     const total = data.entries.reduce((a, e) => a + (e.folder ? 0 : e.size), 0);
+    const counts = parts.length ? `${parts.join(' and ')}${files ? `, ${bytes(total)} in all` : ''}.` : 'Nothing here yet.';
     const notes = [];
-    if (!canRead) notes.push(h('p.hint.sh-note', icon('info'), h('span', 'Picture previews and downloads are not available with this TrueNAS connection. To open files, connect to the folder from your computer.')));
-    if (data.hidden) notes.push(h('p.hint.sh-note', icon('eye-off'), h('span', `${data.hidden} hidden item${data.hidden === 1 ? ' is' : 's are'} not shown (system files and links that lead outside this folder).`)));
-    if (data.truncated) notes.push(h('p.hint.sh-note', icon('info'), h('span', 'This folder holds a lot of items; only the first 2000 are shown.')));
-    foot.replaceChildren(
-      h('p.sh-counts', query ? `${shown.length} of ${data.entries.length} shown` : counts, files && !query ? h('span.sh-counts-size', ` · ${bytes(total)}`) : null),
-      ...notes);
+    if (data.hidden) notes.push(`${data.hidden} hidden item${data.hidden === 1 ? ' is' : 's are'} not shown: system files and links that lead outside this folder.`);
+    if (data.truncated) notes.push('This folder holds a lot of items; only the first 2000 are shown.');
+    if (!canRead) notes.push('Picture previews and downloads are not available with this TrueNAS connection. To open files, connect to the folder from your computer.');
+    mount(foot, h('p.sh-counts', query ? `${shown.length} of ${data.entries.length} shown.` : counts),
+      notes.length ? h('p.sh-foot-note', notes.join(' ')) : null);
   }
 
   function sortHead(by, text, cls = '') {
@@ -215,8 +216,8 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
       },
       h('td', h('span.sh-name', kindIcon(e.kind),
         h('span.sh-name-text', nameNode(e),
-          h('span.sh-name-meta', [e.folder ? 'Folder' : bytes(e.size), e.modified ? ago(e.modified) : null].filter(Boolean).join(' · '))))),
-      h('td.sh-num', e.folder ? h('span.sh-dash', '—') : bytes(e.size)),
+          h('span.sh-name-meta', [e.folder ? 'Folder' : bytes(e.size), e.modified ? `changed ${ago(e.modified)}` : null].filter(Boolean).join(', '))))),
+      h('td.sh-num', e.folder ? h('span.sh-dash', '–') : bytes(e.size)),
       h('td.sh-when', e.modified ? h('span', { title: when(e.modified) }, ago(e.modified)) : ''),
       h('td.sh-act', moreBtn(e))))));
   }
@@ -224,7 +225,7 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
   function grid() {
     const queue = [];
     const tiles = shown.map((e, i) => {
-      const thumb = h(`span.sh-thumb.sh-k-${kindTone(e.kind)}`, kindIcon(e.kind, true));
+      const thumb = h('span.sh-thumb', kindIcon(e.kind, true));
       if (e.preview && canRead) queue.push({ e, thumb });
       return h('div.sh-tile' + (e.folder ? '.sh-tile-folder' : ''), {
         'aria-selected': 'false', dataset: { i: String(i) },
@@ -298,7 +299,7 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
       ...where,
       restore: list,
       label: `Actions for ${e.name}`,
-      heading: { title: e.name, sub: [typeLabel(e), e.folder ? null : bytes(e.size)].filter(Boolean).join(' · ') },
+      heading: { title: e.name, sub: [typeLabel(e), e.folder ? null : bytes(e.size)].filter(Boolean).join(', ') },
       items: [
         { label: 'Open', icon: e.folder ? 'folder-open' : 'external-link', hint: 'Enter', run: () => open(e) },
         !e.folder ? { label: 'Preview', icon: 'eye', hint: 'Space', run: () => look(e) } : null,
@@ -310,7 +311,7 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
         '-',
         { label: 'Properties', icon: 'info', run: () => properties(s, e, { canRead, howTo }) },
       ],
-      note: h('span', icon('info'), 'To rename, move or delete, use a computer through the shared folder.'),
+      note: 'To rename, move or delete, use a computer through the shared folder.',
     });
   }
   function folderMenu(where) {
@@ -426,7 +427,7 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
     h('div.sh-bar', h('div.sh-where', up, crumbs), actionsBar),
     data.entries.length ? filterBar : null,
     list, foot,
-    h('div.sh-browser-note', cannotNote(s, howTo)),
+    cannotNote(s, howTo),
     drop, fileInput);
   draw();
   if (want) { const i = shown.findIndex((e) => e.path === want); if (i >= 0) select(i, false); }

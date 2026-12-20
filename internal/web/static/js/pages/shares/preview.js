@@ -8,9 +8,8 @@ import { enc, kindIcon, typeLabel, when, netAddress, nasPath, download, copy } f
 
 // The muted line about what the browser cannot do.
 export function cannotNote(s, howTo) {
-  return h('p.hint.sh-note.sh-cannot', icon('info'),
-    h('span', 'To rename, move or delete files, open ', h('strong', s.name), ' from a computer. ',
-      howTo ? h('button.link.sh-inline-link', { type: 'button', onclick: howTo }, 'How to connect') : null));
+  return h('p.hint.sh-cannot', 'To rename, move or delete files, open ', s.name, ' from a computer. ',
+    howTo ? h('button.link.sh-inline-link', { type: 'button', onclick: howTo }, 'How to connect') : null);
 }
 
 function noPreview(s, e, canRead) {
@@ -18,7 +17,7 @@ function noPreview(s, e, canRead) {
   return h('div.sh-look-card',
     kindIcon(e.kind, true),
     h('strong.sh-look-name', e.name),
-    h('span.muted', [typeLabel(e), e.folder ? null : bytes(e.size)].filter(Boolean).join(' · ')),
+    h('span.muted', [typeLabel(e), e.folder ? null : bytes(e.size)].filter(Boolean).join(', ')),
     h('p.hint', !canRead ? 'Open the folder from your computer to use this file.'
       : pdf ? 'PDFs cannot be shown inside OpenHex. Download it to open it on this device.'
         : e.kind === 'image' ? 'This picture is too big to show here. Download it to see it.'
@@ -38,7 +37,8 @@ export function quickLook(s, list, start, { canRead, onShow, onClose } = {}) {
     const mine = ++seq;
     if (dlg) dlg.el.querySelector('h2').textContent = e.name;
     if (onShow) onShow(e);
-    note.textContent = [e.folder ? 'Folder' : bytes(e.size), e.modified ? `changed ${ago(e.modified)}` : null, list.length > 1 ? `${i + 1} of ${list.length}` : null].filter(Boolean).join(' · ');
+    const facts = [e.folder ? 'Folder' : bytes(e.size), e.modified ? `changed ${ago(e.modified)}` : null].filter(Boolean).join(', ');
+    note.textContent = `${facts}.${list.length > 1 ? ` File ${i + 1} of ${list.length}; the arrow keys step through them.` : ''}`;
     if (dl) dl.hidden = e.folder || !canRead;
     if (canRead && e.preview) {
       const img = h('img.sh-preview', { alt: e.name });
@@ -87,7 +87,7 @@ export function properties(s, e, { canRead, howTo } = {}) {
   const rows = [
     h('dt', 'Type'), h('dd', typeLabel(e)),
     e.folder ? null : [h('dt', 'Size'), h('dd', bytes(e.size), e.size >= 1000 ? h('span.muted', ` (${Number(e.size).toLocaleString()} bytes)`) : null)],
-    e.modified ? [h('dt', 'Changed'), h('dd', when(e.modified), h('span.muted', ` · ${ago(e.modified)}`))] : null,
+    e.modified ? [h('dt', 'Changed'), h('dd', when(e.modified), h('span.muted', ` (${ago(e.modified)})`))] : null,
     h('dt', 'In'), h('dd', [s.name, ...(parent ? parent.split('/') : [])].join(' / ')),
     copyRow('Path on the NAS', where, 'Path copied.'),
     net.windows ? copyRow('Windows address', net.windows, 'Windows address copied.') : null,
@@ -96,7 +96,7 @@ export function properties(s, e, { canRead, howTo } = {}) {
   const actions = [{ label: 'Close', cancel: true }];
   if (!e.folder && canRead && e.kind !== 'link') actions.push({ label: 'Download', primary: true, onclick: async () => { await download(s, e); toast(`Downloading ${e.name}.`); return false; } });
   const dlg = modal({ title: 'Properties', body: [
-    h('div.sh-props-head', kindIcon(e.kind, true), h('div.sh-props-name', h('strong', e.name), h('span.muted', typeLabel(e)))),
+    h('div.sh-props-head', kindIcon(e.kind), h('strong.sh-props-name', e.name)),
     h('dl.kv.sh-props', rows),
     cannotNote(s, howTo && (() => { dlg.close(); howTo(); })),
   ], actions });

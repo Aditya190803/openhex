@@ -1,6 +1,6 @@
-// /people: everyone with an account.
-import { h, mount, get, link, empty, icon, ApiError, pageHead } from '../../ui.js';
-import { tabs, avatar, rolePill, statusPills, folderChip, personPath } from './common.js';
+// /people: everyone with an account, as one table.
+import { h, mount, get, link, go, empty, pill, ApiError, pageHead, icon } from '../../ui.js';
+import { tabs, avatar, roleText, folderSentence, personPath } from './common.js';
 import { addPersonDialog } from './dialogs.js';
 
 // Load /api/people; on a permission error show a short note instead.
@@ -10,34 +10,43 @@ export async function loadPeople(el) {
   } catch (err) {
     if (err instanceof ApiError && err.status === 403) {
       mount(el,
-        pageHead({ title: 'People', icon: 'users', text: 'Everyone who can sign in to this NAS or open its shared folders.', help: 'people' }),
+        pageHead({ title: 'People', text: 'Everyone who can sign in to this NAS or open its shared folders.', help: 'people' }),
         tabs('people', false),
-        empty({ icon: 'lock-keyhole', title: 'Only administrators can manage people' }, err.message,
-          link('/people/me', h('span.button.primary', icon('user-cog'), 'Open My account'))));
+        empty('Only administrators can manage people', err.message,
+          link('/people/me', h('span.button', 'Open my account'))));
       return null;
     }
     throw err;
   }
 }
 
-// What shared folders someone can open, as chips (or a short muted line).
-export function folderText(p, sharesKnown) {
-  if (!sharesKnown) return null;
-  const line = (ic, text) => h('p.pp-line.muted', icon(ic), text);
-  if (p.locked) return line('lock', 'Locked: can\'t sign in or open shared folders.');
-  if (!p.smb) return line('folder-lock', 'File sharing is off for this person.');
-  if (!p.folders.length) return line('folder', 'No shared folders open to them yet.');
-  // A few chips, then a count: someone who can open forty folders gets one line, not forty.
-  const shown = p.folders.slice(0, 4);
-  const more = p.folders.length - shown.length;
-  return h('ul.pp-folder-chips', { 'aria-label': 'Shared folders' }, shown.map(folderChip),
-    more > 0 ? h('li.pp-folder-more', link(personPath(p.username), `+${more} more`)) : null);
+// "2 people. 1 can manage this NAS and 1 can open shared folders."
+function summary(people) {
+  const n = people.length;
+  const admins = people.filter((p) => p.admin).length;
+  const sharing = people.filter((p) => p.smb && !p.locked).length;
+  const locked = people.filter((p) => p.locked).length;
+  return `${n} ${n === 1 ? 'person has' : 'people have'} an account. `
+    + `${admins} can manage this NAS and ${sharing} can open shared folders`
+    + (locked ? `; ${locked} ${locked === 1 ? 'is' : 'are'} locked.` : '.');
 }
 
-function stat(ic, tone, value, label) {
-  return h('div.pp-stat',
-    h('span.tone-tile.' + tone, icon(ic)),
-    h('div', h('span.pp-stat-num', String(value)), h('span.pp-stat-label', label)));
+function personRow(p, sharesKnown) {
+  const name = p.full_name || p.username;
+  const path = personPath(p.username);
+  const row = h('tr.pp-person' + (p.locked ? '.pp-locked' : ''),
+    h('td.pp-cell-who',
+      h('span.pp-who', avatar(name, p.username),
+        h('span.pp-who-text',
+          link(path, h('strong', name)),
+          h('span.pp-sub', p.me ? `${p.username}, that’s you` : p.username)))),
+    h('td.pp-cell-role', h('span.pp-label', 'Role: '), roleText(p)),
+    sharesKnown ? h('td.pp-cell-folders', h('span.pp-label', 'Shared folders: '), folderSentence(p, sharesKnown)) : null,
+    h('td.pp-cell-status', p.locked ? pill('Locked', 'bad') : pill('Active', 'muted')),
+    h('td.pp-cell-go', { 'aria-hidden': 'true' }, icon('chevron-right')));
+  // The whole row opens the person; the name stays the link for keyboards.
+  row.addEventListener('click', (e) => { if (!e.target.closest('a, button')) go(path); });
+  return row;
 }
 
 export async function renderPeople(el, ctx) {
@@ -45,55 +54,23 @@ export async function renderPeople(el, ctx) {
   if (!data) return;
   const refresh = () => renderPeople(el, ctx);
   const add = () => addPersonDialog(data, refresh);
-  const head = pageHead({
-    title: 'People', icon: 'users', text: 'Everyone who can sign in to this NAS or open its shared folders.', help: 'people',
-    actions: [h('button.primary', { type: 'button', onclick: add }, icon('user-plus'), 'Add a person')],
-  });
-
   const people = data.people;
-  const admins = people.filter((p) => p.admin).length;
-  const sharing = people.filter((p) => p.smb && !p.locked).length;
-  const stats = h('div.pp-stats',
-    stat('users', 'accent', people.length, people.length === 1 ? 'person' : 'people'),
-    stat('shield-check', 'ok', admins, 'can manage this NAS'),
-    stat('folder-open', 'teal', sharing, 'can open shared folders'),
-    stat('users-round', 'violet', data.groups.length, data.groups.length === 1 ? 'group' : 'groups'));
+  const known = data.shares_known;
 
-  const cards = people.map((p) => {
-    const name = p.full_name || p.username;
-    const folders = p.smb && !p.locked ? p.folders.length : 0;
-    return h('li.card.pp-person' + (p.locked ? '.locked' : ''),
-      h('div.pp-person-head',
-        avatar(name, p.username, 'md'),
-        h('div.pp-person-name',
-          link(personPath(p.username), h('strong', name)),
-          h('span.muted', icon('at-sign'), p.username))),
-      h('div.pp-pills', rolePill(p), statusPills(p)),
-      data.shares_known ? h('div.pp-person-section',
-        h('span.pp-eyebrow', 'Shared folders'),
-        folderText(p, data.shares_known)) : null,
-      h('div.pp-person-foot',
-        h('span.pp-foot-facts',
-          p.groups.length
-            ? h('span.pp-foot-groups', { title: p.groups.join(', ') }, icon('users-round'), h('span.pp-foot-text', p.groups.join(', ')))
-            : h('span.muted', icon('users-round'), 'No groups'),
-          data.shares_known && folders ? h('span.muted', `${folders} folder${folders === 1 ? '' : 's'}`) : null),
-        link(personPath(p.username), h('span.button.small', { 'aria-label': `Edit ${p.username}` }, icon('pencil'), 'Edit'))));
-  });
+  const table = h('div.card.pp-table-card',
+    h('table.table.pp-people',
+      h('thead', h('tr',
+        h('th', 'Name'), h('th', 'Role'), known ? h('th', 'Shared folders') : null, h('th', 'Status'),
+        h('th', h('span.sr-only', 'Open')))),
+      h('tbody', people.map((p) => personRow(p, known)))));
 
-  const only = people.length === 1;
-  if (!only) {
-    cards.push(h('li.pp-add-tile',
-      h('button', { type: 'button', onclick: add, 'aria-label': 'Add another person' },
-        h('span.pp-add-ico', icon('user-plus')),
-        h('strong', 'Add someone'),
-        h('span.muted', 'Give them their own sign-in and choose their folders.'))));
-  }
-
-  mount(el, head, tabs('people'),
-    stats,
-    h('ul.pp-people', cards),
-    only ? empty({ icon: 'user-plus', title: 'Only you so far' }, 'Add the people in your home so each of them has their own username and password, and you can choose which shared folders they can open.',
-      h('button.primary', { type: 'button', onclick: add }, icon('user-plus'), 'Add a person')) : null,
-    !data.shares_known ? h('div.notice.warn', h('p', 'Shared folder access is not shown because OpenHex could not read the file-sharing settings.')) : null);
+  mount(el,
+    pageHead({
+      title: 'People', text: summary(people), help: 'people',
+      actions: [h('button.primary', { type: 'button', onclick: add }, 'Add a person')],
+    }),
+    tabs('people'),
+    !known ? h('div.notice.warn', h('p', 'Shared folder access is not shown because OpenHex could not read the file-sharing settings.')) : null,
+    table,
+    people.length === 1 ? h('p.pp-after', 'Only you so far. Add the people in your home so each of them has their own username and password, and you can choose which shared folders they open.') : null);
 }

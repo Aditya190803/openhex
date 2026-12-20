@@ -10,8 +10,8 @@
 //   /system/backup      download the TrueNAS settings file
 //   /system/power       restart or shut down
 //   /system/about       versions and hardware
-import { h, mount, empty, link, get, icon, notFound, pageHead } from '../ui.js';
-import { sections, tile, uptimeText } from './system/common.js';
+import { h, mount, link, get, icon, notFound, pageHead, pill } from '../ui.js';
+import { sections, uptimeText } from './system/common.js';
 import { renderGeneral } from './system/general.js';
 import { renderNetwork } from './system/network.js';
 import { renderUpdates } from './system/updates.js';
@@ -44,12 +44,12 @@ export default {
     if (!section) return renderOverview(el, ctx);
     const fn = routes[section];
     if (fn) return fn(el, ctx);
-    notFound(el, { back: { href: '/system', label: 'Settings' }, icon: 'settings' });
+    notFound(el, { back: { href: '/system', label: 'Settings' } });
   },
 };
 
-// Each section's one-line status on the overview. Every read is optional:
-// when one fails the tile shows its usual description instead.
+// Each section's current value on the overview. Every read is optional:
+// when one fails the row shows the section's usual description instead.
 const reads = {
   general: '/api/system/general',
   network: '/api/system/network',
@@ -61,36 +61,56 @@ const reads = {
   about: '/api/system/about',
 };
 
+// The port OpenHex reaches the NAS through, or the first one with a cable in.
+const mainPort = (d) => d.network && (d.network.ports.find((p) => p.openhex) || d.network.ports.find((p) => p.link));
+
+// { text, status } per section: text is the current value in a few words,
+// status a dot and a word shown only when something needs a look.
 function statuses(d, meta) {
   const out = {};
-  const port = d.network && (d.network.ports.find((p) => p.openhex) || d.network.ports.find((p) => p.link));
-  if (d.general) out.general = { text: `${d.general.hostname} · ${d.general.timezone}` };
+  const port = mainPort(d);
+  if (d.general) out.general = { text: `Called ${d.general.hostname}, time zone ${d.general.timezone}` };
   if (d.network) {
     const up = d.network.ports.filter((p) => p.link).length;
     out.network = port && port.addresses.length
-      ? { text: `${port.addresses[0].split('/')[0]} · ${port.dhcp ? 'automatic address' : 'fixed address'}` }
+      ? { text: `${port.addresses[0].split('/')[0]}, ${port.dhcp ? 'automatic address' : 'fixed address'}` }
       : { text: `${up} of ${d.network.ports.length} ports connected` };
-    if (d.network.pending) out.network.badge = ['Testing', 'warn'];
+    if (d.network.pending) out.network.status = pill('Testing a change', 'warn');
   }
-  if (d.update) out.updates = { text: `TrueNAS ${d.update.current || 'unknown'}${d.update.autocheck ? ' · checks nightly' : ''}` };
+  if (d.update) out.updates = { text: `TrueNAS ${d.update.current || 'version unknown'}${d.update.autocheck ? ', checked every night' : ''}` };
   if (d.services) {
     const on = d.services.filter((s) => s.enabled);
-    out.services = { text: on.length ? `${on.length} of ${d.services.length} on` : 'All off' };
+    out.services = { text: on.length ? `${on.length} of ${d.services.length} turned on` : 'All turned off' };
   }
   if (d.alerts) {
     const open = d.alerts.filter((a) => !a.dismissed);
-    const worst = open.some((a) => a.tone === 'bad') ? 'bad' : open.some((a) => a.tone === 'warn') ? 'warn' : 'info';
-    out.alerts = open.length ? { text: `${open.length} open`, badge: [String(open.length), worst] } : { text: 'Nothing open' };
+    const worst = open.some((a) => a.tone === 'bad') ? 'bad' : open.some((a) => a.tone === 'warn') ? 'warn' : '';
+    out.alerts = { text: open.length ? `${open.length} open` : 'Nothing open' };
+    if (worst) out.alerts.status = pill(worst === 'bad' ? 'Problem' : 'Needs a look', worst);
   }
-  if (d.email) out.email = d.email.configured && d.email.send_to ? { text: `Sending to ${d.email.send_to}` } : { text: 'Not set up yet' };
+  if (d.email) out.email = { text: d.email.configured && d.email.send_to ? `Sending to ${d.email.send_to}` : 'Not set up yet' };
   if (d.ups) {
-    out.ups = !d.ups.configured ? { text: 'Not set up' }
-      : d.ups.status ? { text: d.ups.status.text, badge: [d.ups.status.tone === 'ok' ? 'OK' : 'Check', d.ups.status.tone] }
-        : { text: d.ups.running ? 'Monitoring' : 'Monitoring is off' };
+    const s = d.ups.status;
+    out.ups = { text: !d.ups.configured ? 'Not set up' : s ? s.text : d.ups.running ? 'Watching the UPS' : 'Monitoring is off' };
+    if (s && (s.tone === 'warn' || s.tone === 'bad')) out.ups.status = pill('Check', s.tone);
   }
   if (d.about && d.about.uptime_seconds) out.power = { text: `Running for ${uptimeText(d.about.uptime_seconds)}` };
-  out.about = { text: [meta.version ? `OpenHex ${meta.version}` : null, d.about ? d.about.product || d.about.hostname : null].filter(Boolean).join(' · ') || null };
+  const product = d.about ? d.about.product || d.about.hostname : null;
+  if (meta.version) out.about = { text: `OpenHex ${meta.version}${product ? ` on ${product}` : ''}` };
   return out;
+}
+
+// One sentence about the NAS for the page head.
+function nasSentence(d) {
+  const a = d.about || {};
+  const g = d.general || {};
+  const name = g.hostname || a.hostname;
+  const version = a.truenas_version || (d.update && d.update.current);
+  const port = mainPort(d);
+  const ip = port && port.addresses[0] ? port.addresses[0].split('/')[0] : null;
+  if (!name) return 'Everything about the NAS itself.';
+  const on = a.uptime_seconds ? ` and has been on for ${uptimeText(a.uptime_seconds)}` : '';
+  return `Your NAS, ${name}, runs ${version ? `TrueNAS ${version}` : 'TrueNAS'}${ip ? ` at ${ip}` : ''}${on}.`;
 }
 
 async function renderOverview(el, ctx) {
@@ -101,47 +121,18 @@ async function renderOverview(el, ctx) {
   const meta = (ctx && ctx.meta) || {};
   const st = statuses(d, meta);
 
-  const tileFor = (s) => {
+  const row = (s) => {
     const status = st[s.id] || {};
-    return link(`/system/${s.id}`,
-      h('div.sys-tile',
-        tile(s.icon, s.tone),
-        h('div.sys-tile-text',
-          h('h3', s.title),
-          h('p.sys-tile-status', status.text || s.about)),
-        status.badge ? h('span.count-badge.' + status.badge[1], status.badge[0]) : null,
-        h('span.sys-chev', icon('chevron-right'))));
+    return h('li', link(`/system/${s.id}`,
+      h('span.sys-nav-text', h('span.sys-nav-title', s.title), h('span.sys-nav-value', status.text || s.about)),
+      status.status || null,
+      h('span.sys-chev', icon('chevron-right'))));
   };
   const groups = [...new Set(sections.map((s) => s.group))];
 
-  mount(el,
-    pageHead({ title: 'Settings', icon: 'settings', text: 'Everything about the NAS itself. Pick a section.' }),
-    hero(d, meta),
-    h('div.sys-overview', groups.map((g) => h('section.sys-group',
-      h('h2.sys-group-title', g),
-      h('div.sys-tiles', sections.filter((s) => s.group === g).map(tileFor))))));
-}
-
-// The NAS at a glance, above the sections.
-function hero(d, meta) {
-  const a = d.about || {};
-  const g = d.general || {};
-  const port = d.network && (d.network.ports.find((p) => p.openhex) || d.network.ports.find((p) => p.link));
-  const name = g.hostname || a.hostname;
-  if (!name) return null;
-  const chip = (ic, text) => (text ? h('span.sys-chip', icon(ic), text) : null);
-  return h('section.card.sys-hero',
-    h('div.sys-hero-icon', icon('server')),
-    h('div.sys-hero-text',
-      h('h2', name),
-      h('p.muted', [a.manufacturer, a.product].filter(Boolean).join(' ') || 'Your NAS'),
-      h('div.sys-chips',
-        chip('package', a.truenas_version || (d.update && d.update.current) ? `TrueNAS ${a.truenas_version || d.update.current}` : null),
-        chip('globe', port && port.addresses[0] ? port.addresses[0].split('/')[0] : null),
-        chip('clock', g.timezone),
-        chip('activity', a.uptime_seconds ? `Up ${uptimeText(a.uptime_seconds)}` : null),
-        chip('sparkles', meta.version ? `OpenHex ${meta.version}` : null))),
-    h('div.sys-hero-actions',
-      link('/system/general', h('span.button', icon('pencil'), 'Rename')),
-      link('/system/about', h('span.button.ghost', icon('info'), 'About'))));
+  mount(el, h('div.sys-page',
+    pageHead({ title: 'Settings', text: nasSentence(d) }),
+    groups.map((g) => h('section.sys-block',
+      h('h2', g),
+      h('div.card.sys-panel.sys-menu', h('ul', sections.filter((s) => s.group === g).map(row)))))));
 }

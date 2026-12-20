@@ -80,10 +80,23 @@ type DiskSummary struct {
 	Warm    []string `json:"warm"` // disks running warm or hot
 }
 
-// Count is running/total for apps or VMs.
+// Count is running/total for apps or VMs, with each one's name and state
+// so Home can list what is running.
 type Count struct {
-	Running int `json:"running"`
-	Total   int `json:"total"`
+	Running int       `json:"running"`
+	Total   int       `json:"total"`
+	Items   []RunItem `json:"items"`
+}
+
+// RunItem is one installed app, virtual machine or container on Home.
+type RunItem struct {
+	Name       string `json:"name"`
+	Title      string `json:"title,omitempty"`       // apps: the catalog title
+	CatalogApp string `json:"catalog_app,omitempty"` // apps: for the app's picture
+	Kind       string `json:"kind"`                  // app | vm | container
+	Text       string `json:"text"`                  // state in plain words
+	Tone       string `json:"tone"`                  // ok | info | warn | bad | muted
+	Link       string `json:"link"`
 }
 
 // IfaceSummary is one network port on the home page.
@@ -425,28 +438,83 @@ func plural(n int, one, many string) string {
 
 // ---- apps and VMs ----
 
-// countRunning counts items of a query whose state (at the given dotted path) is RUNNING.
+// countRunning counts items of a query whose state (at the given dotted path)
+// is RUNNING and lists them by name. kind is app, vm or container.
 // A method that does not exist on this TrueNAS counts as none.
-func countRunning(c *web.Ctx, method string, path ...string) (Count, error) {
+func countRunning(c *web.Ctx, method, kind string, path ...string) (Count, error) {
 	var rows []map[string]any
 	if err := c.Call(method, &rows); err != nil {
 		if methodMissing(err) {
-			return Count{}, nil
+			return Count{Items: []RunItem{}}, nil
 		}
 		return Count{}, err
 	}
-	n := Count{Total: len(rows)}
+	n := Count{Total: len(rows), Items: []RunItem{}}
 	for _, r := range rows {
 		var v any = r
 		for _, p := range path {
 			m, _ := v.(map[string]any)
 			v = m[p]
 		}
-		if s, _ := v.(string); strings.EqualFold(s, "RUNNING") {
+		state, _ := v.(string)
+		if strings.EqualFold(state, "RUNNING") {
 			n.Running++
 		}
+		it := RunItem{Kind: kind}
+		it.Name, _ = r["name"].(string)
+		it.Text, it.Tone = runWords(kind, strings.ToUpper(state))
+		switch kind {
+		case "app":
+			if meta, ok := r["metadata"].(map[string]any); ok {
+				it.Title, _ = meta["title"].(string)
+				it.CatalogApp, _ = meta["name"].(string)
+			}
+			it.Link = "/apps/installed/" + it.Name
+		case "vm":
+			if id, ok := num(r["id"]); ok {
+				it.Link = fmt.Sprintf("/vms/%d", int64(id))
+			} else {
+				it.Link = "/vms"
+			}
+		default:
+			it.Link = "/vms"
+		}
+		n.Items = append(n.Items, it)
 	}
+	sort.SliceStable(n.Items, func(a, b int) bool {
+		return strings.ToLower(n.Items[a].Name) < strings.ToLower(n.Items[b].Name)
+	})
 	return n, nil
+}
+
+// runWords says an app's or machine's state in the words the Apps and
+// Virtual machines pages use.
+func runWords(kind, state string) (text, tone string) {
+	switch state {
+	case "RUNNING":
+		return "Running", "ok"
+	case "DEPLOYING":
+		return "Starting up", "info"
+	case "STOPPING":
+		return "Stopping", "muted"
+	case "STOPPED", "SHUTOFF":
+		if kind == "app" {
+			return "Stopped", "muted"
+		}
+		return "Turned off", "muted"
+	case "SUSPENDED", "PAUSED":
+		return "Paused", "warn"
+	case "CRASHED":
+		if kind == "app" {
+			return "Stopped working", "bad"
+		}
+		return "Crashed", "bad"
+	case "ERROR", "FAILED":
+		return "Has a problem", "bad"
+	case "":
+		return "Unknown", "muted"
+	}
+	return strings.ToUpper(state[:1]) + strings.ToLower(state[1:]), "muted"
 }
 
 // ---- alerts ----
@@ -573,23 +641,24 @@ func getHome(c *web.Ctx) (any, error) {
 		return err
 	})
 	g.run("Apps", func() error {
-		n, err := countRunning(c, "app.query", "state")
+		n, err := countRunning(c, "app.query", "app", "state")
 		if err == nil {
 			h.Apps = &n
 		}
 		return err
 	})
 	g.run("Virtual machines", func() error {
-		vms, err := countRunning(c, "vm.query", "status", "state")
+		vms, err := countRunning(c, "vm.query", "vm", "status", "state")
 		if err != nil {
 			return err
 		}
-		ct, err := countRunning(c, "container.query", "status", "state")
+		ct, err := countRunning(c, "container.query", "container", "status", "state")
 		if err != nil {
 			return err
 		}
 		vms.Running += ct.Running
 		vms.Total += ct.Total
+		vms.Items = append(vms.Items, ct.Items...)
 		h.VMs = &vms
 		return nil
 	})
@@ -693,7 +762,7 @@ func getHome(c *web.Ctx) (any, error) {
 	case n == 0 && len(h.Problems) > 0:
 		h.Headline = "Some details could not be read"
 	case n == 0:
-		h.Headline = "Everything looks good"
+		h.Headline = "Everything is working"
 	case n == 1:
 		h.Headline = "1 thing needs your attention"
 	default:

@@ -115,7 +115,7 @@ ok('pool created, apps pool set, done step points to Shared folders and Backups'
 el = await render('/storage');
 const card = el.querySelector('.st-pool');
 if (!card || !card.textContent.includes('tank') || !card.textContent.includes('Apps live here')) fail('storage page should show the new pool as the apps pool');
-if (card.querySelectorAll('.st-chip').length !== 3) fail('pool card should show 3 disks');
+if (card.querySelectorAll('.st-group-disks a').length !== 3) fail('pool card should show 3 disks');
 if (!el.textContent.includes('Free disks') || !el.textContent.includes('Boot drive')) fail('free disks and boot drive sections missing');
 button(card, 'Check now').click();
 await until(() => document.querySelector('#toasts') && document.querySelector('#toasts').textContent.includes('started'), 'check started toast');

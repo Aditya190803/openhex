@@ -102,9 +102,9 @@ function askClash(target, clash) {
       title: one ? `${clash[0].name} is already here` : `${clash.length} files are already here`,
       body: [
         h('p.sh-dialog-intro', one ? `${target.label} already has a file with this name.` : `${target.label} already has files with these names.`),
-        one ? null : h('ul.sh-clash', shown.map((f) => h('li', icon('file'), h('span', f.name))),
+        one ? null : h('ul.sh-clash', shown.map((f) => h('li', f.name)),
           clash.length > shown.length ? h('li.muted', `and ${clash.length - shown.length} more`) : null),
-        h('p.hint', 'Keep both adds a number to the new name, like “photo (2).jpg”. Replace writes over what is there; that cannot be undone.'),
+        h('p.hint', 'Keep both adds a number to the new name, like “photo (2).jpg”. Replace writes over what is there, and that cannot be undone.'),
       ],
       actions: [
         { label: 'Skip', cancel: true, onclick: () => { answer = 'skip'; } },
@@ -206,7 +206,7 @@ function title() {
   const going = items.filter(active).length;
   const done = items.filter((it) => it.state === 'done').length;
   const failed = items.filter((it) => it.state === 'error').length;
-  if (going) return n === 1 ? 'Uploading 1 file' : `Uploading files · ${done} of ${n} done`;
+  if (going) return n === 1 ? 'Uploading 1 file' : `Uploading files, ${done} of ${n} done`;
   if (failed && done) return `${done} uploaded, ${failed} not uploaded`;
   if (failed) return failed === 1 ? 'Not uploaded' : `${failed} files not uploaded`;
   if (done) return done === 1 ? '1 file uploaded' : `${done} files uploaded`;
@@ -215,10 +215,10 @@ function title() {
 
 function statusText(it) {
   switch (it.state) {
-    case 'waiting': return `Waiting · ${bytes(it.size)}`;
-    case 'sending': return `${bytes(it.loaded)} of ${bytes(it.size)} · ${it.size ? Math.floor((it.loaded / it.size) * 100) : 100}%`;
+    case 'waiting': return `Waiting to start, ${bytes(it.size)}`;
+    case 'sending': return `${bytes(it.loaded)} of ${bytes(it.size)} (${it.size ? Math.floor((it.loaded / it.size) * 100) : 100}%)`;
     case 'saving': return 'Saving on the NAS…';
-    case 'done': return `${bytes(it.size)} · in ${it.label}`;
+    case 'done': return `${bytes(it.size)}, in ${it.label}`;
     case 'cancelled': return it.loaded > 0 ? 'Cancelled. Part of the file may be left in the folder.' : 'Cancelled';
     default: return it.error;
   }
@@ -235,7 +235,7 @@ function row(it) {
       h('span.sh-up-status', statusText(it)),
       it.state === 'sending' || it.state === 'saving' ? bar : null),
     active(it) ? h('button.icon-btn.ghost.small.sh-up-x', { type: 'button', title: `Cancel ${it.name}`, 'aria-label': `Cancel ${it.name}`, onclick: () => cancel(it) }, icon('x'))
-      : it.state === 'error' && !it.final && it.file ? h('button.small.ghost.sh-up-retry', { type: 'button', onclick: () => retry(it) }, icon('rotate-cw'), 'Try again') : null);
+      : it.state === 'error' && !it.final && it.file ? h('button.small.ghost.sh-up-retry', { type: 'button', onclick: () => retry(it) }, 'Try again') : null);
   bar.firstChild.style.width = `${it.state === 'saving' ? 100 : it.size ? (it.loaded / it.size) * 100 : 0}%`;
   return r;
 }
@@ -272,7 +272,7 @@ function draw() {
     onclick: () => { collapsed = !collapsed; draw(); } }, icon('chevron-down'));
   const close = h('button.icon-btn.ghost.small', { type: 'button', title: 'Close', 'aria-label': 'Close uploads', onclick: closePanel }, icon('x'));
   panel.replaceChildren(...[
-    h('div.sh-up-head', h('span.sh-up-head-ico', icon('upload')), h('strong.sh-up-title', { 'aria-live': 'polite' }, title()), toggle, close),
+    h('div.sh-up-head', h('strong.sh-up-title', { 'aria-live': 'polite' }, title()), toggle, close),
     h('div.meter.sh-up-total', { role: 'presentation' }, h('span')),
     collapsed ? null : h('ul.sh-up-list', items.map(row))].filter(Boolean));
   overall();

@@ -17,7 +17,6 @@
 // openhex:online, openhex:prefs {key, value}, openhex:tasks {running}.
 
 import { icon } from './icons.js';
-import { illustration } from './shell/illustrations.js';
 export { icon };
 
 // h('div.card#main', {onclick: fn, title: 'x'}, child, 'text', [more]) builds DOM.
@@ -171,9 +170,9 @@ export function tasksRunning() { return tasks.size; }
 function ensureTray() {
   if (tray && tray.isConnected) return tray;
   if (!tray) {
-    trayCount = h('span.count-badge');
+    trayCount = h('span.shell-tray-count');
     trayList = h('ul.shell-tray-list');
-    const toggle = h('button.icon-btn.ghost.shell-tray-toggle', { type: 'button', 'aria-label': 'Hide task details', 'aria-expanded': 'true' }, icon('chevron-down'));
+    const toggle = h('button.shell-tray-toggle', { type: 'button', 'aria-label': 'Hide task details', 'aria-expanded': 'true' }, icon('chevron-down'));
     toggle.addEventListener('click', () => {
       const small = tray.classList.toggle('collapsed');
       toggle.setAttribute('aria-expanded', String(!small));
@@ -181,7 +180,7 @@ function ensureTray() {
     });
     // A non-modal dialog: the page stays usable while tasks run.
     tray = h('dialog#tasks.shell-tray', { 'aria-label': 'Tasks running on your NAS' },
-      h('div.shell-tray-head', icon('refresh-cw'), h('strong', 'Tasks'), trayCount, toggle), trayList);
+      h('div.shell-tray-head', h('span.spinner', { 'aria-hidden': 'true' }), h('strong', 'Tasks'), trayCount, toggle), trayList);
   }
   // Put it first so dialogs opened later stack on top of it.
   document.body.prepend(tray);
@@ -190,7 +189,7 @@ function ensureTray() {
 
 function syncTray() {
   if (!tray) return;
-  trayCount.textContent = String(tasks.size);
+  trayCount.textContent = `${tasks.size} running`;
   if (tasks.size) {
     ensureTray();
     // Opened by attribute, not show(), so it never takes focus from the page.
@@ -215,7 +214,7 @@ export async function followJob(reply, title = 'Working…') {
   const bar = h('progress', { max: 100, value: 0, 'aria-label': title });
   const pct = h('span.shell-task-pct', '');
   const note = h('span.shell-task-note', 'Starting…');
-  const item = h('li.shell-task', h('div.shell-task-top', h('strong', String(title).replace(/…$/, '')), pct), bar, note);
+  const item = h('li.shell-task', h('div.shell-task-top', h('span.shell-task-name', String(title).replace(/…$/, '')), pct), bar, note);
   const task = { item };
   tasks.add(task);
   trayList.append(item);
@@ -301,7 +300,8 @@ export function toast(text, kind = 'ok', opts = {}) {
   if (!box) { box = h('div#toasts', { role: 'status', 'aria-live': 'polite' }); }
   if (!box.isConnected) document.body.append(box);
   const tone = kind === 'error' ? 'error' : kind === 'warn' ? 'warn' : kind === 'info' ? 'info' : 'ok';
-  const glyph = { ok: 'circle-check', error: 'circle-alert', warn: 'triangle-alert', info: 'info' }[tone];
+  // Only problems get a status colour; a confirmation is a plain check.
+  const glyph = { ok: 'check', error: 'circle-alert', warn: 'triangle-alert', info: 'info' }[tone];
   let timer = null;
   const remove = () => { clearTimeout(timer); t.classList.add('leaving'); setTimeout(() => t.remove(), 160); };
   const act = opts && opts.action;
@@ -358,11 +358,11 @@ export function pageHead({ title, text, icon: ic, tone, media, badges, back, act
   }
   let backEl = null;
   if (back) {
-    backEl = link(back.href, icon('arrow-left'), back.label || 'Back');
+    backEl = link(back.href, back.label || 'Back');
     backEl.className = 'back-link';
   }
   const t = ['ok', 'warn', 'bad'].includes(tone) ? '.' + tone : '';
-  const lead = media ? h('span.page-head-media', media) : ic ? h('span.tone-tile.page-head-tile' + t, icon(ic)) : null;
+  const lead = media ? h('span.page-head-media', media) : null; void ic; void t;
   const pills = [].concat(badges || []).filter(Boolean);
   return h('div.page-head.shell-page-head',
     h('div.page-head-main',
@@ -401,16 +401,19 @@ export function moreList(tag, items, render, { shown = 8 } = {}) {
   return h('div.more-list', list, btn);
 }
 
-// skeleton('cards' | 'list' | 'page'): grey shapes where content is about to appear.
+// skeleton('cards' | 'list' | 'page'): grey shapes where content is about to
+// appear, shaped like the page head and the flat lists most pages show.
 export function skeleton(kind = 'page') {
   const bar = (cls) => h('span.sk.' + cls);
-  const card = () => h('div.sk-card', h('div.sk-row', bar('sk-tile'), bar('sk-w40')), bar('sk-big'), bar('sk-w70'), bar('sk-w50'));
-  const list = (n = 5) => h('div.sk-card.sk-list', Array.from({ length: n }, () =>
-    h('div.sk-row', bar('sk-tile'), h('div.sk-col', bar('sk-w40'), bar('sk-w60.sk-thin')), bar('sk-pill'))));
+  const widths = ['sk-w40', 'sk-w60', 'sk-w50', 'sk-w70', 'sk-w40', 'sk-w60'];
+  const list = (n) => h('div.sk-list', Array.from({ length: n }, (_, i) =>
+    h('div.sk-row', h('div.sk-col', bar(widths[i % widths.length]), bar('sk-w30.sk-thin')), bar('sk-status'))));
+  const head = () => h('div.sk-head', bar('sk-title'), bar('sk-line'));
+  const section = (n) => h('div.sk-section', bar('sk-heading'), list(n));
   const parts = {
-    cards: () => h('div.sk-cards', card(), card(), card()),
-    list: () => list(),
-    page: () => [h('div.sk-head', bar('sk-title'), bar('sk-w50')), h('div.sk-cards', card(), card(), card()), list(4)],
+    cards: () => [head(), section(4)],
+    list: () => [head(), list(6)],
+    page: () => [head(), section(3), section(2)],
   };
   return h('div.skeleton.loading', { 'aria-busy': 'true' }, h('span.sr-only', 'Loading…'), (parts[kind] || parts.page)());
 }
@@ -513,13 +516,14 @@ export function meter(used, total) {
   return m;
 }
 
-// Empty-state block with a small line illustration. empty('No apps yet', 'Text', button) or
+// Empty-state block: words and an action. empty('No apps yet', 'Text', button) or
 // empty({ icon: 'layout-grid', title: 'No apps yet' }, 'Text', button).
 export function empty(title, text, ...actions) {
   const obj = typeof title === 'object' && title && !(title instanceof Node);
   const ic = obj ? title.icon : null;
   const t = obj ? title.title : title;
-  return h('div.empty', h('div.empty-ill', illustration(ic)), h('h3', t), text ? h('p.muted', text) : null, actions.length ? h('div.actions', actions) : null);
+  void ic; // icons are accepted for compatibility; DESIGN.md keeps empty states to words and an action
+  return h('div.empty', h('h3', t), text ? h('p.muted', text) : null, actions.length ? h('div.actions', actions) : null);
 }
 
 // Loading placeholder while a page fetches data.
