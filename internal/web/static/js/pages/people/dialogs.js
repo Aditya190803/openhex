@@ -1,6 +1,6 @@
 // Dialogs of the people pages: add a person, set a password, groups.
-import { h, post, put, del, modal, confirmDialog, toast, field, go } from '../../ui.js';
-import { passwordField, suggestUsername, usernameProblem, problemLine, personPath } from './common.js';
+import { h, post, put, del, modal, confirmDialog, toast, field, go, icon } from '../../ui.js';
+import { passwordField, suggestUsername, usernameProblem, problemLine, personPath, avatar } from './common.js';
 
 const enc = encodeURIComponent;
 
@@ -30,16 +30,27 @@ export function addPersonDialog(data, onDone) {
   });
   username.addEventListener('input', () => { typedUsername = username.value !== ''; checkUser(); pw.refresh(); });
 
-  const form = h('form.pp-form', { onsubmit: (e) => e.preventDefault() },
-    field('Full name', fullName),
-    h('label.field', h('span.label', 'Username'), username,
-      h('small.muted', 'Used to sign in and to open shared folders. Lowercase letters work best on every device.'), userProblem),
-    pw.el,
-    field('Email', email, 'Optional. Administrators get NAS alerts here.'),
-    h('label.check', smb, h('span', h('strong', 'Can open shared folders'), h('br'),
-      h('span.muted', 'Lets them open shared folders from a computer or phone with this username and password.'))),
-    h('label.check', admin, h('span', h('strong', 'Can manage this NAS'), h('br'),
-      h('span.muted', 'They can change settings, storage, apps and other people\'s accounts. Only give this to people you trust completely.'))));
+  const option = (box, ic, tone, title, text) => h('label.choice.pp-option',
+    h('span.tone-tile.' + tone, icon(ic)),
+    h('span.pp-option-text', h('strong', title), h('span.muted', text)),
+    box);
+  const form = h('form.pp-form.pp-add-form', { onsubmit: (e) => e.preventDefault() },
+    h('div.pp-form-section',
+      h('span.pp-eyebrow', 'Who they are'),
+      h('div.pp-two',
+        field('Full name', fullName),
+        h('label.field', h('span.label', 'Username'), username,
+          h('small.muted', 'Used to sign in and to open shared folders. Lowercase letters work best on every device.'), userProblem)),
+      field('Email', email, 'Optional. Administrators get NAS alerts here.')),
+    h('div.pp-form-section',
+      h('span.pp-eyebrow', 'Their password'),
+      pw.el),
+    h('div.pp-form-section',
+      h('span.pp-eyebrow', 'What they can do'),
+      option(smb, 'folder-open', 'teal', 'Can open shared folders',
+        'Lets them open shared folders from a computer or phone with this username and password.'),
+      option(admin, 'shield-check', 'warn', 'Can manage this NAS',
+        'They can change settings, storage, apps and other people\'s accounts. Only give this to people you trust completely.')));
 
   modal({ title: 'Add a person', body: [form], wide: true, actions: [{ label: 'Add person', primary: true, onclick: async () => {
     const problems = [
@@ -64,7 +75,7 @@ export function resetPasswordDialog(p, onDone, { enableSharing = false } = {}) {
   const intro = enableSharing
     ? `To let ${p.full_name || p.username} open shared folders, TrueNAS needs a new password for them. Give it to them afterwards.`
     : `${p.full_name || p.username} will sign in with this password from now on. Their old password stops working.`;
-  modal({ title: `New password for ${p.username}`, body: [h('p', intro), pw.el], actions: [{ label: 'Set password', primary: true, onclick: async () => {
+  modal({ title: `New password for ${p.username}`, body: [h('div.pp-dialog-who', avatar(p.full_name || p.username, p.username, 'md'), h('p', intro)), pw.el], actions: [{ label: 'Set password', primary: true, onclick: async () => {
     const problem = pw.problem();
     if (problem) { toast(problem, 'error'); return false; }
     const body = { password: pw.value() };
@@ -96,13 +107,16 @@ export function groupDialog(g, people, onDone) {
   const name = h('input', { name: 'name', autocomplete: 'off', value: g ? g.name : '', placeholder: 'For example: family' });
   const problem = problemLine();
   const members = new Set(g ? g.members : []);
-  const boxes = people.map((p) => h('label.check.pp-member',
-    h('input', { type: 'checkbox', value: p.username, checked: members.has(p.username) }),
-    h('span', h('strong', p.full_name || p.username), ' ', h('span.muted', p.username))));
+  const boxes = people.map((p) => h('label.pp-member',
+    avatar(p.full_name || p.username, p.username, 'sm'),
+    h('span.pp-member-text', h('strong', p.full_name || p.username), h('span.muted', p.username)),
+    h('input', { type: 'checkbox', value: p.username, checked: members.has(p.username) })));
+  const count = h('span.count-badge', String(members.size));
   const form = h('form.pp-form', { onsubmit: (e) => e.preventDefault() },
     h('label.field', h('span.label', 'Group name'), name, h('small.muted', 'Letters, numbers and _ . - only, no spaces.'), problem),
-    h('fieldset.pp-members', h('legend', 'Who is in this group'),
-      people.length ? boxes : h('p.muted', 'Add some people first.')));
+    h('fieldset.pp-members', h('legend', 'Who is in this group', count),
+      people.length ? h('div.pp-member-list', boxes) : h('p.muted', 'Add some people first.')));
+  form.addEventListener('change', () => { count.textContent = String(form.querySelectorAll('.pp-member input:checked').length); });
   name.addEventListener('input', () => {
     const v = name.value.trim();
     problem.textContent = v && !/^[A-Za-z0-9_.][A-Za-z0-9_.-]*$/.test(v) ? 'Use only letters, numbers and _ . - with no spaces.' : '';

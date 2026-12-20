@@ -13,7 +13,7 @@ export function fieldInput(f) {
   switch (f.kind) {
     case 'toggle':
       input = h('input', { ...attrs, type: 'checkbox', checked: !!f.default });
-      return wrap(f, h('label.check', input, h('span', h('strong', f.label), f.help ? h('small.muted.apps-help', f.help) : null)));
+      return wrap(f, h('label.check.apps-toggle', input, h('span', h('strong', f.label), f.help ? h('small.muted.apps-help', f.help) : null)));
     case 'select':
       input = h('select', attrs, (f.options || []).map((o) =>
         h('option', { value: JSON.stringify(o.value), selected: JSON.stringify(o.value) === JSON.stringify(f.default) }, o.label)));
@@ -41,8 +41,11 @@ export function fieldInput(f) {
   return wrap(f, field(label, input, help || null));
 }
 
+// Toggles, lists and fields with long help take the full width of the form;
+// short fields sit two to a row.
 function wrap(f, node) {
-  return withShowIf(h('div.apps-field', node), f.show_if);
+  const wide = f.kind === 'toggle' || f.kind === 'list' || (f.help && f.help.length > 90);
+  return withShowIf(h('div.apps-field' + (wide ? '.wide' : ''), node), f.show_if);
 }
 
 // Read one input's value in the shape the server expects.

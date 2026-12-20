@@ -1,7 +1,17 @@
 // Dialogs for the risky storage tasks: replace a disk, grow a pool, spares,
 // integrity check schedule, bring back (import) a pool.
-import { h, get, post, put, modal, confirmDialog, followJob, toast, field, bytes, formData } from '../../ui.js';
+import { h, get, post, put, modal, confirmDialog, followJob, toast, field, bytes, formData, icon } from '../../ui.js';
 import { diskLabel, dayNames } from './common.js';
+
+// A short lead paragraph with an icon tile, at the top of a dialog.
+function intro(ic, t, ...text) {
+  return h('div.st-intro', h('span.tone-tile.' + t, icon(ic)), h('p', ...text));
+}
+
+// Disk names as small mono tags.
+function diskTags(names) {
+  return h('span.st-tags', names.map((n) => h('span.st-tag', icon('hard-drive'), n)));
+}
 
 const enc = encodeURIComponent;
 
@@ -22,14 +32,14 @@ export async function replaceDialog(pool, member, onDone) {
     const fit = disks.filter((d) => d.unused && d.size >= need);
     if (!fit.length) {
       select = null;
-      list.replaceChildren(h('div.notice.warn', `No free disk of at least ${bytes(need)} is connected yet. Plug in the new disk, then press "Look again".`));
+      list.replaceChildren(h('div.notice.warn', icon('triangle-alert'), h('p', `No free disk of at least ${bytes(need)} is connected yet. Plug in the new disk, then press "Look again".`)));
       return;
     }
     select = h('select', { name: 'disk' }, fit.map(diskOption));
     list.replaceChildren(field('New disk', select, `It must be at least ${bytes(need)}.`));
   }
   const body = [
-    h('p', `Disk ${member.disk || '(missing)'} will be swapped for a new one. Your files stay available while TrueNAS copies everything onto the new disk; that can take several hours.`),
+    intro('refresh-cw', 'accent', `Disk ${member.disk || '(missing)'} will be swapped for a new one. Your files stay available while TrueNAS copies everything onto the new disk; that can take several hours.`),
     h('ol.st-steps',
       h('li', 'If the box has a free slot, connect the new disk and leave the old one in for now (it helps the copy).'),
       h('li', 'If there is no free slot, shut down the NAS, swap the disks, and start it again.'),
@@ -57,20 +67,21 @@ export async function growDialog(pool, onDone) {
   const data = await get(`/api/storage/pools/${enc(pool.name)}/grow`);
   if (!data.options.length) {
     modal({ title: 'Add space', body: [
-      h('p', data.unused.length
+      intro('hard-drive', 'warn', data.unused.length
         ? 'The free disks are too few or too small to grow this pool. Connect more disks of the same size as the ones in the pool.'
         : 'There is no free disk. Connect one or more new disks first.'),
     ] });
     return;
   }
-  const choices = data.options.map((o, i) => h('label.choice',
+  const choices = data.options.map((o, i) => h('label.choice.st-opt',
     h('input', { type: 'radio', name: 'grow', value: String(i), checked: i === 0 }),
-    h('strong', o.title),
-    o.gain ? h('span.pill.ok.st-gap', `+${bytes(o.gain)}`) : h('span.pill.info.st-gap', 'More safety'),
-    h('div.muted.st-para', o.explain),
-    h('div.hint.st-para', `Uses: ${o.disks.join(', ')}`),
-    o.warning ? h('div.st-warning', o.warning) : null));
-  const form = h('form', choices);
+    h('div.st-opt-body',
+      h('div.st-opt-head', h('strong', o.title),
+        o.gain ? h('span.pill.ok', `+${bytes(o.gain)}`) : h('span.pill.info', 'More safety')),
+      h('div.st-opt-text', o.explain),
+      h('div.st-opt-uses', h('span.hint', 'Uses'), diskTags(o.disks)),
+      o.warning ? h('div.st-warning', icon('triangle-alert'), o.warning) : null)));
+  const form = h('form.st-opts', choices);
   modal({ title: `Add space to ${pool.name}`, body: [form], wide: true, actions: [
     { label: 'Continue', primary: true, onclick: async () => {
       const o = data.options[Number(formData(form).grow || 0)];
@@ -88,12 +99,12 @@ export async function growDialog(pool, onDone) {
 export async function spareDialog(pool, onDone) {
   const disks = (await get('/api/storage/disks')).filter((d) => d.unused);
   if (!disks.length) {
-    modal({ title: 'Add a spare', body: [h('p', 'There is no free disk. Connect one first.')] });
+    modal({ title: 'Add a spare', body: [intro('hard-drive', 'warn', 'There is no free disk. Connect one first.')] });
     return;
   }
   const select = h('select', disks.map(diskOption));
   modal({ title: 'Add a spare disk', body: [
-    h('p', 'A spare sits ready in the box. When a disk in this pool fails, TrueNAS uses the spare in its place straight away, so your files are protected again before you have bought a new disk.'),
+    intro('life-buoy', 'ok', 'A spare sits ready in the box. When a disk in this pool fails, TrueNAS uses the spare in its place straight away, so your files are protected again before you have bought a new disk.'),
     field('Disk', select, 'It should be at least as big as the disks in the pool.'),
   ], actions: [{ label: 'Add spare', primary: true, onclick: async () => {
     const ok = await confirmDialog({ title: `Erase ${select.value}?`, text: `Everything on disk ${select.value} will be erased.`, confirm: 'Erase and add', danger: true, typeToConfirm: select.value });
@@ -118,9 +129,10 @@ export function scheduleDialog(pool, onDone) {
     h('option', { value: String(i), selected: Number(s.hour) === i }, `${String(i).padStart(2, '0')}:00`)));
   const enabled = h('input', { type: 'checkbox', name: 'enabled', checked: s.enabled });
   const form = h('form',
-    h('p.muted', 'An integrity check reads every file and repairs any damage it finds using the pool\'s protection. It slows the NAS down a little while it runs, so pick a quiet time.'),
-    h('label.check', enabled, h('span', 'Check this pool automatically')),
-    field('How often', freq), field('Day', day), field('Time', hour, 'TrueNAS only starts a check on this day if the last one is old enough.'));
+    intro('scan', 'teal', 'An integrity check reads every file and repairs any damage it finds using the pool\'s protection. It slows the NAS down a little while it runs, so pick a quiet time.'),
+    h('label.check.st-toggle', enabled, h('span', h('strong', 'Check this pool automatically'), h('small.muted', 'Recommended. Finds silent damage before it spreads.'))),
+    h('div.st-fields', field('How often', freq), field('Day', day), field('Time', hour)),
+    h('p.hint.st-iconline', icon('info'), 'TrueNAS only starts a check on this day if the last one is old enough.'));
   modal({ title: `Automatic check of ${pool.name}`, body: [form], actions: [{ label: 'Save', primary: true, onclick: async () => {
     const v = formData(form);
     await put(`/api/storage/pools/${enc(pool.name)}/schedule`, { enabled: v.enabled, every_days: Number(v.every_days), day: v.day, hour: v.hour });
@@ -133,14 +145,16 @@ export function scheduleDialog(pool, onDone) {
 export async function importDialog(onDone) {
   const found = await followJob(await post('/api/storage/import/find'), 'Looking for pools on your disks…');
   if (!found || !found.length) {
-    modal({ title: 'Bring back a pool', body: [h('p', 'No pool was found on the connected disks. If you moved disks from another NAS, check that they are all plugged in.')] });
+    modal({ title: 'Bring back a pool', body: [intro('search', 'warn', 'No pool was found on the connected disks. If you moved disks from another NAS, check that they are all plugged in.')] });
     return;
   }
   const form = h('form',
-    h('p.muted', 'These pools are on disks connected to this NAS but not in use. Bringing one back keeps all its files.'),
-    found.map((p, i) => h('label.choice',
+    intro('hard-drive-download', 'violet', 'These pools are on disks connected to this NAS but not in use. Bringing one back keeps all its files.'),
+    h('div.st-opts', found.map((p, i) => h('label.choice.st-opt',
       h('input', { type: 'radio', name: 'guid', value: p.guid, checked: i === 0 }),
-      h('strong', p.name), ' ', h('span.pill', p.status), h('div.hint.st-para', `Last used on ${p.hostname || 'an unknown system'}`))),
+      h('div.st-opt-body',
+        h('div.st-opt-head', h('span.st-opt-name', icon('database'), h('strong', p.name)), h('span.pill' + (p.status === 'ONLINE' ? '.ok' : '.warn'), p.status)),
+        h('div.st-opt-text', `Last used on ${p.hostname || 'an unknown system'}`))))),
     field('New name (optional)', h('input', { name: 'name', placeholder: 'Keep the old name', autocomplete: 'off' }),
       'Only needed if you already have a pool with the same name.'));
   modal({ title: 'Bring back a pool', body: [form], wide: true, actions: [{ label: 'Bring it back', primary: true, onclick: async () => {

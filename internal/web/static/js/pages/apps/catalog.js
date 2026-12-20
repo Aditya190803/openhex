@@ -1,7 +1,7 @@
 // /apps/catalog: browse and search the TrueNAS app catalog.
 // /apps/catalog/<name>: one app, with a short install form.
-import { h, mount, get, post, followJob, toast, action, empty, link, go, modal, field } from '../../ui.js';
-import { enc, avatar, outLink } from './common.js';
+import { h, mount, get, post, followJob, toast, action, empty, link, go, modal, field, icon } from '../../ui.js';
+import { enc, avatar, outLink, tint, catIcon, catLabel, backLink } from './common.js';
 import { fieldInput, readValues, applyShowIf, defaultsOf, withShowIf } from './form.js';
 
 const PAGE = 48;
@@ -10,66 +10,103 @@ export async function renderCatalog(el, ctx) {
   const data = await get('/api/apps/catalog');
   const refresh = () => renderCatalog(el, ctx);
   const head = h('div.page-head',
-    h('div', link('/apps', '← Apps'), h('h1', 'App catalog'),
+    h('div', backLink('/apps', 'Apps'), h('h1', 'App catalog'),
       h('p.muted', `${data.apps.length} apps from the TrueNAS catalog. Pick one to see what it does and install it.`)),
     h('div.actions',
       h('button', { type: 'button', onclick: action(async () => {
         await followJob(await post('/api/apps/catalog/refresh'), 'Checking for new apps…');
         toast('The catalog is up to date.');
         refresh();
-      }) }, 'Check for new apps'),
-      link('/apps/custom', h('span.button', 'Custom app'))));
+      }) }, icon('refresh-cw'), 'Check for new apps'),
+      link('/apps/custom', h('span.button', icon('code'), 'Custom app'))));
 
-  const notice = data.needs_pool ? h('div.notice.warn', 'Apps are not set up yet. You can look around, but choose a pool on the ',
-    link('/apps', 'Apps page'), ' before installing.') : null;
+  const notice = data.needs_pool ? h('div.notice.warn', h('p', 'Apps are not set up yet. You can look around, but choose a pool on the ',
+    link('/apps', 'Apps page'), ' before installing.')) : null;
   if (!data.apps.length) {
-    return mount(el, head, notice, empty('The catalog is empty', 'TrueNAS has not loaded its app catalog yet. Choose a pool for apps, then check for new apps.'));
+    return mount(el, head, notice, empty({ icon: 'package', title: 'The catalog is empty' },
+      'TrueNAS has not loaded its app catalog yet. Choose a pool for apps, then check for new apps.'));
   }
 
   const search = h('input', { type: 'search', placeholder: 'Search apps, like "photos" or "media server"', 'aria-label': 'Search apps' });
-  const cat = h('select', { 'aria-label': 'Category' },
-    h('option', { value: '' }, 'All categories'),
-    data.categories.map((c) => h('option', { value: c }, catLabel(c))));
-  const results = h('div');
+  let cat = '';
+  const counts = {};
+  for (const a of data.apps) for (const c of a.categories) counts[c] = (counts[c] || 0) + 1;
+  const chip = (value, label, ic, n) => h('button.apps-chip', { type: 'button', 'aria-pressed': String(value === cat), dataset: { cat: value },
+    onclick: () => { cat = value; for (const b of chips.children) b.setAttribute('aria-pressed', String(b.dataset.cat === cat)); shown = PAGE; draw(); } },
+  icon(ic), h('span', label), h('span.apps-chip-n', String(n)));
+  const chips = h('div.apps-chips', { role: 'group', 'aria-label': 'Category' },
+    chip('', 'All', 'layout-grid', data.apps.length),
+    data.categories.map((c) => chip(c, catLabel(c), catIcon(c), counts[c] || 0)));
+  const results = h('div.apps-results');
   let shown = PAGE;
 
   const draw = () => {
     const q = search.value.trim().toLowerCase();
-    const c = cat.value;
+    const c = cat;
     const match = data.apps.filter((a) => (!c || a.categories.includes(c)) && (!q ||
       a.title.toLowerCase().includes(q) || a.name.includes(q) || a.description.toLowerCase().includes(q) ||
       a.tags.some((t) => t.includes(q)) || a.categories.some((t) => t.includes(q))));
     const parts = [];
     if (!q && !c) {
       const popular = data.apps.filter((a) => a.popular);
-      if (popular.length) parts.push(h('h2', 'Popular'), h('div.apps-tiles', popular.map(tile)), h('h2', 'All apps'));
+      if (popular.length) {
+        parts.push(secHead('star', 'Popular', 'Picked by many people with a home NAS'),
+          h('div.apps-featured', popular.map(featured)));
+      }
+      parts.push(secHead('layout-grid', 'All apps', null, match.length));
+    } else {
+      parts.push(secHead(c ? catIcon(c) : 'search', c ? catLabel(c) : 'Results',
+        q ? `Matching "${search.value.trim()}"` : null, match.length));
     }
-    if (!match.length) parts.push(empty('No apps match', 'Try another word, or clear the category.'));
+    if (!match.length) {
+      parts.push(empty({ icon: 'search', title: 'No apps match' }, 'Try another word, or clear the category.',
+        h('button', { type: 'button', onclick: () => { search.value = ''; chips.firstChild.click(); } }, icon('x'), 'Clear search')));
+    }
     parts.push(h('div.apps-tiles', match.slice(0, shown).map(tile)));
     if (match.length > shown) {
       parts.push(h('div.actions.apps-more', h('button', { type: 'button', onclick: () => { shown += PAGE * 2; draw(); } },
-        `Show more (${match.length - shown} left)`)));
+        icon('chevron-down'), `Show more (${match.length - shown} left)`)));
     }
     mount(results, parts);
   };
   search.addEventListener('input', () => { shown = PAGE; draw(); });
-  cat.addEventListener('change', () => { shown = PAGE; draw(); });
-  mount(el, head, notice, h('div.apps-filter', search, cat), results);
+  mount(el, head, notice,
+    h('div.apps-filter',
+      h('label.apps-search', icon('search'), search),
+      chips),
+    results);
   draw();
 }
 
-function catLabel(c) {
-  return c.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
+function secHead(ic, title, sub, n) {
+  return h('div.apps-sec-head',
+    h('span.apps-sec-ico', icon(ic)),
+    h('h2', title),
+    n !== undefined ? h('span.count-badge', String(n)) : null,
+    sub ? h('span.apps-sec-sub', sub) : null);
+}
+
+const catalogHref = (a) => `/apps/catalog/${enc(a.name)}${a.train !== 'stable' && a.train !== 'community' ? `?train=${enc(a.train)}` : ''}`;
+
+// A large card for the Popular row.
+function featured(a) {
+  const c = a.categories[0];
+  return link(catalogHref(a), tint(h('span.apps-feat',
+    h('span.apps-feat-top', avatar(a.title, 'lg', c),
+      a.installed ? h('span.pill.ok', 'Installed') : h('span.apps-get', 'View')),
+    h('strong.apps-feat-title', a.title),
+    h('span.apps-desc', a.description),
+    h('span.apps-tile-meta', c ? h('span', catLabel(c)) : null, a.version ? h('span', `Version ${a.version}`) : null)), a.title));
 }
 
 function tile(a) {
-  return link(`/apps/catalog/${enc(a.name)}${a.train !== 'stable' && a.train !== 'community' ? `?train=${enc(a.train)}` : ''}`,
-    h('span.apps-tile',
-      avatar(a.title),
-      h('span.apps-tile-text',
-        h('strong', a.title),
-        h('span.apps-desc', a.description),
-        h('span.row', a.installed ? h('span.pill.ok', 'Installed') : null, a.version ? h('span.hint', `Version ${a.version}`) : null))));
+  const c = a.categories[0];
+  return link(catalogHref(a), tint(h('span.apps-tile',
+    avatar(a.title, '', null),
+    h('span.apps-tile-text',
+      h('span.apps-tile-title', h('strong', a.title), a.installed ? h('span.pill.ok', 'Installed') : null),
+      h('span.apps-desc', a.description),
+      h('span.apps-tile-meta', c ? h('span', icon(catIcon(c)), catLabel(c)) : null, a.version ? h('span', `Version ${a.version}`) : null))), a.title));
 }
 
 // ---- one app ----
@@ -78,32 +115,55 @@ export async function renderCatalogApp(el, ctx, name) {
   const train = new URLSearchParams(location.search).get('train');
   const data = await get(`/api/apps/catalog/${enc(name)}${train ? `?train=${enc(train)}` : ''}`);
   const a = data.app;
-  const head = h('div.page-head',
-    h('div', link('/apps/catalog', '← App catalog'),
-      h('div.row.apps-detail-title', avatar(a.title, 'big'),
-        h('div', h('h1', a.title), h('p.muted', a.description)))),
-    h('div.actions', a.home ? outLink(a.home, 'Project website') : null));
-
-  const facts = h('div.row.apps-facts',
-    a.version ? h('span.pill', `Version ${a.version}`) : null,
-    a.categories.map((c) => h('span.pill', catLabel(c))),
-    a.installed ? h('span.pill.ok', 'Already installed') : null,
-    h('span.hint', a.train === 'community' ? 'From the community collection' : 'From the TrueNAS collection'));
-
-  const about = a.readme ? h('details.card.apps-section', h('summary', h('strong', `About ${a.title}`)),
-    a.readme.split('\n\n').slice(0, 12).map((p) => h('p', p)),
-    a.run_as.length || a.risks.length ? h('div',
-      h('h3', 'What it can do on your NAS'),
-      h('ul', a.run_as.map((r) => h('li', r)), a.risks.map((r) => h('li', r)))) : null) : null;
-
-  const similar = data.similar.length ? h('section.apps-section',
-    h('h2', 'Similar apps'), h('div.apps-tiles.small', data.similar.map(tile))) : null;
-
   const ready = data.docker && data.docker.pool;
   const form = ready ? installForm(data)
-    : h('div.notice.warn', 'Apps are not set up yet. ', link('/apps', 'Choose a pool for apps'), ' first, then come back to install ', a.title, '.');
+    : h('div.notice.warn', h('p', 'Apps are not set up yet. ', link('/apps', 'Choose a pool for apps'), ' first, then come back to install ', a.title, '.'));
 
-  mount(el, head, facts, a.warning ? h('div.notice.warn', a.warning) : null, form, about, similar);
+  const toForm = (e) => {
+    e.preventDefault();
+    form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const first = form.querySelector('input[name=app_name]');
+    if (first) setTimeout(() => first.focus({ preventScroll: true }), 300);
+  };
+  const hero = tint(h('section.apps-hero',
+    avatar(a.title, 'big', a.categories[0]),
+    h('div.apps-hero-text',
+      h('h1', a.title),
+      h('p.apps-hero-desc', a.description),
+      h('div.apps-hero-meta',
+        a.version ? h('span.pill', `Version ${a.version}`) : null,
+        a.categories.map((c) => h('span.apps-cat-tag', icon(catIcon(c)), catLabel(c))),
+        a.installed ? h('span.pill.ok', 'Already installed') : null)),
+    h('div.apps-hero-actions',
+      ready ? h('a.button.primary', { href: '#', onclick: toForm }, icon('download'), a.installed ? 'Install again' : 'Install') : null,
+      a.home ? outLink(a.home, [icon('external-link'), 'Project website'], '.button') : null)), a.title);
+
+  const facts = h('dl.kv.apps-facts',
+    a.version ? [h('dt', 'Version'), h('dd', a.version)] : null,
+    a.categories.length ? [h('dt', a.categories.length > 1 ? 'Categories' : 'Category'), h('dd', a.categories.map(catLabel).join(', '))] : null,
+    h('dt', 'Comes from'), h('dd', a.train === 'community' ? 'The community collection' : 'The TrueNAS collection'),
+    a.home ? [h('dt', 'Website'), h('dd', outLink(a.home, a.home.replace(/^https?:\/\//, '').replace(/\/$/, '')))] : null);
+
+  const can = a.run_as.length || a.risks.length ? h('div.apps-can',
+    h('h3', 'What it can do on your NAS'),
+    h('ul.apps-can-list',
+      a.run_as.map((r) => h('li', icon('user-cog'), h('span', r))),
+      a.risks.map((r) => h('li.warn', icon('shield-alert'), h('span', r))))) : null;
+
+  const readme = a.readme ? h('details.apps-readme', h('summary', `About ${a.title}`),
+    h('div.apps-readme-body', a.readme.split('\n\n').slice(0, 12).map((p) => h('p', p)))) : null;
+
+  const about = h('aside.card.apps-about',
+    h('div.card-head', h('div.card-title', h('span.tone-tile.violet', icon('info')), h('h2', 'About this app'))),
+    facts, can, readme);
+
+  const similar = data.similar.length ? h('section.apps-similar',
+    secHead('sparkles', 'Similar apps'), h('div.apps-tiles', data.similar.map(tile))) : null;
+
+  mount(el, backLink('/apps/catalog', 'App catalog'), hero,
+    a.warning ? h('div.notice.warn', h('p', a.warning)) : null,
+    h('div.apps-detail', h('div.apps-detail-main', form), about),
+    similar);
 }
 
 function installForm(data) {
@@ -125,12 +185,13 @@ function installForm(data) {
 
   const main = f.main.map(fieldInput);
   const advanced = f.advanced.length ? h('details.apps-advanced',
-    h('summary', 'Advanced settings'),
-    h('p.hint', 'Every setting already has a sensible value. Change these only if you know you need to.'),
-    f.advanced.map((g) => h('fieldset.apps-group', h('legend', g.title), g.fields.map(fieldInput)))) : null;
+    h('summary', h('span.apps-sum-text', h('strong', 'Advanced settings'),
+      h('span.hint', 'Every setting already has a sensible value. Change these only if you know you need to.'))),
+    h('div.apps-advanced-body',
+      f.advanced.map((g) => h('fieldset.apps-group.apps-subgroup', h('legend', g.title), h('div.apps-fields', g.fields.map(fieldInput)))))) : null;
 
   const status = h('div', { role: 'status' });
-  const btn = h('button.primary', { type: 'submit' }, `Install ${a.title}`);
+  const btn = h('button.primary', { type: 'submit' }, icon('download'), `Install ${a.title}`);
   const formEl = h('form.card.apps-install', { onsubmit: async (e) => {
     e.preventDefault();
     btn.disabled = true;
@@ -153,21 +214,31 @@ function installForm(data) {
       mount(status, h('div.notice.warn', err.message));
     } finally { btn.disabled = false; }
   } },
-  h('h2', `Install ${a.title}`),
-  f.main.length ? null : h('p.muted', `${a.title} needs no answers. OpenHex picks sensible settings and makes its folders.`),
-  field('App name', nameInput, 'Lowercase letters, numbers and hyphens. It is how the app shows up on your NAS.'),
-  main,
-  slots.length ? h('fieldset.apps-group', h('legend', 'Where it keeps its files'),
+  h('div.card-head', h('div.card-title', h('span.tone-tile.accent', icon('download')),
+    h('div', h('h2', `Install ${a.title}`), h('p.apps-card-sub', `Installs on the ${pool} pool`)))),
+  f.main.length ? null : h('div.apps-easy', icon('sparkles'),
+    h('span', `${a.title} needs no answers. OpenHex picks sensible settings and makes its folders.`)),
+  h('div.apps-fsec',
+    field('App name', nameInput, 'Lowercase letters, numbers and hyphens. It is how the app shows up on your NAS.'),
+    main.length ? h('div.apps-fields', main) : null),
+  slots.length ? h('fieldset.apps-group',
+    h('legend', groupHead('folder', 'Where it keeps its files')),
     h('p.hint', `OpenHex makes a folder for each of these on ${pool}, unless you pick one of your shared folders.`), slots) : null,
   extras ? extras.node : null,
   advanced,
   status,
-  h('div.actions', btn));
+  h('div.apps-install-foot',
+    h('span.hint', icon('shield-check'), h('span', 'You can stop or remove it at any time.')),
+    btn));
   formEl.addEventListener('input', () => applyShowIf(formEl, defaults));
   formEl.addEventListener('change', () => applyShowIf(formEl, defaults));
   applyShowIf(formEl, defaults);
   updateHints();
   return formEl;
+}
+
+function groupHead(ic, title) {
+  return h('span.apps-group-head', h('span.apps-group-ico', icon(ic)), h('span', title));
 }
 
 function storageSlot(s, pool, folders, hints) {
@@ -176,16 +247,17 @@ function storageSlot(s, pool, folders, hints) {
   hints.push((name) => { newHint.textContent = `${pool}/${name}/${s.key}`; });
   const pick = h('select', { 'aria-label': `Shared folder for ${s.label}`, disabled: s.default_mode !== 'existing' },
     folders.map((x) => h('option', { value: x.path }, x.name)));
-  const radio = (mode, checked, ...label) => h('label.check',
+  const radio = (mode, checked, ...label) => h('label.check.apps-opt',
     h('input', { type: 'radio', name: group, value: mode, checked, dataset: { slot: s.path },
       onchange: () => { pick.disabled = mode !== 'existing'; } }),
     h('span', ...label));
+  const rec = h('span.apps-rec', 'Recommended');
   const row = h('div.apps-slot', { dataset: { slot: s.path } },
-    h('strong', s.label),
-    s.help ? h('small.muted.apps-help', s.help) : null,
-    radio('new', s.default_mode === 'new', 'A new folder: ', newHint, s.default_mode === 'new' ? h('span.hint', ' (recommended)') : null),
-    folders.length ? h('div.apps-slot-existing', radio('existing', false, 'One of my shared folders'), pick) : null,
-    s.default_mode === 'keep' ? radio('keep', true, s.keep_label, h('span.hint', ' (recommended)')) : null);
+    h('div.apps-slot-head', h('strong', s.label), s.help ? h('small.muted.apps-help', s.help) : null),
+    h('div.apps-opts',
+      radio('new', s.default_mode === 'new', h('span.apps-opt-text', 'A new folder ', newHint), s.default_mode === 'new' ? rec : null),
+      folders.length ? h('div.apps-slot-existing', radio('existing', false, h('span.apps-opt-text', 'One of my shared folders')), pick) : null,
+      s.default_mode === 'keep' ? radio('keep', true, h('span.apps-opt-text', s.keep_label), rec) : null));
   row._pick = pick;
   return withShowIf(row, s.show_if);
 }
@@ -210,10 +282,11 @@ function extraFolders(a, folders) {
       h('label.check', ro, h('span', 'Read only (the app can look but not change or delete anything)')),
       field('Shows up inside the app as', mp));
     use.addEventListener('change', () => { more.hidden = !use.checked; });
-    return { x, use, ro, mp, node: h('div.apps-extra', h('label.check', use, h('span', h('strong', x.leaf), h('span.hint', ` ${x.path}`))), more) };
+    return { x, use, ro, mp, node: h('div.apps-extra', h('label.check.apps-extra-row', use, h('span.apps-extra-ico', icon('folder')),
+      h('span.apps-extra-text', h('strong', x.leaf), h('code', x.path))), more) };
   });
   return {
-    node: h('fieldset.apps-group', h('legend', 'Your shared folders'),
+    node: h('fieldset.apps-group', h('legend', groupHead('folder-open', 'Your shared folders')),
       h('p.hint', `Tick the folders ${a.title} may use, like your Movies or Photos. Inside the app, look for them under the path shown.`),
       rows.map((r) => r.node)),
     read: () => rows.filter((r) => r.use.checked).map((r) => ({ path: r.x.path, mount_path: r.mp.value.trim(), read_only: r.ro.checked })),

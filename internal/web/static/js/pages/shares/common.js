@@ -1,5 +1,5 @@
 // Small helpers shared by the shared-folder pages.
-import { h, pill, bytes, meter, toast, link } from '../../ui.js';
+import { h, pill, bytes, meter, toast, link, icon, percent } from '../../ui.js';
 
 export const enc = encodeURIComponent;
 
@@ -31,39 +31,91 @@ export function sharePills(s) {
   ];
 }
 
+// Initials for a person's avatar.
+export function initials(name) {
+  const parts = String(name || '?').split(/[\s._-]+/).filter(Boolean);
+  const s = parts.length > 1 ? parts[0][0] + parts[1][0] : String(name || '?').slice(0, 2);
+  return s.toUpperCase();
+}
+
+// A small round avatar; the colour follows the name so it stays the same everywhere.
+export function avatar(name, cls = '') {
+  let n = 0;
+  for (const c of String(name)) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+  return h(`span.avatar.sh-avatar.sh-hue-${n % 6}${cls ? '.' + cls : ''}`, { 'aria-hidden': 'true', title: name }, initials(name));
+}
+
+// Who can use a folder: avatars or an icon, then the plain words.
+export function whoLine(a) {
+  let lead;
+  if (a && a.mode === 'people' && a.people.length) {
+    const shown = a.people.slice(0, 4);
+    lead = h('span.sh-avatars', shown.map((p) => avatar(p.name)),
+      a.people.length > shown.length ? h('span.avatar.sh-avatar.sh-more', `+${a.people.length - shown.length}`) : null);
+  } else {
+    lead = h('span.sh-who-ico', icon(a && a.mode === 'custom' ? 'shield' : 'users'));
+  }
+  return h('div.sh-who', lead, h('span.sh-who-text', accessText(a)));
+}
+
 // Space line with a meter when there is a size limit.
 export function spaceBlock(s) {
   if (s.limit) {
-    return h('div.sh-space', meter(s.used, s.limit), h('span.muted', `${bytes(s.used)} used of its ${bytes(s.limit)} limit`));
+    const p = percent(s.used, s.limit);
+    return h('div.sh-space',
+      h('div.sh-space-line', h('span.sh-space-used', bytes(s.used)), h('span.muted', `used of its ${bytes(s.limit)} limit`), h('span.sh-space-pct', `${p}%`)),
+      meter(s.used, s.limit));
   }
-  return h('div.sh-space', h('span.muted', `${bytes(s.used)} used · no size limit, ${bytes(s.free)} free on pool ${s.pool || '?'}`));
+  const pool = h('div.meter.sh-meter-pool', { role: 'presentation' }, h('span'));
+  const whole = (s.used || 0) + (s.free || 0);
+  pool.firstChild.style.width = `${whole ? Math.max(0.6, (s.used / whole) * 100) : 0}%`;
+  return h('div.sh-space',
+    h('div.sh-space-line', h('span.sh-space-used', bytes(s.used)), h('span.muted', `used · no size limit, ${bytes(s.free)} free on pool ${s.pool || '?'}`)),
+    pool);
 }
 
-async function copy(text) {
+export async function copy(text, btn) {
   try {
     await navigator.clipboard.writeText(text);
     toast('Copied.');
+    if (btn) {
+      btn.classList.add('sh-copied');
+      setTimeout(() => btn.classList.remove('sh-copied'), 1600);
+    }
   } catch {
     toast('Select the address and copy it by hand.', 'error');
   }
 }
+
+// A copy button with an icon that turns into a tick for a moment.
+export function copyButton(text, label = 'Copy') {
+  const b = h('button.small.ghost.sh-copy', { type: 'button', title: `Copy ${text}`, onclick: () => copy(text, b) },
+    h('span.sh-copy-ico', icon('copy')), h('span.sh-copy-done', icon('check')), label);
+  return b;
+}
+
+const deviceIcon = { windows: 'monitor', mac: 'laptop', linux: 'square-terminal', iphone: 'smartphone', android: 'tablet' };
 
 // How to connect from each kind of device, as tabs.
 export function connectPanel(s) {
   const ways = s.connect || [];
   if (!ways.length) return null;
   const panel = h('div.sh-way', { role: 'tabpanel' });
-  const tabs = h('div.sh-tabs', { role: 'tablist' });
+  const tabs = h('div.sh-tabs', { role: 'tablist', 'aria-label': 'Device' });
   const show = (i) => {
     for (const [j, b] of [...tabs.children].entries()) b.setAttribute('aria-selected', String(i === j));
     const w = ways[i];
     panel.replaceChildren(
-      h('ol.sh-steps', w.steps.map((st) => h('li', st))),
-      h('div.sh-addresses', w.address.map((a, k) => h('div.sh-address',
-        h('code', a), k > 0 ? h('span.hint', 'or') : null,
-        h('button.small', { type: 'button', onclick: () => copy(a) }, 'Copy')))));
+      h('ol.sh-steps', w.steps.map((st) => h('li', h('span.sh-step-text', st)))),
+      h('div.sh-addresses',
+        h('span.sh-addr-label', w.address.length > 1 ? 'Address (either works)' : 'Address'),
+        w.address.map((a, k) => h('div.sh-address',
+          k > 0 ? h('span.hint.sh-or', 'or') : null,
+          h('code', a),
+          copyButton(a)))));
   };
-  ways.forEach((w, i) => tabs.append(h('button.sh-tab', { type: 'button', role: 'tab', onclick: () => show(i) }, w.title)));
+  ways.forEach((w, i) => tabs.append(h('button.sh-tab', { type: 'button', role: 'tab', onclick: () => show(i) },
+    icon(deviceIcon[w.device] || 'monitor'), w.title)));
   const guess = /iPhone|iPad/.test(navigator.userAgent || '') ? 'iphone' : /Android/.test(navigator.userAgent || '') ? 'android'
     : /Mac/.test(navigator.userAgent || '') ? 'mac' : /Linux/.test(navigator.userAgent || '') ? 'linux' : 'windows';
   show(Math.max(0, ways.findIndex((w) => w.device === guess)));
@@ -90,25 +142,30 @@ export function accessEditor(people, current) {
     const mode = h('select', { 'aria-label': `What ${p.name} can do`, disabled: !p.smb, onchange: mark },
       h('option', { value: 'write', selected: !was || was.write }, 'Read and change'),
       h('option', { value: 'read', selected: was && !was.write }, 'Read only'));
-    const row = h('div.sh-person',
-      h('label.check', box, h('span', h('strong', p.name), p.full_name && p.full_name !== p.name ? h('span.muted', ` ${p.full_name}`) : null)),
+    const row = h('div.sh-person' + (p.smb ? '' : '.sh-person-off'),
+      h('label.check', box, avatar(p.name),
+        h('span.sh-person-name', h('strong', p.name), p.full_name && p.full_name !== p.name ? h('span.muted', ` ${p.full_name}`) : null)),
       p.smb ? mode : h('span.hint', 'Not allowed to use shared folders yet'));
     return { p, box, mode, row };
   });
   const list = h('div.sh-people', rows.length ? rows.map((r) => r.row) : h('p.hint', 'There are no people yet.'),
-    rows.some((r) => !r.p.smb) || !rows.length ? h('p.hint', 'Add people, or let them use shared folders, under ', link('/people', 'People'), '.') : null);
-  const everyoneRow = h('div.sh-indent', 'Everyone ', everyoneWrite);
+    rows.some((r) => !r.p.smb) || !rows.length ? h('p.hint.sh-people-note', icon('info'), h('span', 'Add people, or let them use shared folders, under ', link('/people', 'People'), '.')) : null);
+  const everyoneRow = h('div.sh-indent', h('span', 'Everyone'), everyoneWrite);
   function sync() {
     everyoneRow.hidden = !everyone.checked;
     list.hidden = !chosen.checked;
   }
   const el = h('fieldset.sh-access',
     h('legend', 'Who can use it'),
-    cur.mode === 'custom' ? h('div.notice.warn', 'This folder\'s access was set up in TrueNAS: ', accessText(cur), '. Choosing here replaces it.') : null,
-    h('label.check', everyone, h('span', 'Everyone with an account on the NAS')),
-    everyoneRow,
-    h('label.check', chosen, h('span', 'Only people I choose')),
-    list);
+    cur.mode === 'custom' ? h('div.notice.warn', h('p', 'This folder\'s access was set up in TrueNAS: ', accessText(cur), '. Choosing here replaces it.')) : null,
+    h('div.sh-access-opt',
+      h('label.check.sh-opt', everyone, h('span.sh-opt-ico', icon('users')),
+        h('span.sh-opt-text', h('strong', 'Everyone with an account on the NAS'), h('span.hint', 'Simplest for a family folder.'))),
+      everyoneRow),
+    h('div.sh-access-opt',
+      h('label.check.sh-opt', chosen, h('span.sh-opt-ico', icon('lock')),
+        h('span.sh-opt-text', h('strong', 'Only people I choose'), h('span.hint', 'Everyone else cannot see the files.'))),
+      list));
   sync();
   return {
     el,
@@ -130,8 +187,11 @@ export function limitField(current) {
   function sync() { row.hidden = !on.checked; }
   sync();
   return {
-    el: h('div.field', h('label.check', on, h('span', 'Limit how much space it can use')), row,
-      h('small.muted', 'Handy to stop one folder (or a Time Machine backup) filling the whole pool.')),
+    el: h('div.field.sh-box',
+      h('label.check.sh-opt', on, h('span.sh-opt-ico', icon('gauge')),
+        h('span.sh-opt-text', h('strong', 'Limit how much space it can use'),
+          h('span.hint', 'Handy to stop one folder (or a Time Machine backup) filling the whole pool.'))),
+      row),
     value() {
       if (!on.checked) return 0;
       const n = Number(num.value);
@@ -141,6 +201,20 @@ export function limitField(current) {
   };
 }
 
+// A tick box laid out like the others in the dialogs: icon, bold title, hint.
+export function optionCheck(input, ico, title, hint) {
+  return h('label.check.sh-opt.sh-box', input, h('span.sh-opt-ico', icon(ico)),
+    h('span.sh-opt-text', h('strong', title), hint ? h('span.hint', hint) : null));
+}
+
 // An icon for a file kind.
-const icons = { folder: '📁', image: '🖼️', photo: '📷', video: '🎬', audio: '🎵', document: '📄', text: '📝', archive: '🗜️', link: '🔗', file: '📄' };
-export function kindIcon(kind) { return h('span.sh-icon', { 'aria-hidden': 'true' }, icons[kind] || icons.file); }
+const kinds = {
+  folder: ['folder', 'folder'], image: ['file-image', 'image'], photo: ['file-image', 'image'],
+  video: ['file-video', 'video'], audio: ['file-music', 'audio'], document: ['file-text', 'doc'],
+  text: ['file-text', 'text'], archive: ['file-archive', 'archive'], link: ['link', 'link'], file: ['file', 'file'],
+};
+export function kindTone(kind) { return (kinds[kind] || kinds.file)[1]; }
+export function kindIcon(kind, big) {
+  const [name, tone] = kinds[kind] || kinds.file;
+  return h(`span.sh-icon.sh-k-${tone}${big ? '.sh-icon-big' : ''}`, { 'aria-hidden': 'true' }, icon(name));
+}

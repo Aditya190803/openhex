@@ -89,6 +89,7 @@
 
 /* ---------- base ---------- */
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }
 body {
   font: 14.5px/1.55 var(--font);
@@ -120,7 +121,7 @@ details[open] > summary::before { transform: rotate(45deg); }
 
 /* ---------- layout ---------- */
 .shell { min-height: 100%; display: flex; flex-direction: column; }
-.frame { flex: 1; display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 0; }
+.frame { flex: 1; display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-height: 0; background: linear-gradient(to right, var(--panel) calc(var(--sidebar-w) - 1px), var(--line) calc(var(--sidebar-w) - 1px), var(--line) var(--sidebar-w), transparent var(--sidebar-w)); }
 main#content { padding: 2rem 2.5rem 4rem; max-width: 1180px; width: 100%; margin: 0 auto; animation: page-in .28s var(--ease); }
 main#content:focus { outline: none; }
 @keyframes page-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
@@ -169,7 +170,7 @@ main#content:focus { outline: none; }
 .icon-btn { padding: .38rem; width: 34px; justify-content: center; flex: none !important; }
 
 .demo-banner {
-  position: sticky; top: 0; z-index: 20; height: 30px;
+  position: sticky; top: 0; z-index: 20; min-height: 30px; padding: .3rem 1rem; text-align: center;
   display: flex; align-items: center; justify-content: center; gap: .5rem;
   background: var(--brand-grad); color: #fff; font-size: .8rem; font-weight: 560; letter-spacing: .01em;
 }
@@ -178,7 +179,8 @@ main#content:focus { outline: none; }
 .mobile-bar { display: none; }
 
 @media (max-width: 860px) {
-  .frame { grid-template-columns: 1fr; }
+  .frame { grid-template-columns: 1fr; background: none; }
+  .demo-banner { position: static; font-size: .74rem; }
   .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: .7rem .8rem; gap: .6rem; }
   .shell.demo .sidebar { top: 0; height: auto; }
   .sidebar .brand { padding: .1rem .2rem; }

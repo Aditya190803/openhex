@@ -38,6 +38,8 @@ Everything below is built and tested against the stand-in TrueNAS.
 These are real screenshots of OpenHex running in a headless Chromium against
 the built-in stand-in TrueNAS (`--demo`), so the disks, files and apps are made
 up. They are taken by [`scripts/screenshots.mjs`](scripts/screenshots.mjs).
+OpenHex follows your device's light or dark setting, or you can pick one with
+the button at the bottom of the sidebar.
 
 | | |
 |---|---|
@@ -50,6 +52,7 @@ up. They are taken by [`scripts/screenshots.mjs`](scripts/screenshots.mjs).
 | **Bring over data from another NAS**<br>![Bring over](docs/screenshots/13-bring-over.png) | **Virtual machines**<br>![Virtual machines](docs/screenshots/14-virtual-machines.png) |
 | **New virtual machine**<br>![New VM](docs/screenshots/15-new-vm.png) | **Settings**<br>![Settings](docs/screenshots/16-settings.png) |
 | **Network settings**<br>![Network](docs/screenshots/17-network.png) | **On a phone**<br>![Home on a phone](docs/screenshots/18-phone-home.png) |
+| **Home in dark mode**<br>![Home, dark](docs/screenshots/19-home-dark.png) | **App catalogue in dark mode**<br>![App catalogue, dark](docs/screenshots/20-app-catalog-dark.png) |
 
 ## Quick start (try it with no TrueNAS)
 

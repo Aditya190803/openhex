@@ -29,7 +29,7 @@ export default {
   icon: 'house',
   nav: true,
   async render(el, ctx) {
-    if (timer) { clearInterval(timer); timer = null; }
+    if (timer) { clearTimeout(timer); timer = null; }
     const d = await get('/api/home');
     const refresh = () => this.render(el, ctx);
     const live = liveCards(d.stats);
@@ -73,12 +73,19 @@ export default {
         h('p', d.ups.text), link('/system/ups', 'UPS settings')) : null,
       alertsCard(d.alerts, refresh));
 
-    // Live numbers while the page is visible.
-    timer = setInterval(async () => {
-      if (!el.isConnected) { clearInterval(timer); timer = null; return; }
-      if (document.hidden) return;
-      try { live.update(await get('/api/home/stats')); } catch { /* keep the last numbers */ }
-    }, POLL_MS);
+    // Live numbers while the page is visible: quickly at first so the charts
+    // fill in, then every few seconds.
+    let polls = 0;
+    const tick = async () => {
+      timer = null;
+      if (!el.isConnected) return;
+      if (!document.hidden) {
+        try { live.update(await get('/api/home/stats')); } catch { /* keep the last numbers */ }
+      }
+      polls++;
+      if (el.isConnected) timer = setTimeout(tick, polls < 8 ? 1000 : POLL_MS);
+    };
+    timer = setTimeout(tick, 1000);
   },
 };
 
@@ -93,7 +100,8 @@ function sparkline(cls) {
   const el = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', class: 'spark ' + (cls || ''), 'aria-hidden': 'true' },
     svg('defs', {}, grad), area, line);
   const draw = (vals, max) => {
-    if (vals.length < 2) { line.setAttribute('d', ''); area.setAttribute('d', ''); return; }
+    if (!vals.length) { line.setAttribute('d', ''); area.setAttribute('d', ''); return; }
+    if (vals.length === 1) vals = [vals[0], vals[0]]; // one reading so far: show its level
     const top = Math.max(max || 0, ...vals, 1);
     // Spread the points we have across the width; they get denser as the
     // page stays open, up to HISTORY points.
@@ -242,7 +250,7 @@ function factsCard(d) {
   ].filter((r) => r[1]);
   return h('section.card.home-card',
     h('div.card-head', h('div.card-title', h('span.tone-tile.teal', icon('server')), h('h2', 'About this NAS')), link('/system', 'Settings', icon('chevron-right'))),
-    h('dl.sys-facts.home-facts', rows.map(([k, v]) => [h('dt', k), h('dd', v)])));
+    h('dl.kv.home-facts', rows.map(([k, v]) => [h('dt', k), h('dd', v)])));
 }
 
 function alertsCard(alerts, refresh) {

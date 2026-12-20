@@ -1,6 +1,6 @@
 // Helpers shared by the people pages: tabs, username rules, password field
 // with strength hint and generator, and plain labels.
-import { h, link, pill, toast } from '../../ui.js';
+import { h, link, pill, toast, icon } from '../../ui.js';
 
 const enc = encodeURIComponent;
 
@@ -9,13 +9,13 @@ export function personPath(username) { return `/people/person/${enc(username)}`;
 // Tabs across the people pages. current: 'people' | 'groups' | 'me'
 export function tabs(current, canManage = true) {
   const items = [
-    canManage ? ['people', '/people', 'People'] : null,
-    canManage ? ['groups', '/people/groups', 'Groups'] : null,
-    ['me', '/people/me', 'My account'],
+    canManage ? ['people', '/people', 'People', 'users'] : null,
+    canManage ? ['groups', '/people/groups', 'Groups', 'users-round'] : null,
+    ['me', '/people/me', 'My account', 'user-cog'],
   ].filter(Boolean);
-  const nav = h('nav.pp-tabs', { 'aria-label': 'People sections' },
-    items.map(([id, path, label]) => {
-      const a = link(path, label);
+  const nav = h('nav.tabs.pp-tabs', { 'aria-label': 'People sections' },
+    items.map(([id, path, label, ic]) => {
+      const a = link(path, icon(ic), label);
       if (id === current) a.setAttribute('aria-current', 'page');
       return a;
     }));
@@ -29,9 +29,51 @@ export function initials(name) {
   return letters.toUpperCase();
 }
 
-export function avatar(name) { return h('span.pp-avatar', { 'aria-hidden': 'true' }, initials(name)); }
+// Each person keeps the same colour everywhere, picked from their username.
+const HUES = 6;
+export function hue(key) {
+  let n = 0;
+  for (const ch of String(key || '')) n += ch.codePointAt(0);
+  return n % HUES;
+}
+
+// avatar('Jamie Rivera', 'jamie', 'lg') -> round badge with initials.
+export function avatar(name, key = name, size = '') {
+  return h(`span.avatar.pp-avatar.pp-hue-${hue(key)}${size ? '.pp-avatar-' + size : ''}`, { 'aria-hidden': 'true' }, initials(name));
+}
 
 export const accessLabels = { FULL: 'full control', CHANGE: 'can change files', READ: 'read only' };
+export const accessNames = { FULL: 'Full control', CHANGE: 'Can change files', READ: 'Read only' };
+const accessIcons = { FULL: 'key-round', CHANGE: 'pencil', READ: 'eye' };
+const accessTone = { FULL: 'full', CHANGE: 'change', READ: 'read' };
+
+// A folder with the access someone has to it, as a small chip.
+export function folderChip(f) {
+  return h('li.pp-folder-chip.' + (accessTone[f.access] || 'read'), { title: f.path || f.name },
+    icon('folder'), h('strong', f.name),
+    h('span.pp-access', icon(accessIcons[f.access] || 'eye'), accessNames[f.access] || f.access));
+}
+
+// Big numbers for the top of a person's page.
+export function heroStats(items) {
+  return h('div.pp-hero-stats', items.map(([value, label, tone]) =>
+    h('div.pp-hero-stat', h('span.pp-hero-num' + (tone ? '.' + tone : ''), String(value)), h('span.pp-hero-label', label))));
+}
+
+// The role a person has, as one pill.
+export function rolePill(p) {
+  if (p.admin) return pill(p.main_admin ? 'Main administrator' : 'Can manage this NAS', 'ok');
+  return pill('Regular account', 'muted');
+}
+
+// The pills besides the role: you, locked, no file sharing.
+export function statusPills(p) {
+  return [
+    p.me ? pill('You', 'info') : null,
+    p.locked ? pill('Locked', 'bad') : null,
+    !p.smb && !p.locked ? pill('No file sharing', 'muted') : null,
+  ];
+}
 
 export function personPills(p) {
   return [
@@ -40,6 +82,28 @@ export function personPills(p) {
     p.locked ? pill('Locked', 'bad') : null,
     !p.smb && !p.locked ? pill('No file sharing', 'muted') : null,
   ];
+}
+
+// One line of a settings list: icon, title and description on the left, the
+// control on the right. Pass tag 'label' to make the whole row toggle a box.
+export function settingRow({ ic, tone = '', title, text, control, tag = 'div' }) {
+  return h(`${tag}.pp-setting`,
+    ic ? h('span.tone-tile.pp-setting-ico' + (tone ? '.' + tone : ''), icon(ic)) : null,
+    h('span.pp-setting-text', h('strong', title), text ? h('span.pp-setting-desc', text) : null),
+    control ? h('div.pp-setting-control', control) : null);
+}
+
+// A checkbox drawn as a switch.
+export function switchBox(attrs) {
+  return h('input.pp-switch', { type: 'checkbox', role: 'switch', ...attrs });
+}
+
+// A card title row: tone tile, heading and an optional thing on the right.
+export function cardHead(ic, tone, title, right, sub) {
+  return h('div.card-head',
+    h('div.card-title', h('span.tone-tile.' + tone, icon(ic)),
+      h('div.pp-card-titles', h('h2', title), sub ? h('p.pp-card-sub', sub) : null)),
+    right || null);
 }
 
 // ---- usernames (same rules as TrueNAS; the server checks again) ----
@@ -97,9 +161,9 @@ export function strength(pw, username = '') {
   if (username && pw.toLowerCase() === username.toLowerCase()) return { tone: 'bad', text: "It can't be the same as the username.", blocking: true };
   const kinds = [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/].filter((r) => r.test(pw)).length;
   const len = [...pw].length;
-  if (len >= 16 || (len >= 12 && kinds >= 3)) return { tone: 'ok', text: 'Strong password.', blocking: false };
-  if (len >= 12 || kinds >= 3) return { tone: 'warn', text: 'Good. A few more characters would make it stronger.', blocking: false };
-  return { tone: 'warn', text: 'Weak: easy to guess. Make it longer, or mix in numbers and symbols.', blocking: false };
+  if (len >= 16 || (len >= 12 && kinds >= 3)) return { tone: 'ok', text: 'Strong password.', blocking: false, level: 4 };
+  if (len >= 12 || kinds >= 3) return { tone: 'warn', text: 'Good. A few more characters would make it stronger.', blocking: false, level: 3 };
+  return { tone: 'warn', text: 'Weak: easy to guess. Make it longer, or mix in numbers and symbols.', blocking: false, level: 2 };
 }
 
 const alphabet = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -124,37 +188,40 @@ export function generatePassword(groups = 4, size = 5) {
 export function passwordField({ label = 'Password', name = 'password', username = () => '', autocomplete = 'new-password', generate = true } = {}) {
   const input = h('input', { type: 'password', name, autocomplete, spellcheck: 'false', autocapitalize: 'off' });
   const hint = h('small.pp-strength', { 'aria-live': 'polite' });
-  const note = h('small.pp-generated', { hidden: true },
-    'Write this password down or copy it now and give it to the person. OpenHex does not keep it and can\'t show it again.');
-  const show = h('button.small', { type: 'button', 'aria-pressed': 'false', onclick: () => {
-    const visible = input.type === 'text';
-    input.type = visible ? 'password' : 'text';
-    show.textContent = visible ? 'Show' : 'Hide';
-    show.setAttribute('aria-pressed', String(!visible));
-  } }, 'Show');
+  const bar = h('div.pp-strength-bar', { 'aria-hidden': 'true' }, h('span'), h('span'), h('span'), h('span'));
+  const note = h('div.notice.warn.pp-generated', { hidden: true },
+    h('p', h('strong', 'Copy this password now. '),
+      'Write it down or copy it and give it to the person. OpenHex does not keep it and can\'t show it again.'));
+  const setShow = (visible) => {
+    input.type = visible ? 'text' : 'password';
+    show.replaceChildren(icon(visible ? 'eye-off' : 'eye'), visible ? 'Hide' : 'Show');
+    show.setAttribute('aria-pressed', String(visible));
+  };
+  const show = h('button.small.ghost.pp-show', { type: 'button', 'aria-pressed': 'false', onclick: () => setShow(input.type !== 'text') }, icon('eye'), 'Show');
   const copy = h('button.small', { type: 'button', hidden: true, onclick: async () => {
     try { await navigator.clipboard.writeText(input.value); toast('Password copied.'); } catch { toast('Copying is blocked here. Select the password and copy it by hand.', 'error'); }
-  } }, 'Copy');
+  } }, icon('copy'), 'Copy');
   const gen = generate ? h('button.small', { type: 'button', onclick: () => {
     input.value = generatePassword();
-    input.type = 'text';
-    show.textContent = 'Hide';
+    setShow(true);
     note.hidden = false;
     copy.hidden = false;
     update();
     input.select();
-  } }, 'Generate one') : null;
+  } }, icon('sparkles'), 'Generate one') : null;
   function update() {
     const s = strength(input.value, typeof username === 'function' ? username() : username);
     hint.textContent = s.text;
     hint.className = 'pp-strength ' + s.tone;
+    const level = s.level || (input.value ? 1 : 0);
+    bar.className = `pp-strength-bar ${s.tone} level-${level}`;
   }
   input.addEventListener('input', () => { note.hidden = true; copy.hidden = !input.value || input.type !== 'text'; update(); });
   update();
   const el = h('div.field.pp-password',
     h('span.label', label),
-    h('div.pp-password-row', input, show, gen, copy),
-    hint, note);
+    h('div.pp-password-row', h('div.pp-password-box', input, show), gen, copy),
+    bar, hint, note);
   return {
     el, input,
     value: () => input.value,

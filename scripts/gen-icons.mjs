@@ -13,7 +13,7 @@ function load(name) {
   const els = [];
   for (const m of inner.matchAll(/<([a-z]+)\s([^>]*?)\/?>/g)) {
     const attrs = {};
-    for (const a of m[2].matchAll(/([a-z-]+)="([^"]*)"/g)) attrs[a[1]] = a[2];
+    for (const a of m[2].matchAll(/([a-z0-9-]+)="([^"]*)"/g)) attrs[a[1]] = a[2];
     els.push([m[1], attrs]);
   }
   return els;

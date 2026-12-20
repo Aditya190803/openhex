@@ -18,7 +18,7 @@ if (!executablePath) {
   executablePath = await chromium.executablePath();
   args = chromium.args;
 }
-const browser = await puppeteer.launch({ executablePath, args, headless: true, defaultViewport: { width: 1360, height: 860, deviceScaleFactor: 1 } });
+const browser = await puppeteer.launch({ executablePath, args, headless: true, defaultViewport: { width: 1440, height: 900, deviceScaleFactor: 1 } });
 const page = await browser.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
@@ -95,7 +95,9 @@ for (const app of ['jellyfin', 'immich']) {
 }
 await sleep(2500); // apps move from deploying to running
 
-await shot('03-home', '/');
+await page.goto(base + '/', { waitUntil: 'networkidle0' });
+await sleep(10000); // let the live charts fill in
+await shot('03-home');
 await shot('04-storage', '/storage');
 await shot('05-disks', '/storage/disks');
 await shot('06-shared-folders', '/shares');
@@ -113,7 +115,17 @@ await shot('17-network', '/system/network');
 
 // Phone size.
 await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2 });
-await shot('18-phone-home', '/');
+await page.goto(base + '/', { waitUntil: 'networkidle0' });
+await sleep(10000);
+await shot('18-phone-home', null, { full: true });
+
+// Dark theme.
+await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 });
+await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
+await page.goto(base + '/', { waitUntil: 'networkidle0' });
+await sleep(10000);
+await shot('19-home-dark');
+await shot('20-app-catalog-dark', '/apps/catalog');
 
 await browser.close();
 if (errors.length) {

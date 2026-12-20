@@ -31,7 +31,7 @@
 
 .home-attention { margin-bottom: 1.25rem; }
 .home-attention .list > li { gap: .85rem; }
-.tone-tile.ok, .tone-tile.warn, .tone-tile.bad { width: 32px; height: 32px; }
+.home-attention .tone-tile { width: 32px; height: 32px; }
 
 .home-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
 .home-stat { display: flex; flex-direction: column; gap: .15rem; padding-bottom: 0; overflow: hidden; }
@@ -91,9 +91,10 @@
 .home-net h3 { margin: 0; font-size: .86rem; color: var(--muted); }
 .home-net .row.spread a { font-size: .82rem; }
 .home-counts > li { padding: .55rem 0; font-size: .88rem; }
-.home-facts { grid-template-columns: max-content 1fr; gap: .5rem 1.1rem; font-size: .88rem; }
+.kv.home-facts { grid-template-columns: max-content minmax(0, 1fr); gap: .5rem 1.1rem; font-size: .88rem; }
 .home-facts dd { font-weight: 540; }
 .home-ups, .home-alerts { margin-top: 1rem; }
+.home-alerts .list > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .75rem; align-items: center; }
 .home-clear { display: flex; gap: .55rem; align-items: center; color: var(--muted); }
 .home-clear .ico { color: var(--ok); }
 
@@ -107,4 +108,7 @@
   .home-hero h1 { font-size: 1.3rem; }
   .home-hero-icon { width: 46px; height: 46px; border-radius: 14px; }
   .home-stats, .home-grid { grid-template-columns: 1fr; }
+  .home-alerts .list > li { grid-template-columns: minmax(0, 1fr) auto; row-gap: .35rem; }
+  .home-alerts .list > li > .pill { grid-column: 1 / -1; justify-self: start; }
+  .home-stat .spark { height: 56px; }
 }
