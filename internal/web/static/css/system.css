@@ -110,11 +110,11 @@
 /* ---------- overview ---------- */
 .card.sys-hero {
   position: relative; overflow: hidden; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 1.2rem; align-items: center;
-  padding: 1.4rem 1.5rem; border-radius: 20px; margin-bottom: .5rem;
+  padding: 1.4rem 1.5rem; border-radius: 12px; margin-bottom: .5rem;
 }
-.sys-hero::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(36rem 12rem at 0% 0%, var(--accent-soft), transparent 70%); }
+.sys-hero::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: none; }
 .sys-hero > * { position: relative; z-index: 1; }
-.sys-hero-icon { width: 58px; height: 58px; border-radius: 17px; display: grid; place-items: center; color: #fff; background: var(--brand-grad); box-shadow: var(--shadow-md); }
+.sys-hero-icon { width: 58px; height: 58px; border-radius: 12px; display: grid; place-items: center; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--info-line); }
 .sys-hero-icon .ico { width: 28px; height: 28px; }
 .card.sys-hero h2 { margin: 0; font-size: 1.4rem; letter-spacing: -.02em; }
 .sys-hero-text > p { margin: .05rem 0 0; font-size: .88rem; }
@@ -132,7 +132,7 @@
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow);
   transition: border-color .15s, box-shadow .15s, transform .15s var(--ease);
 }
-.sys-tiles > a:hover .sys-tile { border-color: var(--line-strong); box-shadow: var(--shadow-md); transform: translateY(-1px); }
+.sys-tiles > a:hover .sys-tile { border-color: var(--line-strong); box-shadow: var(--shadow-md); }
 .sys-tile-text { flex: 1; min-width: 0; }
 .sys-tile h3 { margin: 0; font-size: .95rem; font-weight: 620; }
 .sys-tile-status { margin: .1rem 0 0; color: var(--muted); font-size: .83rem; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -168,9 +168,9 @@
 /* ---------- updates ---------- */
 .card.sys-version { padding: 0; overflow: hidden; }
 .sys-ver { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 1.2rem; align-items: center; padding: 1.5rem 1.5rem 1.4rem; }
-.sys-ver::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(34rem 11rem at 0% 0%, color-mix(in srgb, var(--accent-2) 12%, transparent), transparent 70%); }
+.sys-ver::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: none; }
 .sys-ver > * { position: relative; z-index: 1; }
-.sys-ver-icon { width: 58px; height: 58px; border-radius: 17px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #8a63ef, #5a6cf0); box-shadow: var(--shadow-md); }
+.sys-ver-icon { width: 58px; height: 58px; border-radius: 12px; display: grid; place-items: center; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--info-line); }
 .sys-ver-icon .ico { width: 28px; height: 28px; }
 .sys-ver-num { font-size: 1.7rem; font-weight: 720; letter-spacing: -.03em; line-height: 1.15; font-variant-numeric: tabular-nums; margin-top: .1rem; }
 .sys-ver-state { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; margin-top: .45rem; }
@@ -211,10 +211,10 @@
 
 /* ---------- UPS ---------- */
 .sys-ups-head { display: flex; gap: 1rem; align-items: center; }
-.sys-ups-icon { width: 52px; height: 52px; border-radius: 15px; display: grid; place-items: center; flex: none; color: #fff; background: linear-gradient(135deg, #2bbf73, #13854a); box-shadow: var(--shadow-md); }
+.sys-ups-icon { width: 52px; height: 52px; border-radius: 15px; display: grid; place-items: center; flex: none; color: var(--ok); background: var(--ok-bg); border: 1px solid var(--ok-line); }
 .sys-ups-icon .ico { width: 26px; height: 26px; }
-.sys-ups-now.warn .sys-ups-icon { background: linear-gradient(135deg, #f3b04f, #d27c0e); }
-.sys-ups-now.bad .sys-ups-icon { background: linear-gradient(135deg, #ff7a86, #cf2d3d); }
+.sys-ups-now.warn .sys-ups-icon { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-line); }
+.sys-ups-now.bad .sys-ups-icon { background: var(--bad-bg); color: var(--bad); border-color: var(--bad-line); }
 .sys-ups-now.muted .sys-ups-icon, .sys-ups-now.info .sys-ups-icon { background: var(--sunken); color: var(--muted); box-shadow: none; border: 1px solid var(--line); }
 .sys-ups-text { min-width: 0; }
 .sys-ups-text p { margin: .25rem 0 0; color: var(--text-2); }
@@ -285,7 +285,7 @@
 .sys-power-text p { margin: .15rem 0 0; }
 .sys-power-row button { min-width: 8.5rem; }
 .sys-about-hero { display: flex; gap: 1.1rem; align-items: center; }
-.sys-logo { width: 56px; height: 56px; flex: none; filter: drop-shadow(0 4px 12px rgb(79 94 232 / 30%)); }
+.sys-logo { width: 56px; height: 56px; flex: none; }
 .card.sys-about-hero h2 { margin: 0; display: flex; align-items: center; gap: .55rem; font-size: 1.25rem; }
 .sys-about-hero p { margin: .3rem 0 0; max-width: 46rem; }
 

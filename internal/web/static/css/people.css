@@ -6,13 +6,13 @@
 .pp-tabs a .ico { width: 16px; height: 16px; opacity: .85; }
 
 /* ---------- avatars: one colour per person ---------- */
-.pp-avatar { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 16%); text-shadow: 0 1px 1px rgb(0 0 0 / 12%); user-select: none; }
-.avatar.pp-hue-0 { background: linear-gradient(135deg, #5a6cf0 0%, #8352ea 100%); }
-.avatar.pp-hue-1 { background: linear-gradient(135deg, #22c3b0 0%, #0e7490 100%); }
-.avatar.pp-hue-2 { background: linear-gradient(135deg, #fb7185 0%, #c026d3 100%); }
-.avatar.pp-hue-3 { background: linear-gradient(135deg, #fbbf24 0%, #ea580c 100%); }
-.avatar.pp-hue-4 { background: linear-gradient(135deg, #4ade80 0%, #0f9f6e 100%); }
-.avatar.pp-hue-5 { background: linear-gradient(135deg, #38bdf8 0%, #4f46e5 100%); }
+.pp-avatar { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 16%); user-select: none; }
+.avatar.pp-hue-0 { background: var(--accent-soft); color: var(--accent); }
+.avatar.pp-hue-1 { background: var(--accent-soft); color: var(--accent); }
+.avatar.pp-hue-2 { background: var(--accent-soft); color: var(--accent); }
+.avatar.pp-hue-3 { background: var(--accent-soft); color: var(--accent); }
+.avatar.pp-hue-4 { background: var(--accent-soft); color: var(--accent); }
+.avatar.pp-hue-5 { background: var(--accent-soft); color: var(--accent); }
 .avatar.pp-avatar-xs { width: 22px; height: 22px; font-size: .58rem; letter-spacing: 0; }
 .avatar.pp-avatar-sm { width: 30px; height: 30px; font-size: .7rem; }
 .avatar.pp-avatar-md { width: 46px; height: 46px; font-size: 1rem; }
@@ -92,7 +92,7 @@ button.small.pp-danger-soft:hover { background: var(--bad-bg); border-color: var
 .pp-avatar-stack { display: flex; flex: none; }
 .pp-avatar-stack .pp-avatar { box-shadow: 0 0 0 2px var(--panel); }
 .pp-avatar-stack .pp-avatar + .pp-avatar { margin-left: -8px; }
-.avatar.pp-more { background: var(--sunken); color: var(--muted); text-shadow: none; }
+.avatar.pp-more { background: var(--sunken); color: var(--muted); }
 .pp-chips { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .4rem; }
 .pp-chip a { display: inline-flex; align-items: center; gap: .45rem; padding: .2rem .7rem .2rem .22rem; border: 1px solid var(--line); border-radius: 999px; background: var(--panel-2); color: var(--text); font-size: .86rem; font-weight: 560; transition: border-color .12s, background .12s; }
 .pp-chip a:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); text-decoration: none; }
@@ -101,9 +101,9 @@ button.small.pp-danger-soft:hover { background: var(--bad-bg); border-color: var
 /* ---------- person page ---------- */
 .pp-hero {
   position: relative; overflow: hidden; display: flex; align-items: center; gap: 1.35rem;
-  padding: 1.5rem 1.6rem; margin-bottom: 1.25rem; border-radius: 20px;
+  padding: 1.5rem 1.6rem; margin-bottom: 1.25rem; border-radius: 12px;
 }
-.pp-hero::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(36rem 11rem at 0% 0%, var(--accent-soft), transparent 70%); }
+.pp-hero::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: none; }
 .pp-hero > * { position: relative; z-index: 1; }
 .pp-hero-text { display: grid; gap: .3rem; min-width: 0; }
 .pp-hero h1, .pp-hero .pp-hero-name { margin: 0; font-size: 1.55rem; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere; }
@@ -199,9 +199,9 @@ label.pp-setting:has(input.pp-switch[type="checkbox"]:disabled) { cursor: defaul
 .pp-status-ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none; background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
 .pp-status-ico .ico { width: 20px; height: 20px; }
 .pp-status.ok { background: var(--ok-bg); border-color: var(--ok-line); }
-.pp-status.ok .pp-status-ico { color: #fff; background: linear-gradient(135deg, #2bbf73, #13854a); border-color: transparent; }
+.pp-status.ok .pp-status-ico { color: var(--ok); background: var(--ok-bg); border-color: var(--ok-line); }
 .pp-status.warn { background: var(--warn-bg); border-color: var(--warn-line); }
-.pp-status.warn .pp-status-ico { color: #fff; background: linear-gradient(135deg, #f3b04f, #d27c0e); border-color: transparent; }
+.pp-status.warn .pp-status-ico { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-line); }
 .pp-policy { margin-top: 1.25rem; padding-top: 1.1rem; border-top: 1px solid var(--line); }
 .pp-policy-foot { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: .6rem; flex-wrap: wrap; }
 .pp-policy-foot .hint { margin: 0; display: inline-flex; align-items: center; gap: .4rem; }

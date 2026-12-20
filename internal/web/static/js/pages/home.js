@@ -94,7 +94,7 @@ function sparkline(cls) {
   const W = 220; const H = 48;
   const id = `g${Math.random().toString(36).slice(2, 8)}`;
   const area = svg('path', { fill: `url(#${id})` });
-  const line = svg('path', { fill: 'none', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', class: 'spark-line' });
+  const line = svg('path', { fill: 'none', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', class: 'spark-line' });
   const grad = svg('linearGradient', { id, x1: '0', y1: '0', x2: '0', y2: '1' },
     svg('stop', { offset: '0', class: 'spark-stop-a' }), svg('stop', { offset: '1', class: 'spark-stop-b' }));
   const el = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', class: 'spark ' + (cls || ''), 'aria-hidden': 'true' },
