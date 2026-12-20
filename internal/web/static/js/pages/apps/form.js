@@ -39,10 +39,10 @@ export function fieldInput(f) {
   let input;
   switch (f.kind) {
     case 'toggle':
-      input = h('input', { ...attrs, type: 'checkbox', checked: !!f.default });
+      input = h('input', { ...attrs, type: 'checkbox', checked: !!f.default, disabled: f.immutable ? true : null });
       return wrap(f, h('label.check.apps-toggle', input, h('span', h('strong', f.label), f.help ? h('small.muted.apps-help', f.help) : null)));
     case 'select':
-      input = h('select', attrs, (f.options || []).map((o) =>
+      input = h('select', { ...attrs, disabled: f.immutable ? true : null }, (f.options || []).map((o) =>
         h('option', { value: JSON.stringify(o.value), selected: JSON.stringify(o.value) === JSON.stringify(f.default) }, o.label)));
       break;
     case 'number':
@@ -54,18 +54,24 @@ export function fieldInput(f) {
       input.value = Array.isArray(f.default) ? f.default.join('\n') : '';
       break;
     case 'password':
+      // f.set: an installed app's secret that has a value OpenHex does not show.
       input = h('input', { ...attrs, type: 'password', autocomplete: 'new-password', spellcheck: 'false',
-        placeholder: f.auto_secret ? 'Leave empty and OpenHex makes a strong one' : '',
-        required: f.required && !f.auto_secret ? true : null, maxlength: f.max_length ?? null });
+        placeholder: f.set ? 'Leave empty to keep the current one' : f.auto_secret ? 'Leave empty and OpenHex makes a strong one' : '',
+        required: f.required && !f.auto_secret && !f.set ? true : null, maxlength: f.max_length ?? null });
       break;
     default:
       input = h('input', { ...attrs, type: 'text', value: f.default ?? '', spellcheck: 'false',
         required: f.required ? true : null, maxlength: f.max_length ?? null });
   }
-  const label = f.label + (f.required || f.kind === 'select' ? '' : ' (optional)');
+  const label = f.label + (f.required || f.set || f.immutable || f.kind === 'select' ? '' : ' (optional)');
   let help = f.help || '';
-  if (f.kind === 'list') help = (help ? help + '\n' : '') + 'One per line.';
+  if (f.kind === 'list') help = (help ? help.replace(/[.\s]*$/, '. ') : '') + 'One per line.';
   if (f.filled && !help) help = 'Filled in by OpenHex.';
+  // An installed app's setting TrueNAS only takes at install time.
+  if (f.immutable) {
+    input.disabled = true;
+    help = 'Set when the app was installed. It cannot be changed now.';
+  }
   return wrap(f, field(label, input, help ? helpNodes(help) : null));
 }
 

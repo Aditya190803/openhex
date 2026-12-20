@@ -135,7 +135,7 @@ func PlainAlert(klass, text string) Wording {
 		return w
 	case strings.HasPrefix(k, "bootpool") || strings.Contains(lt, "boot pool"):
 		if p := firstMatch(rePercent, t); p != "" {
-			return Wording{Title: "The system disk (boot pool) is " + p + "% full.", Hint: "Remove old boot environments to free space.", Link: "/storage", Kind: "storage"}
+			return Wording{Title: "The system disk (boot pool) is " + p + "% full.", Hint: "Remove older TrueNAS versions you no longer need, in Settings, Updates.", Link: "/system/updates", Kind: "storage"}
 		}
 		return Wording{Title: "The system disk (boot pool) needs attention.", Link: "/storage", Kind: "storage"}
 	case k == "volumestatus" || rePoolSt.MatchString(t):

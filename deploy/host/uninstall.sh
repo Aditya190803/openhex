@@ -11,7 +11,8 @@
 # keeps working as before.
 #
 # Options:
-#     --keep-settings   keep /data/openhex/openhex.env (for a later reinstall)
+#     --keep-settings   keep /data/openhex/openhex.env and OpenHex's own HTTPS
+#                       certificate (for a later reinstall)
 set -eu
 
 OPENHEX_DIR=${OPENHEX_DIR:-/data/openhex}
@@ -59,8 +60,8 @@ systemctl reset-failed openhex.service >/dev/null 2>&1 || true
 rm -rf "$RUN_DIR" "$FALLBACK_DIR"
 if [ -d "$OPENHEX_DIR" ]; then
 	if [ -n "$keep" ] && [ -f "$OPENHEX_DIR/openhex.env" ]; then
-		find "$OPENHEX_DIR" -mindepth 1 ! -name openhex.env -exec rm -rf {} +
-		say "Removed $OPENHEX_DIR (kept openhex.env)"
+		find "$OPENHEX_DIR" -mindepth 1 -maxdepth 1 ! -name openhex.env ! -name tls -exec rm -rf {} +
+		say "Removed $OPENHEX_DIR (kept openhex.env and OpenHex's own certificate, if any)"
 	else
 		rm -rf "$OPENHEX_DIR"
 		say "Removed $OPENHEX_DIR"

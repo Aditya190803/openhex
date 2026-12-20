@@ -771,12 +771,70 @@ func TestBeABuddy(t *testing.T) {
 	if code, _ := status(app, "POST", "/api/backup/host/user", map[string]any{"pool": "tank", "username": "sam_backup", "public_key": "hello"}); code != 400 {
 		t.Errorf("bad key: %d", code)
 	}
-	// user.create belongs to the people feature's stand-in; accept success or a
-	// plain TrueNAS validation message.
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq sam@laptop"
+	// The person must say they trust the friend: the sign-in can run zfs as root.
+	if code, res := status(app, "POST", "/api/backup/host/user", map[string]any{"pool": "tank", "username": "sam_backup", "name": "Sam",
+		"public_key": key}); code != 400 || !strings.Contains(res["error"].(string), "trust") {
+		t.Errorf("untrusted buddy: %d %v", code, res)
+	}
 	code, res := status(app, "POST", "/api/backup/host/user", map[string]any{"pool": "tank", "username": "sam_backup", "name": "Sam",
-		"public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq sam@laptop"})
-	if code != 200 && (code != 400 || res["error"] == "") {
-		t.Errorf("buddy user: %d %v", code, res)
+		"public_key": key, "trusted": true})
+	if code != 200 {
+		t.Fatalf("buddy user: %d %v", code, res)
+	}
+	app.Fake.Mu.Lock()
+	u := app.Fake.UserEntry("sam_backup")
+	app.Fake.Mu.Unlock()
+	if u == nil {
+		t.Fatal("no buddy account")
+	}
+	sudo, _ := u["sudo_commands_nopasswd"].([]string)
+	if fmt.Sprint(sudo) != "[/usr/sbin/zfs]" || u["password_disabled"] != true || u["smb"] != false {
+		t.Errorf("buddy rights: sudo %v, password_disabled %v, smb %v", u["sudo_commands_nopasswd"], u["password_disabled"], u["smb"])
+	}
+	if k, _ := u["sshpubkey"].(*string); k == nil || *k != "restrict "+key {
+		t.Errorf("key not restricted: %v", u["sshpubkey"])
+	}
+	if u["home"] != "/mnt/tank/openhex-backups/sam_backup" || u["shell"] != "/usr/bin/bash" {
+		t.Errorf("home %v shell %v", u["home"], u["shell"])
+	}
+	app.Get("/api/backup/host", &host)
+	if b := host["buddies"].([]any); len(b) != 1 || b[0].(map[string]any)["name"] != "Sam" {
+		t.Errorf("buddies: %v", host["buddies"])
+	}
+	if code, _ := status(app, "POST", "/api/backup/host/user", map[string]any{"pool": "tank", "username": "sam_backup",
+		"public_key": key, "trusted": true}); code != 409 {
+		t.Errorf("same name twice: %d", code)
+	}
+}
+
+func TestBuddyPayloadHasNoMoreThanZFS(t *testing.T) {
+	p := backup.BuddyUserPayload("sam", "Sam", "tank/openhex-backups", "ssh-ed25519 AAAA x")
+	if fmt.Sprint(p["sudo_commands_nopasswd"]) != "[/usr/sbin/zfs]" || len(p["sudo_commands"].([]string)) != 0 {
+		t.Errorf("sudo: %v %v", p["sudo_commands_nopasswd"], p["sudo_commands"])
+	}
+	if p["password_disabled"] != true || p["ssh_password_enabled"] != false || p["smb"] != false || p["home_mode"] != "700" {
+		t.Errorf("payload: %v", p)
+	}
+	if !strings.HasPrefix(p["sshpubkey"].(string), "restrict ssh-ed25519 ") {
+		t.Errorf("key options: %v", p["sshpubkey"])
+	}
+}
+
+func TestBuddySSHMustReallyStart(t *testing.T) {
+	app := start(t)
+	// TrueNAS answers a failed silent start with a job result of false.
+	restore := backup.SetSSHStartResult("false")
+	defer restore()
+	code, res := status(app, "POST", "/api/backup/host/folder", map[string]any{"pool": "tank"})
+	if code != 502 || !strings.Contains(res["error"].(string), "SSH did not start") {
+		t.Errorf("failed start not reported: %d %v", code, res)
+	}
+	restore()
+	var out map[string]any
+	app.Post("/api/backup/host/folder", map[string]any{"pool": "tank"}, &out)
+	if out["ssh"].(map[string]any)["running"] != true {
+		t.Errorf("ssh: %v", out)
 	}
 }
 

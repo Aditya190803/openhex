@@ -29,6 +29,7 @@ func init() {
 	web.Handle("POST /api/storage/pools/{name}/spares", addSpare)
 	web.Handle("DELETE /api/storage/pools/{name}/spares/{disk}", removeSpare)
 	web.Handle("POST /api/storage/pools/{name}/export", exportPool)
+	web.Handle("POST /api/storage/pools/{name}/upgrade", upgradePool)
 	web.Handle("GET /api/storage/disks", listDisks)
 	web.Handle("GET /api/storage/disks/{name}", getDisk)
 	web.Handle("POST /api/storage/disks/{name}/wipe", wipeDisk)
@@ -44,7 +45,7 @@ func init() {
 // ---- helpers ----
 
 func loadState(c *web.Ctx) (*state, error) {
-	st := &state{temps: map[string]float64{}, now: time.Now(), bootDisks: map[string]bool{}, oldPools: map[string]string{}}
+	st := &state{temps: map[string]float64{}, now: time.Now(), bootDisks: map[string]bool{}}
 	if err := c.Call("pool.query", &st.pools); err != nil {
 		return nil, err
 	}
@@ -71,18 +72,11 @@ func loadState(c *web.Ctx) (*state, error) {
 			st.bootDisks[b] = true
 		}
 	}
-	// disk.details lists disks that still hold a disconnected pool under "used".
-	var used []struct {
-		Name     string  `json:"name"`
-		Exported *string `json:"exported_zpool"`
-	}
-	if c.Call("disk.details", &used, map[string]any{"type": "USED"}) == nil {
-		for _, d := range used {
-			if d.Exported != nil && *d.Exported != "" {
-				st.oldPools[d.Name] = *d.Exported
-			}
-		}
-	}
+	// Which free-looking disks still hold a disconnected pool comes from
+	// disk.details, which is slow on real hardware: read it only when a
+	// disk list needs it (see olddisks.go).
+	noteStorageChange(c)
+	st.loadOld = func() map[string]string { return oldPoolDisks(c) }
 	var dc struct {
 		Pool *string `json:"pool"`
 	}
@@ -204,7 +198,7 @@ func getPool(c *web.Ctx) (any, error) {
 		v.Schedule = &s
 	}
 	unused := st.unused()
-	return map[string]any{"pool": v, "unused": unused, "grow": growFor(st, *p, unused)}, nil
+	return map[string]any{"pool": v, "unused": unused, "grow": growFor(st, *p, unused), "upgrade": upgradeInfo(c, p.ID)}, nil
 }
 
 // schedules reads the automatic integrity checks, by pool name.
@@ -234,6 +228,9 @@ type createIn struct {
 	Name   string   `json:"name"`
 	Disks  []string `json:"disks"`
 	Layout string   `json:"layout"`
+	// Encryption, when set, encrypts the pool with a passphrase or a key
+	// the browser made (and had the person save) first. See encryption.go.
+	Encryption *NewSecret `json:"encryption"`
 }
 
 func createPool(c *web.Ctx) (any, error) {
@@ -244,6 +241,11 @@ func createPool(c *web.Ctx) (any, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	if msg := ValidatePoolName(in.Name); msg != "" {
 		return nil, web.Fail(http.StatusBadRequest, msg)
+	}
+	if in.Encryption != nil {
+		if msg := in.Encryption.Check(); msg != "" {
+			return nil, web.Fail(http.StatusBadRequest, msg)
+		}
 	}
 	st, err := loadState(c)
 	if err != nil {
@@ -270,7 +272,12 @@ func createPool(c *web.Ctx) (any, error) {
 	if len(opt.Spares) > 0 {
 		topo["spares"] = opt.Spares
 	}
-	return c.StartJob("pool.create", map[string]any{"name": in.Name, "encryption": false, "topology": topo})
+	args := map[string]any{"name": in.Name, "encryption": false, "topology": topo}
+	if in.Encryption != nil {
+		args["encryption"] = true
+		args["encryption_options"] = in.Encryption.Options()
+	}
+	return c.StartJob("pool.create", args)
 }
 
 // pickUnused checks that every named disk exists, is listed once and is free.

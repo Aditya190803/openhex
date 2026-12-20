@@ -204,6 +204,99 @@ for (let i = 0; i < 50; i++) {
 if (imm.resources.memory !== 2048 || imm.resources.cpus !== 4) fail('memory should be 2 GB now: ' + JSON.stringify(imm.resources));
 ok('Immich memory changed to 2 GB from its page');
 
+// 4f. Change a setting after install: the sheet is filled in with the
+// current settings; a port another app uses is pointed out; Save keeps it.
+el = await render('/apps/installed/jellyfin');
+button(el, 'Change settings').click();
+let edit = await until(() => dialog() && button(dialog(), 'Save') && dialog(), 'change settings sheet');
+if (!text(edit).includes('Use the graphics card') || !text(edit).includes('Processor and memory')) fail('the sheet should offer the key choices: ' + text(edit));
+const all = edit.querySelector('details.apps-all');
+if (!all) fail('the sheet should have All settings');
+all.open = true;
+const tz = edit.querySelector('[data-path="TZ"]');
+const port = edit.querySelector('[data-path="network.web_port.port_number"]');
+if (!tz || !port || !port.value) fail('All settings should hold the time zone and the port, filled in');
+const immPort = (await api('GET', '/api/apps/installed/immich')).app.ports[0];
+port.value = String(parseInt(immPort, 10));
+port.dispatchEvent(new window.Event('input', { bubbles: true }));
+if (!text(edit).includes('Another app uses port')) fail('a port another app uses should be pointed out: ' + text(edit));
+port.value = '31888';
+port.dispatchEvent(new window.Event('input', { bubbles: true }));
+tz.value = 'Europe/Berlin';
+tz.dispatchEvent(new window.Event('input', { bubbles: true }));
+button(edit, 'Save').click();
+await until(() => !dialog(), 'settings saved');
+let saved = null;
+for (let i = 0; i < 60; i++) {
+  saved = await api('GET', '/api/apps/installed/jellyfin/settings');
+  const f = saved.form.advanced.flatMap((g) => g.fields);
+  if (f.find((x) => x.path === 'TZ').default === 'Europe/Berlin' && f.find((x) => x.path === 'network.web_port.port_number').default === 31888) break;
+  if (i === 59) fail('the new time zone and port should be saved');
+  await sleep(200);
+}
+ok('Jellyfin settings changed after install (time zone and port)');
+
+// 4g. Give Jellyfin a shared folder from its page.
+await sleep(1500);
+el = await render('/apps/installed/jellyfin');
+button(el, 'Add folder').click();
+const addDlg = await until(() => dialog(), 'add folder dialog');
+const pick = addDlg.querySelector('select[name=folder]');
+if (!pick || ![...pick.options].some((o) => o.value === '/mnt/tank/Photos')) fail('the dialog should offer the Photos share: ' + text(addDlg));
+pick.value = '/mnt/tank/Photos';
+pick.dispatchEvent(new window.Event('change'));
+if (addDlg.querySelector('input[name=mount_path]').value !== '/media/Photos') fail('the place inside the app should follow the folder');
+button(addDlg, 'Add folder').click();
+for (let i = 0; i < 60; i++) {
+  const d = await api('GET', '/api/apps/installed/jellyfin');
+  if (d.folders.some((f) => f.extra && f.path === '/mnt/tank/Photos' && f.read_only)) break;
+  if (i === 59) fail('Photos should be given to Jellyfin, read only');
+  await sleep(200);
+}
+el = await render('/apps/installed/jellyfin');
+if (!text(el).includes('Shared folders it can see') || !el.querySelector('button[aria-label="Stop sharing Photos"]')) fail('the page should list Photos with a way to take it away: ' + text(el));
+ok('a shared folder added to Jellyfin after install');
+
+// 4h. Logs: the Logs tab shows the app's log lines.
+el = await render('/apps/installed/jellyfin?tab=logs');
+await until(() => el.querySelectorAll('.apps-logline').length > 5, 'log lines');
+if (!text(el).includes('Starting jellyfin') || !el.querySelector('.apps-logs-follow input:checked')) fail('the log should start with the app starting, following: ' + text(el));
+const firstCount = el.querySelectorAll('.apps-logline').length;
+await until(() => el.querySelectorAll('.apps-logline').length > firstCount, 'new log lines while following', 10000);
+ok('Jellyfin logs shown and followed');
+
+// 4i. Update to the latest version with its release notes, then go back.
+const sync = await api('GET', '/api/apps/catalog/syncthing');
+const vparts = sync.app.package_version.split('.');
+vparts[vparts.length - 1] = String(Number(vparts[vparts.length - 1]) - 1);
+const older = vparts.join('.');
+await waitJob(await api('POST', '/api/apps/install', { catalog_app: 'syncthing', app_name: 'syncthing', version: older }));
+await sleep(2800);
+el = await render('/apps/installed/syncthing');
+el.querySelector('button[aria-label="Update Syncthing"]').click();
+const upd = await until(() => dialog() && button(dialog(), 'Update') && dialog(), 'update dialog');
+if (!text(upd).includes('What is new') || !text(upd).includes('to version')) fail('the update dialog should show the version and its notes: ' + text(upd));
+button(upd, 'Update').click();
+for (let i = 0; i < 60; i++) {
+  const v = await api('GET', '/api/apps/installed/syncthing/versions');
+  if (v.current.package === sync.app.package_version) break;
+  if (i === 59) fail('syncthing should be updated');
+  await sleep(200);
+}
+await sleep(2800);
+el = await render('/apps/installed/syncthing');
+el.querySelector('button[aria-label="Go back to an earlier version"]').click();
+const rb = await until(() => dialog() && button(dialog(), 'Go back') && dialog(), 'go back dialog');
+if (!text(rb).includes(older)) fail('the dialog should name the version it goes back to: ' + text(rb));
+button(rb, 'Go back').click();
+for (let i = 0; i < 60; i++) {
+  const v = await api('GET', '/api/apps/installed/syncthing/versions');
+  if (v.current.package === older) break;
+  if (i === 59) fail('syncthing should be back on ' + older);
+  await sleep(200);
+}
+ok('Syncthing updated with its release notes, then rolled back');
+
 // 5. Installed page and overview.
 el = await render('/apps/installed/jellyfin');
 if (!text(el).includes('Jellyfin') || !button(el, 'Remove')) fail('installed page incomplete');

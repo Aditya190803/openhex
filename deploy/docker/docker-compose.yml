@@ -1,39 +1,49 @@
 # OpenHex on any Docker host.
 #
 #   cd deploy/docker
-#   OPENHEX_TRUENAS_URL=192.168.1.10 OPENHEX_TRUENAS_FINGERPRINT=<sha256> docker compose up -d --build
+#   OPENHEX_TRUENAS_URL=192.168.1.10 OPENHEX_TRUENAS_FINGERPRINT=<sha256> docker compose up -d
 #
-# Then open http://<this host>:8080 and sign in with your TrueNAS account.
+# Then open https://<this host>:8080 and sign in with your TrueNAS account.
+# OpenHex makes its own self-signed certificate on first start: the browser
+# warns once; compare the fingerprint it shows with the one in
+# `docker compose logs openhex` (also in Settings > About) before you continue.
+# http://<this host>:8080 redirects to https://.
 #
 # Get the fingerprint of TrueNAS's certificate (and compare it with what the
 # TrueNAS console shows before you trust it):
 #
-#   OPENHEX_TRUENAS_URL=192.168.1.10 docker compose run --rm --build openhex --show-fingerprint
+#   OPENHEX_TRUENAS_URL=192.168.1.10 docker compose run --rm openhex --show-fingerprint
 #
-# No image is published yet, so this file builds one from the source in this
-# repository. Once ghcr.io/aditya190803/openhex is published you can delete the
-# "build" section and use "image: ghcr.io/aditya190803/openhex:latest".
+# To build the image from this repository instead of pulling the published
+# one, run `docker compose up -d --build` (the build section below is used).
 services:
   openhex:
+    image: ghcr.io/aditya190803/openhex:${OPENHEX_VERSION:-latest}
     build:
       context: ../..
       args:
         VERSION: ${OPENHEX_VERSION:-dev}
-    image: openhex:local
     container_name: openhex
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "8080:8080" # HTTPS (and a redirect for http://)
     environment:
       # TrueNAS address: an IP, a host name, or a full wss://host/api/current URL.
       OPENHEX_TRUENAS_URL: ${OPENHEX_TRUENAS_URL:?set OPENHEX_TRUENAS_URL to your TrueNAS address}
       # SHA-256 fingerprint of TrueNAS's self-signed certificate (colons optional).
       OPENHEX_TRUENAS_FINGERPRINT: ${OPENHEX_TRUENAS_FINGERPRINT:-}
-      # Set to 1 only when a reverse proxy serves OpenHex over HTTPS.
-      OPENHEX_SECURE_COOKIES: ${OPENHEX_SECURE_COOKIES:-}
-    # OpenHex keeps nothing on disk, so the container can be locked down.
+      # Your own certificate instead of the self-signed one: mount the files
+      # and name them here.
+      OPENHEX_TLS_CERT: ${OPENHEX_TLS_CERT:-}
+      OPENHEX_TLS_KEY: ${OPENHEX_TLS_KEY:-}
+    volumes:
+      # OpenHex's self-signed certificate (nothing else is kept).
+      - openhex-state:/data
     read_only: true
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
+
+volumes:
+  openhex-state:

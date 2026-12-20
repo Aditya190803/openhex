@@ -184,15 +184,20 @@ func (s *Server) DatasetEntry(d *Dataset) map[string]any {
 		avail = d.Quota - d.Used
 	}
 	name := d.ID[strings.LastIndex(d.ID, "/")+1:]
-	return map[string]any{
+	row := map[string]any{
 		"id": d.ID, "name": d.ID, "pool": d.Pool, "type": "FILESYSTEM", "mountpoint": "/mnt/" + d.ID,
-		"encrypted": false, "children": []any{},
+		"children":   []any{},
 		"used":       map[string]any{"parsed": d.Used, "value": humanBytes(d.Used)},
 		"available":  map[string]any{"parsed": avail, "value": humanBytes(avail)},
 		"quota":      map[string]any{"parsed": d.Quota, "value": humanBytes(d.Quota)},
 		"comments":   map[string]any{"value": d.Comments, "parsed": d.Comments},
 		"share_type": d.ShareType, "short_name": name,
 	}
+	// Encryption (crypt.go): encrypted, encryption_root, key_loaded, locked, key_format.
+	for k, v := range s.cryptFields(d.ID) {
+		row[k] = v
+	}
+	return row
 }
 
 func humanBytes(n int64) string {
@@ -211,8 +216,10 @@ var poolNameRE = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.:-]*$`)
 var datasetPartRE = regexp.MustCompile(`^[a-zA-Z0-9_.: -]+$`)
 
 type poolCreateArgs struct {
-	Name     string `json:"name"`
-	Topology struct {
+	Name              string       `json:"name"`
+	Encryption        bool         `json:"encryption"`
+	EncryptionOptions cryptOptions `json:"encryption_options"`
+	Topology          struct {
 		Data   []Vdev   `json:"data"`
 		Spares []string `json:"spares"`
 	} `json:"topology"`
@@ -244,6 +251,13 @@ func init() {
 		}
 		if len(a.Topology.Data) == 0 {
 			return nil, Errorf("pool_create.topology.data: At least one data vdev is required")
+		}
+		var enc *CryptRoot
+		if a.Encryption {
+			var err error
+			if enc, err = newCryptRoot("pool_create", a.EncryptionOptions); err != nil {
+				return nil, err
+			}
 		}
 		seen := map[string]bool{}
 		typ := a.Topology.Data[0].Type
@@ -281,6 +295,10 @@ func init() {
 				s.FindDisk(n).Pool = &pl.Name
 			}
 			s.Datasets = append(s.Datasets, &Dataset{ID: name, Pool: name, ShareType: "GENERIC", Used: 1 << 20})
+			s.forgetCrypt(name)
+			if enc != nil {
+				s.crypt().Roots[name] = enc
+			}
 			s.ClearAlert("NoPools")
 			return s.PoolEntry(pl), nil
 		}), nil
@@ -305,6 +323,10 @@ func init() {
 			ShareType string `json:"share_type"`
 			Quota     int64  `json:"quota"`
 			Comments  string `json:"comments"`
+			// Encryption: a new encryption root, or (by default) the parent's.
+			Encryption        bool         `json:"encryption"`
+			InheritEncryption *bool        `json:"inherit_encryption"`
+			EncryptionOptions cryptOptions `json:"encryption_options"`
 		}
 		if err := Arg(p, 0, &a); err != nil {
 			return nil, err
@@ -323,12 +345,37 @@ func init() {
 		if s.FindDataset(a.Name) != nil {
 			return nil, Errorf("pool_dataset_create.name: %s already exists", a.Name)
 		}
+		if s.DatasetLocked(parent) {
+			return nil, Errorf("pool_dataset_create.name: %s is locked", parent)
+		}
+		var enc *CryptRoot
+		inherit := a.InheritEncryption == nil || *a.InheritEncryption
+		if a.Encryption && inherit {
+			return nil, Errorf("pool_dataset_create.inherit_encryption: Must be disabled when encryption is enabled.")
+		}
+		if a.Encryption {
+			var err error
+			if enc, err = newCryptRoot("pool_dataset_create", a.EncryptionOptions); err != nil {
+				return nil, err
+			}
+			if pr, _ := s.CryptRootOf(parent); pr != "" && enc.Format == "HEX" && s.crypt().Roots[pr].Format == "PASSPHRASE" {
+				return nil, Errorf("pool_dataset_create.encryption: Passphrase encrypted datasets cannot have children encrypted with a key.")
+			}
+		} else if !inherit {
+			if pr, _ := s.CryptRootOf(parent); pr != "" {
+				return nil, Errorf("pool_dataset_create.encryption: Cannot create an unencrypted dataset within an encrypted dataset (%s).", pr)
+			}
+		}
 		if a.ShareType == "" {
 			a.ShareType = "GENERIC"
 		}
 		d := &Dataset{ID: a.Name, Pool: strings.SplitN(a.Name, "/", 2)[0], ShareType: a.ShareType, Quota: a.Quota,
 			Comments: a.Comments, Used: 128 << 10, Props: map[string]string{}}
 		s.Datasets = append(s.Datasets, d)
+		s.forgetCrypt(a.Name)
+		if enc != nil {
+			s.crypt().Roots[a.Name] = enc
+		}
 		return s.DatasetEntry(d), nil
 	})
 
@@ -376,6 +423,7 @@ func init() {
 			}
 		}
 		s.Datasets = keep
+		s.forgetCrypt(id)
 		return true, nil
 	})
 

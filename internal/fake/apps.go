@@ -35,6 +35,10 @@ type FakeApp struct {
 	Notes        string
 	// Crash makes the app crash once it has deployed (for tests and the demo).
 	Crash bool
+	// History lists the versions it ran before an upgrade, oldest first:
+	// what app.rollback_versions offers (TrueNAS keeps each version's
+	// folder until a rollback cleans out the newer ones).
+	History []string
 }
 
 type catalogDetail struct {
@@ -216,7 +220,7 @@ func appDetails(train, name string) (map[string]any, error) {
 		meta["host_mounts"] = []any{}
 	}
 	meta["version"] = latest
-	schema = withResources(schema, title)
+	schema = withResources(schema, name, title)
 	var schemaObj map[string]any
 	_ = json.Unmarshal(schema, &schemaObj)
 	version := func(v, h string) map[string]any {
@@ -504,7 +508,7 @@ func (s *Server) appEntry(a *FakeApp, hostIP string, withConfig bool) map[string
 			if i == 0 {
 				cv = vols
 			}
-			containers = append(containers, map[string]any{"id": fmt.Sprintf("%x", len(a.Name)*7919+i*104729+0xabc000), "service_name": svc,
+			containers = append(containers, map[string]any{"id": containerID(a, i), "service_name": svc,
 				"image": img, "port_config": pc, "state": st, "volume_mounts": cv})
 		}
 		for _, im := range imgs {
@@ -533,6 +537,11 @@ func (s *Server) appEntry(a *FakeApp, hostIP string, withConfig bool) map[string
 		e["config"] = a.Values
 	}
 	return e
+}
+
+// containerID is the id of an app's i-th container.
+func containerID(a *FakeApp, i int) string {
+	return fmt.Sprintf("%x", len(a.Name)*7919+i*104729+0xabc000)
 }
 
 func versionLess(a, b string) bool {
@@ -753,6 +762,7 @@ func init() {
 		extra, _ := opts["extra"].(map[string]any)
 		host, _ := extra["host_ip"].(string)
 		withCfg, _ := extra["retrieve_config"].(bool)
+		withSchema, _ := extra["include_app_schema"].(bool)
 		rows := []map[string]any{}
 		names := []string{}
 		for n := range s.Installed() {
@@ -760,7 +770,11 @@ func init() {
 		}
 		sort.Strings(names)
 		for _, n := range names {
-			rows = append(rows, s.appEntry(s.Installed()[n], host, withCfg))
+			e := s.appEntry(s.Installed()[n], host, withCfg)
+			if withSchema {
+				e["version_details"] = versionDetails(s.Installed()[n])
+			}
+			rows = append(rows, e)
 		}
 		if opts != nil {
 			delete(opts, "extra")
@@ -942,9 +956,20 @@ func init() {
 					return nil, err
 				}
 			}
+			if err := s.checkImmutable(a, merged); err != nil {
+				return nil, err
+			}
+			if p := toInt(lookupMap(merged, "network.web_port.port_number")); p > 0 {
+				for _, other := range s.Installed() {
+					if other != a && other.webPort() == p {
+						return nil, Errorf("app_update.values.network.web_port.port_number: The port %d is already in use by %s", p, other.Name)
+					}
+				}
+			}
 			a.Values = merged
-			if _, ok := u.Values["resources"]; ok && a.State == "RUNNING" {
-				// New limits recreate the app's containers.
+			if a.State == "RUNNING" || a.State == "CRASHED" {
+				// TrueNAS recreates the containers with the new settings
+				// (compose up --force-recreate) unless the app is stopped.
 				a.State, a.DeployUntil = "DEPLOYING", time.Now().Add(s.deployDelay())
 			}
 			return s.appEntry(a, "", false), nil
@@ -996,7 +1021,7 @@ func init() {
 		lh, _ := e["latest_human_version"].(string)
 		return map[string]any{"latest_version": lv, "latest_human_version": lh, "upgrade_version": lv,
 			"upgrade_human_version": lh, "available_versions_for_upgrade": []any{map[string]any{"version": lv, "human_version": lh}},
-			"changelog": nil}, nil
+			"changelog": changelogFor(a.CatalogApp, lh)}, nil
 	})
 	Register("app.upgrade", func(s *Server, _ *Session, p []json.RawMessage) (any, error) {
 		var name string
@@ -1021,6 +1046,7 @@ func init() {
 			if !versionLess(a.Version, lv) {
 				return nil, Errorf("No upgrade available for %s", name)
 			}
+			a.History = append(a.History, a.Version)
 			a.Version = lv
 			a.HumanVersion, _ = e["latest_human_version"].(string)
 			if a.Meta != nil {

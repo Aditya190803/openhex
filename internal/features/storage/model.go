@@ -283,7 +283,20 @@ type state struct {
 	// bootDisks are the disks TrueNAS starts from (boot.get_disks).
 	bootDisks map[string]bool
 	// oldPools maps a disk to a disconnected (exported) pool still on it.
+	// When nil, loadOld fills it the first time a disk list needs it.
 	oldPools map[string]string
+	loadOld  func() map[string]string
+}
+
+// oldPool names the disconnected pool still on a disk, or "".
+func (st *state) oldPool(disk string) string {
+	if st.oldPools == nil {
+		st.oldPools = map[string]string{}
+		if st.loadOld != nil {
+			st.oldPools = st.loadOld()
+		}
+	}
+	return st.oldPools[disk]
 }
 
 func (st *state) disk(name string) *tnDisk {
@@ -535,7 +548,7 @@ func (st *state) diskViews() []DiskView {
 		} else if d.Pool != nil && *d.Pool != "" {
 			v.Pool, v.Role = *d.Pool, "data"
 			facts.InPool = true
-		} else if old := st.oldPools[d.Name]; old != "" {
+		} else if old := st.oldPool(d.Name); old != "" {
 			// TrueNAS counts it as in use: importing that pool would need it.
 			v.Role, v.OldPool = "old", old
 		} else {

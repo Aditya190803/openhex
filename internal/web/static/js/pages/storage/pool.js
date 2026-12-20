@@ -7,13 +7,14 @@ import {
   diskLink, canFailText, poolLine, stateWord, addUp, dayNames,
 } from './common.js';
 import { replaceDialog, growDialog, spareDialog, scheduleDialog } from './dialogs.js';
+import { encryptionFor } from './encryption.js';
 
 const enc = encodeURIComponent;
 
 export async function renderPool(el, ctx, name) {
-  const data = await get(`/api/storage/pools/${enc(name)}`);
-  const p = data.pool;
   const refresh = () => renderPool(el, ctx, name);
+  const [data, crypt] = await Promise.all([get(`/api/storage/pools/${enc(name)}`), encryptionFor(name, refresh)]);
+  const p = data.pool;
   const failing = p.groups.flatMap((g) => g.disks).filter((m) => m.verdict.replace);
 
   const head = pageHead({
@@ -24,15 +25,18 @@ export async function renderPool(el, ctx, name) {
     actions: [
       h('button', { type: 'button', onclick: action(() => spareDialog(p, refresh)) }, 'Add a spare'),
       // A disk to replace is the one thing to do first; then adding space is a normal button.
-      h('button' + (failing.length ? '' : '.primary'), { type: 'button', onclick: action(() => growDialog(p, refresh)) }, 'Add space')],
+      // While the pool is locked, Unlock in the notice is the primary action.
+      h('button' + (failing.length || crypt.notice ? '' : '.primary'), { type: 'button', onclick: action(() => growDialog(p, refresh)) }, 'Add space')],
   });
 
   // Problems first, each with its fix.
   const problems = [
+    crypt.notice,
     ...failing.map((m) => notice('bad',
       [h('strong', `Disk ${m.disk || '(missing)'} should be replaced.`), m.verdict.reasons.length ? h('p', m.verdict.reasons[0]) : null],
       h('button.primary', { type: 'button', onclick: action(() => replaceDialog(p, m, refresh)) }, 'Replace it'))),
     p.health.level !== 'good' && !failing.length ? reasons(p.health) : null,
+    data.upgrade && data.upgrade.available ? upgradeNotice(p, refresh) : null,
   ].filter(Boolean);
 
   const free = addUp([p.used, p.free], p.size)[1];
@@ -88,6 +92,8 @@ export async function renderPool(el, ctx, name) {
       ['ZFS status', h('span', h('code', p.status + (p.detail ? ` (${p.detail})` : '')))],
       ['Layout', h('span.st-codes', p.groups.map((g) => h('code', `${g.role} ${g.type} (${g.name})`)))],
       ['Disks', String(p.disk_count)],
+      ['Encryption', crypt.encrypted ? 'On (AES-256-GCM)' : 'Off'],
+      ['ZFS features', data.upgrade && data.upgrade.available ? 'Newer features available' : 'Up to date'],
     ]));
 
   const dangerRow = (title, text, btn) => h('li.st-danger-row',
@@ -112,7 +118,26 @@ export async function renderPool(el, ctx, name) {
         go('/storage');
       }) }, 'Delete pool'))));
 
-  mount(el, head, h('div.st-page', problems, h('div.grid.stretch', space, check), groups, tech, danger));
+  mount(el, head, h('div.st-page', problems, h('div.grid.stretch', space, check), groups, crypt.card, tech, danger));
+}
+
+// After a TrueNAS update ZFS can offer features the pool does not use yet.
+// Turning them on cannot be undone, so the pool name is typed to confirm.
+function upgradeNotice(p, refresh) {
+  return notice('info',
+    [h('strong', 'This pool can use newer storage features.'),
+      h('p', 'The last TrueNAS update brought ZFS features this pool does not use yet. Nothing is wrong, and your files are fine either way.')],
+    h('button.sm', { type: 'button', onclick: action(async () => {
+      const ok = await confirmDialog({
+        title: `Upgrade ${p.name}?`,
+        text: 'Turns on every new feature. Your files stay where they are and the pool keeps working while it happens. This is one-way: afterwards, older TrueNAS versions can no longer open this pool, so going back to an older version from Settings, Updates will not be able to use it.',
+        confirm: 'Upgrade pool', typeToConfirm: p.name,
+      });
+      if (!ok) return;
+      await post(`/api/storage/pools/${enc(p.name)}/upgrade`, { confirm: p.name });
+      toast(`${p.name} now uses every feature of this TrueNAS version.`);
+      refresh();
+    }) }, 'Upgrade pool'));
 }
 
 // "RAIDZ1 with 4 disks, plus 1 spare" for the Space card.

@@ -2,6 +2,7 @@ package people_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -445,9 +446,21 @@ func TestMyPassword(t *testing.T) {
 	if msg := errOf(b, "POST", "/api/people/me/password", map[string]any{"current": "wrong", "new": "sunny-garden-55"}, 400); !strings.Contains(msg, "current password") {
 		t.Fatalf("wrong current: %q", msg)
 	}
+	// Jamie is also signed in on another browser; changing the password
+	// signs that one out but keeps this one.
+	other, code, _ := signIn(a, "jamie", "demo-jamie")
+	if code != 200 || other.Do("GET", "/api/people/me", nil, nil) != 200 {
+		t.Fatal("second jamie session")
+	}
 	b.Post("/api/people/me/password", map[string]any{"current": "demo-jamie", "new": "sunny-garden-55"}, nil)
 	if _, code, _ := signIn(a, "jamie", "sunny-garden-55"); code != 200 {
 		t.Fatal("new password refused")
+	}
+	if code := other.Do("GET", "/api/people/me", nil, nil); code != 401 {
+		t.Errorf("the other session should be signed out after a password change: %d", code)
+	}
+	if code := b.Do("GET", "/api/people/me", nil, nil); code != 200 {
+		t.Errorf("the session that changed the password should stay: %d", code)
 	}
 	a.Post("/api/people/me/password", map[string]any{"current": "demo", "new": "admin-pass-better-1"}, nil)
 	if _, code, _ := signIn(a, "truenas_admin", "admin-pass-better-1"); code != 200 {
@@ -478,19 +491,48 @@ func TestTwoFactor(t *testing.T) {
 		Digits   int    `json:"digits"`
 		Interval int    `json:"interval"`
 	}
-	a.Post("/api/people/me/twofactor/start", nil, &st)
+	// Starting needs the current password.
+	errOf(a, "POST", "/api/people/me/twofactor/start", nil, 400)
+	if msg := errOf(a, "POST", "/api/people/me/twofactor/start", map[string]any{"password": "wrong"}, 400); !strings.Contains(msg, "current password") {
+		t.Fatalf("wrong password: %q", msg)
+	}
+	if fakeSecret(a, "truenas_admin") != "" {
+		t.Fatal("a refused start must not change the secret")
+	}
+	// Cancelling a setup on an account that had none turns it off again.
+	a.Post("/api/people/me/twofactor/start", map[string]any{"password": "demo"}, &st)
+	var cancel map[string]any
+	a.Post("/api/people/me/twofactor/cancel", nil, &cancel)
+	if cancel["off"] != true || fakeSecret(a, "truenas_admin") != "" {
+		t.Fatalf("cancel: %v", cancel)
+	}
+	errOf(a, "POST", "/api/people/me/twofactor/verify", map[string]any{"code": "123456"}, 400) // nothing started
+
+	a.Post("/api/people/me/twofactor/start", map[string]any{"password": "demo"}, &st)
 	if !strings.HasPrefix(st.URI, "otpauth://totp/") || len(st.Secret) < 16 || st.Digits != 6 || st.Interval != 30 {
 		t.Fatalf("start: %+v", st)
 	}
-	errOf(a, "POST", "/api/people/me/twofactor/verify", map[string]any{"secret": st.Secret, "code": "000000", "digits": 6, "interval": 30}, 400)
+	if fakeSecret(a, "truenas_admin") != st.Secret {
+		t.Fatal("start should hand back TrueNAS's own secret")
+	}
+	errOf(a, "POST", "/api/people/me/twofactor/verify", map[string]any{"code": "000000"}, 400)
+	// A code for a secret the browser made up is not accepted: the check
+	// uses the secret TrueNAS handed this session.
+	mine := "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+	other, _ := people.TOTP(mine, 6, 30, time.Now())
+	errOf(a, "POST", "/api/people/me/twofactor/verify", map[string]any{"secret": mine, "code": other, "digits": 6, "interval": 30}, 400)
+	// Another browser of the same person cannot finish this setup.
+	b2, _, _ := signIn(a, "truenas_admin", "demo")
 	code, _ := people.TOTP(st.Secret, 6, 30, time.Now())
+	errOf(b2, "POST", "/api/people/me/twofactor/verify", map[string]any{"code": code}, 400)
 	var v struct {
 		NASRequires *bool `json:"nas_requires"`
 	}
-	a.Post("/api/people/me/twofactor/verify", map[string]any{"secret": st.Secret, "code": code, "digits": 6, "interval": 30, "require": true}, &v)
+	a.Post("/api/people/me/twofactor/verify", map[string]any{"code": code, "require": true}, &v)
 	if v.NASRequires == nil || !*v.NASRequires {
 		t.Fatalf("verify: %+v", v)
 	}
+	errOf(a, "POST", "/api/people/me/twofactor/verify", map[string]any{"code": code}, 400) // used up
 	a.Get("/api/people/me", &me)
 	if !me.TwoFactor.Configured || !*me.TwoFactor.NASRequires {
 		t.Fatalf("after setup: %+v", me)
@@ -510,6 +552,14 @@ func TestTwoFactor(t *testing.T) {
 	if s := c.Do("POST", "/api/login/otp", map[string]string{"code": code}, nil); s != 200 {
 		t.Fatalf("otp sign-in: %d", s)
 	}
+	// Setting up a new phone now also needs the current code.
+	if msg := errOf(c, "POST", "/api/people/me/twofactor/start", map[string]any{"password": "demo"}, 400); !strings.Contains(msg, "code") {
+		t.Fatalf("new phone without code: %q", msg)
+	}
+	errOf(c, "POST", "/api/people/me/twofactor/start", map[string]any{"password": "demo", "code": "000000"}, 400)
+	if fakeSecret(a, "truenas_admin") != st.Secret {
+		t.Fatal("a refused start changed the secret")
+	}
 	// Other people without it still sign in with a password only.
 	if _, status, out := signIn(a, "jamie", "demo-jamie"); status != 200 || out["otp_required"] == true {
 		t.Fatalf("jamie: %d %v", status, out)
@@ -519,15 +569,41 @@ func TestTwoFactor(t *testing.T) {
 	errOf(b, "DELETE", "/api/people/me/twofactor", nil, 403)
 	errOf(b, "PUT", "/api/people/twofactor-policy", map[string]any{"enabled": false}, 403)
 
-	a.Put("/api/people/twofactor-policy", map[string]any{"enabled": false}, nil)
-	if _, status, out := signIn(a, "truenas_admin", "demo"); status != 200 || out["otp_required"] == true {
-		t.Fatalf("policy off: %d %v", status, out)
-	}
-	a.Delete("/api/people/me/twofactor", nil, nil)
+	// Turning it off needs the password and the current code.
+	errOf(a, "DELETE", "/api/people/me/twofactor", nil, 400)
+	errOf(a, "DELETE", "/api/people/me/twofactor", map[string]any{"password": "demo"}, 400)
+	code, _ = people.TOTP(st.Secret, 6, 30, time.Now())
+	a.Delete("/api/people/me/twofactor", map[string]any{"password": "demo", "code": code}, nil)
 	a.Get("/api/people/me", &me)
 	if me.TwoFactor.Configured {
 		t.Fatal("still configured")
 	}
+	a.Put("/api/people/twofactor-policy", map[string]any{"enabled": false}, nil)
+	if _, status, out := signIn(a, "truenas_admin", "demo"); status != 200 || out["otp_required"] == true {
+		t.Fatalf("policy off: %d %v", status, out)
+	}
+}
+
+// fakeSecret is the two-step secret the stand-in TrueNAS holds for a user.
+func fakeSecret(a *testkit.App, user string) string {
+	a.Fake.Mu.Lock()
+	defer a.Fake.Mu.Unlock()
+	return people.SecretFromURI(fmt.Sprint(a.Fake.UserTwoFactorURI(user)))
+}
+
+// TestPasswordGuessesAreSlowed runs last: it leaves the shared limiter
+// refusing this address for a while.
+func TestPasswordGuessesAreSlowed(t *testing.T) {
+	a := testkit.Start(t)
+	b, code, _ := signIn(a, "jamie", "demo-jamie")
+	if code != 200 {
+		t.Fatal("jamie sign-in")
+	}
+	for i := 0; i < 5; i++ {
+		errOf(b, "POST", "/api/people/me/password", map[string]any{"current": "guess-" + itoa(i), "new": "sunny-garden-55"}, 400)
+	}
+	errOf(b, "POST", "/api/people/me/password", map[string]any{"current": "demo-jamie", "new": "sunny-garden-55"}, 429)
+	errOf(b, "POST", "/api/people/me/twofactor/start", map[string]any{"password": "demo-jamie"}, 429)
 }
 
 func itoa(i int) string { b, _ := json.Marshal(i); return string(b) }

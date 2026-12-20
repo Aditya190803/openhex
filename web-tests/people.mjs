@@ -171,6 +171,13 @@ if (!el.textContent.includes('Change your password') || !el.textContent.includes
 button(el, 'Set up two-step sign-in').click();
 dlg = await openDialog('Set up two-step sign-in');
 button(dlg, 'Continue').click();
+await until(() => toastText().includes('Enter your current password'), 'password needed');
+type(dlg.querySelector('input[name="current-password"]'), 'not-my-password');
+button(dlg, 'Continue').click();
+await until(() => toastText().includes('current password is not right'), 'wrong password message');
+if (!dlg.open) fail('the dialog should stay open after a wrong password');
+type(dlg.querySelector('input[name="current-password"]'), 'demo');
+button(dlg, 'Continue').click();
 dlg = await openDialog('Add OpenHex to your authenticator app');
 const secret = dlg.querySelector('.pp-secret code').textContent;
 if (!/^[A-Z2-7 ]{20,}$/.test(secret)) fail('secret not shown as text: ' + secret);
@@ -180,7 +187,7 @@ button(dlg, 'Check code and finish').click();
 await until(() => toastText().includes('did not match'), 'wrong code message');
 button(dlg, 'Cancel').click();
 await until(() => toastText().includes('Setup was cancelled'), 'cancel message');
-ok('two-step setup shows the key and link, rejects a wrong code and can be cancelled');
+ok('two-step setup asks for the password, shows the key and link, rejects a wrong code and can be cancelled');
 
 await sleep(200);
 if (errors.length) { for (const e of errors) console.error(e); fail('errors were thrown'); }

@@ -1,5 +1,5 @@
 // /backup/host: be someone's buddy. Keep a friend's backups on this NAS.
-import { h, mount, get, post, toast, action, field, bytes, pill, empty, card, list } from '../../ui.js';
+import { h, mount, get, post, toast, action, field, bytes, pill, empty, card, list, notice } from '../../ui.js';
 import { head, needPool, infoRow } from './common.js';
 
 // A numbered step (a real sequence): a card whose title carries the number.
@@ -30,14 +30,20 @@ export async function renderHost(el, ctx) {
     }) }, ready ? 'Add on this pool too' : 'Make room')));
 
   const userForm = h('form.bk-form', { autocomplete: 'off' },
+    h('div.bk-trust-note', notice('warn', 'To save backups, their NAS runs storage commands here as an administrator. TrueNAS has no narrower way to receive them, so whoever has their key could change or delete anything on this NAS’s pools. Only do this for someone you would trust with this NAS.')),
     h('div.bk-grid2',
       field('Their name', h('input', { name: 'name', placeholder: 'Sam' })),
       field('Username for them', h('input', { name: 'username', placeholder: 'sam_backup', autocapitalize: 'off' }), 'Lower case letters, digits, - and _.')),
     field('Their key', h('textarea.bk-key', { name: 'public_key', rows: 3, placeholder: 'ssh-ed25519 AAAA… their-nas' }),
-      'In their OpenHex: Backups, then Buddy backup, then Pair using a key. The key is one line and safe to share.'));
+      'In their OpenHex: Backups, then Buddy backup, then Pair using a key. The key is one line and safe to share.'),
+    h('label.check.bk-trust', h('input', { type: 'checkbox', name: 'trusted' }),
+      h('span', h('strong', 'I trust them with everything on this NAS'), h('br'),
+        h('span.muted', 'Their key can change or delete anything on this NAS’s pools.'))));
   const makeUser = h('button' + (ready ? '.primary' : ''), { type: 'button', disabled: !ready, onclick: action(async () => {
     const v = (n) => userForm.querySelector(`[name=${n}]`).value.trim();
-    const r = await post('/api/backup/host/user', { pool: data.receiving[0] ? data.receiving[0].id.split('/')[0] : poolSel.value, name: v('name'), username: v('username'), public_key: v('public_key') });
+    const trusted = userForm.querySelector('[name=trusted]').checked;
+    if (!trusted) { toast('Tick that you trust your buddy with this NAS first.', 'error'); return; }
+    const r = await post('/api/backup/host/user', { pool: data.receiving[0] ? data.receiving[0].id.split('/')[0] : poolSel.value, name: v('name'), username: v('username'), public_key: v('public_key'), trusted });
     userForm.reset();
     toast(`Made ${r.username}. Tell your buddy: address ${address}, username ${r.username}.`);
     refresh();
@@ -49,7 +55,7 @@ export async function renderHost(el, ctx) {
   },
   h('div.bk-address', h('span.bk-address-label', 'This NAS’s address'), h('code', address)),
   h('h3.bk-subhead', 'Or make a sign-in for their key'),
-  h('p.bk-text', 'It only works with their key, has no password, and can only receive backups.'),
+  h('p.bk-text', 'It only works with their key and has no password. It cannot open this NAS’s web pages or reach other devices on your network.'),
   userForm);
 
   const ng = data.guests.length;

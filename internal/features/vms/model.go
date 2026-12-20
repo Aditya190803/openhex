@@ -95,7 +95,10 @@ type DeviceView struct {
 	Zvol     string `json:"zvol,omitempty"`
 	Path     string `json:"path,omitempty"`
 	SizeByte int64  `json:"size,omitempty"`
-	Order    int    `json:"order"`
+	// GrowMax is the biggest size a virtual disk can be grown to, in bytes
+	// (0 when it cannot grow).
+	GrowMax int64 `json:"grow_max,omitempty"`
+	Order   int   `json:"order"`
 }
 
 // StateWords turns a TrueNAS VM state into plain words and a tone.

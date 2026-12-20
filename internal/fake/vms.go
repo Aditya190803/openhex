@@ -272,7 +272,7 @@ func (s *Server) vmsCreateDevice(st *vmsState, vmID int, order int, attrs map[st
 		if attrs["type"] == nil {
 			attrs["type"] = "E1000"
 		}
-		if a := str("nic_attach"); a != "" && a != "br0" && a != "eno1" {
+		if a := str("nic_attach"); a != "" && s.Sys().iface(a) == nil {
 			return nil, Errorf("vm_device_create.attributes.nic_attach: Not a valid choice.")
 		}
 		if attrs["mac"] == nil {
@@ -368,8 +368,94 @@ func (s *Server) vmsDropZvol(st *vmsState, path string) {
 	}
 }
 
+// zvolEntry renders a virtual disk the way pool.dataset.query does for a
+// VOLUME. Call with Mu held.
+func (s *Server) zvolEntry(name string, size int64) map[string]any {
+	pool := strings.SplitN(name, "/", 2)[0]
+	var avail int64
+	if p := s.FindPool(pool); p != nil {
+		avail = max(s.PoolSize(p)-s.PoolUsed(p), 0)
+	}
+	b := func(n int64) map[string]any {
+		return map[string]any{"parsed": n, "rawvalue": fmt.Sprint(n), "value": humanBytes(n)}
+	}
+	return map[string]any{
+		"id": name, "name": name, "pool": pool, "type": "VOLUME", "encrypted": false, "children": []any{},
+		"volsize": b(size), "used": b(size), "available": b(avail), "refreservation": b(size),
+		"volblocksize": map[string]any{"value": "16K", "parsed": "16K"}, "readonly": map[string]any{"parsed": false},
+		"locked": false, "short_name": name[strings.LastIndex(name, "/")+1:],
+	}
+}
+
+// zvolsAsked: virtual disks show up in pool.dataset.query only when the
+// query names datasets by id, so pages that list folders are unchanged.
+func zvolsAsked(filters []any) bool {
+	for _, f := range filters {
+		if l, ok := f.([]any); ok && len(l) == 3 && l[0] == "id" {
+			return true
+		}
+	}
+	return false
+}
+
 func init() {
 	Seed(func(s *Server) {
+		// pool.dataset.* live in pools.go; add the virtual disks (zvols).
+		wrapMethod("vms.zvol.query", "pool.dataset.query", func(base Method) Method {
+			return func(s *Server, sess *Session, p []json.RawMessage) (any, error) {
+				var filters []any
+				var opts map[string]any
+				_ = Arg(p, 0, &filters)
+				_ = Arg(p, 1, &opts)
+				if !zvolsAsked(filters) || len(s.vms().Zvols) == 0 {
+					return base(s, sess, p)
+				}
+				rows := []map[string]any{}
+				for _, d := range s.Datasets {
+					rows = append(rows, s.DatasetEntry(d))
+				}
+				for name, size := range s.vms().Zvols {
+					rows = append(rows, s.zvolEntry(name, size))
+				}
+				return Query(rows, filters, opts)
+			}
+		})
+		wrapMethod("vms.zvol.update", "pool.dataset.update", func(base Method) Method {
+			return func(s *Server, sess *Session, p []json.RawMessage) (any, error) {
+				var id string
+				_ = Arg(p, 0, &id)
+				cur, ok := s.vms().Zvols[id]
+				if !ok {
+					return base(s, sess, p)
+				}
+				var a struct {
+					Volsize   *int64 `json:"volsize"`
+					ForceSize bool   `json:"force_size"`
+				}
+				if err := Arg(p, 1, &a); err != nil {
+					return nil, err
+				}
+				if a.Volsize != nil {
+					v := *a.Volsize
+					pool := s.FindPool(strings.SplitN(id, "/", 2)[0])
+					switch {
+					case v < cur:
+						return nil, Errorf("[EINVAL] pool_dataset_update.volsize: You cannot shrink a zvol from GUI, this may lead to data loss.")
+					case v%(16<<10) != 0:
+						return nil, Errorf("[EINVAL] pool_dataset_update.volsize: Volume size should be a multiple of volume block size")
+					case pool != nil && !a.ForceSize && float64(v) > float64(s.PoolSize(pool)-s.PoolUsed(pool)+cur)*0.8:
+						return nil, Errorf("[EINVAL] pool_dataset_update.volsize: It is not recommended to use more than 80%% of your available space for VOLUME")
+					}
+					if pool != nil {
+						pool.Used += v - cur
+					}
+					s.vms().Zvols[id] = v
+					cur = v
+				}
+				return s.zvolEntry(id, cur), nil
+			}
+		})
+
 		st := s.vms()
 		conf := vmsDefaults()
 		for k, v := range map[string]any{"name": "HomeAssistant", "description": "Home Assistant OS", "cores": 2, "memory": 4096,
@@ -378,6 +464,7 @@ func init() {
 		}
 		vm := &vmsVM{ID: s.NextID("vm"), Conf: conf, State: "STOPPED"}
 		st.VMs = append(st.VMs, vm)
+		st.Zvols["tank/homeassistant-disk0"] = 32 << 30
 		for _, a := range []map[string]any{
 			{"dtype": "DISK", "path": "/dev/zvol/tank/homeassistant-disk0", "type": "VIRTIO"},
 			{"dtype": "NIC", "type": "VIRTIO"},
@@ -765,11 +852,25 @@ func init() {
 		return true, nil
 	})
 
+	// Like interface.choices: every port and bridge; names starting with
+	// "br" are bridges.
 	Register("vm.device.nic_attach_choices", func(s *Server, _ *Session, _ []json.RawMessage) (any, error) {
-		if s.vmsIs27() {
-			return map[string]any{"BRIDGE": []string{"br0"}, "MACVLAN": []string{"eno1"}}, nil
+		bridges, ports := []string{}, []string{}
+		for _, i := range s.Sys().Ifaces {
+			if strings.HasPrefix(i.Name, "br") {
+				bridges = append(bridges, i.Name)
+			} else {
+				ports = append(ports, i.Name)
+			}
 		}
-		return map[string]any{"br0": "br0", "eno1": "eno1"}, nil
+		if s.vmsIs27() {
+			return map[string]any{"BRIDGE": bridges, "MACVLAN": ports}, nil
+		}
+		out := map[string]any{}
+		for _, n := range append(bridges, ports...) {
+			out[n] = n
+		}
+		return out, nil
 	})
 	Register("vm.device.bind_choices", func(*Server, *Session, []json.RawMessage) (any, error) {
 		return map[string]any{"0.0.0.0": "0.0.0.0", "127.0.0.1": "127.0.0.1", "192.168.1.50": "192.168.1.50"}, nil

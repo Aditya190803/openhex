@@ -398,3 +398,7 @@ form.login-form {
   .shell-article-wrap { grid-template-columns: minmax(0, 1fr); }
   .shell-help-filter { width: 100%; }
 }
+
+/* Unread count: keep white text readable on the red in dark mode (4.8:1). */
+:root[data-theme="dark"] .shell-bell-count { background: #d03a40; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .shell-bell-count { background: #d03a40; } }

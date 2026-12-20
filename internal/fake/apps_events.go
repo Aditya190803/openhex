@@ -87,6 +87,9 @@ func init() {
 		if short == "app.stats" {
 			go s.runAppStats(sub, name, time.Duration(interval)*time.Second)
 		}
+		if short == "app.container_log_follow" {
+			s.startLogFollow(sub, name, arg) // appedit.go
+		}
 		return id, nil
 	})
 	Register("core.unsubscribe", func(_ *Server, sess *Session, p []json.RawMessage) (any, error) {

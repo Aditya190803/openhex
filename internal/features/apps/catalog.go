@@ -496,6 +496,9 @@ func catalogApp(c *web.Ctx) (any, error) {
 	}
 	plan := MakePlan(form, PlanInput{CatalogApp: name, Title: title, Categories: row.Categories, AppName: suggested,
 		Pool: ds.Pool, Pools: planPools, NAS: loadNASSize(c), Host: ic.Auto.Host, Shared: folders, TimeZone: ic.TimeZone, MovedPort: moved})
+	if form.GPUs != "" {
+		plan.GPU = MakePlanGPU(form, loadGPUs(c), row.Categories)
+	}
 	return map[string]any{
 		"app": map[string]any{
 			"name": name, "train": row.Train, "title": title, "description": row.Description, "home": row.Home,
@@ -521,6 +524,8 @@ type installRequest struct {
 	Values       map[string]any           `json:"values"`
 	Storage      map[string]StorageChoice `json:"storage"`
 	ExtraStorage []ExtraFolder            `json:"extra_storage"`
+	// GPU: hand the app the NAS's graphics card (see gpu.go).
+	GPU *bool `json:"gpu"`
 }
 
 type installResult struct {
@@ -603,6 +608,18 @@ func install(c *web.Ctx, in installRequest) (*installResult, error) {
 	plan, serrs := PlanStorage(form, values, in.Pool, in.AppName, in.Storage, in.ExtraStorage, paths)
 	errs = append(errs, serrs...)
 	errs = append(errs, checkInstallResources(values, loadNASSize(c))...)
+	if in.GPU != nil && *in.GPU {
+		if form.GPUs == "" {
+			errs = append(errs, FieldError{Path: "gpu", Message: fmt.Sprintf("%s cannot use a graphics card.", row.Title)})
+		} else {
+			st := loadGPUs(c)
+			if msg := gpuCheck(st, true); msg != "" {
+				errs = append(errs, FieldError{Path: "gpu", Message: msg})
+			} else {
+				setPath(values, form.GPUs, GPUValues(st, true, nil))
+			}
+		}
+	}
 	if len(errs) > 0 {
 		return nil, fieldErrors(errs)
 	}
@@ -689,10 +706,12 @@ func ValidateCompose(s string) string {
 		return "Compose files use spaces for indenting, not tabs."
 	case !composeServicesRE.MatchString(s):
 		return "A Compose file needs a top-level services: section."
-	case strings.Contains(s, "/ix-apps"):
+	case strings.Contains(s, "/ix-apps"), strings.Contains(s, "/.ix-apps"):
+		// TrueNAS keeps every app's settings in /mnt/.ix-apps (older
+		// versions: <pool>/ix-apps); see compose_guard.go for the rest.
 		return "Apps cannot use TrueNAS's own ix-apps folder. Use one of your shared folders instead."
 	}
-	return ""
+	return composeHostPathProblem(s)
 }
 
 func installCustom(c *web.Ctx) (any, error) {

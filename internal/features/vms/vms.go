@@ -34,6 +34,7 @@ func init() {
 	web.Handle("GET /api/vms/{id}/passthrough", passthrough)
 	web.Handle("POST /api/vms/{id}/devices", addDevice)
 	web.Handle("DELETE /api/vms/{id}/devices/{dev}", removeDevice)
+	web.Handle("POST /api/vms/{id}/devices/{dev}/grow", growDisk)
 	web.Handle("POST /api/vms/containers/{id}/power", powerContainer)
 }
 
@@ -533,30 +534,8 @@ func listISOs(c *web.Ctx) (any, error) {
 // ---- detail ----
 
 func zvolSizes(c *web.Ctx, devices []tnDevice) map[string]int64 {
-	names := []any{}
-	for _, d := range devices {
-		if z := ZvolFromPath(str(d.Attributes["path"])); z != "" && d.dtype() == "DISK" {
-			names = append(names, z)
-		}
-	}
-	out := map[string]int64{}
-	if len(names) == 0 {
-		return out
-	}
-	var rows []struct {
-		ID      string `json:"id"`
-		Volsize *struct {
-			Parsed int64 `json:"parsed"`
-		} `json:"volsize"`
-	}
-	if c.Call("pool.dataset.query", &rows, [][]any{{"id", "in", names}}) == nil {
-		for _, r := range rows {
-			if r.Volsize != nil {
-				out[r.ID] = r.Volsize.Parsed
-			}
-		}
-	}
-	return out
+	sizes, _ := zvolInfo(c, devices)
+	return sizes
 }
 
 func getVM(c *web.Ctx) (any, error) {
@@ -568,11 +547,15 @@ func getVM(c *web.Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	sizes := zvolSizes(c, vm.Devices)
+	sizes, limits := zvolInfo(c, vm.Devices)
 	devs := []DeviceView{}
 	sort.SliceStable(vm.Devices, func(i, j int) bool { return vm.Devices[i].Order < vm.Devices[j].Order })
 	for _, d := range vm.Devices {
-		devs = append(devs, describeDevice(d, sizes))
+		dv := describeDevice(d, sizes)
+		if dv.Zvol != "" && limits[dv.Zvol] > dv.SizeByte {
+			dv.GrowMax = limits[dv.Zvol]
+		}
+		devs = append(devs, dv)
 	}
 	h := host(c)
 	return map[string]any{"vm": viewVM(vm), "devices": devs, "host": h, "memory_use": memoryUse(c, h, id), "virtualization": virtualization(c)}, nil

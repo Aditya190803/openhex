@@ -1,5 +1,11 @@
 // Package truenas is a small JSON-RPC 2.0 over WebSocket client for the
-// TrueNAS middleware API (TrueNAS 25.04 and later, endpoint /api/current).
+// TrueNAS middleware API (TrueNAS 25.04 and later).
+//
+// When given the address /api/current, the client first tries the API
+// version OpenHex was built against (PinnedAPIVersion, /api/v25.10.0), so a
+// TrueNAS upgrade that renames or reshapes methods in its newest API does not
+// change what OpenHex talks to. Boxes that do not offer that version (25.04)
+// get /api/current, with a log line.
 //
 // It talks to the TrueNAS box directly on your network. Nothing goes through
 // any cloud service.
@@ -15,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -96,7 +103,7 @@ func Dial(ctx context.Context, o Options) (*Client, error) {
 		return nil, err
 	}
 	hc := &http.Client{Transport: &http.Transport{TLSClientConfig: tlsConf, Proxy: http.ProxyFromEnvironment}}
-	conn, _, err := websocket.Dial(ctx, o.URL, &websocket.DialOptions{HTTPClient: hc})
+	conn, err := dialPinned(ctx, o.URL, hc)
 	if err != nil {
 		return nil, fmt.Errorf("could not reach TrueNAS at %s: %w", o.URL, err)
 	}
@@ -115,6 +122,50 @@ func Dial(ctx context.Context, o Options) (*Client, error) {
 	}
 	go c.readLoop()
 	return c, nil
+}
+
+// PinnedAPIVersion is the TrueNAS API version OpenHex was written against.
+// TrueNAS keeps serving older API versions at /api/<version> after an
+// upgrade, translating calls to and from their frozen shapes.
+const PinnedAPIVersion = "v25.10.0"
+
+// pinnedPaths remembers, per /api/current address, which path worked last
+// time, so a box without the pinned version is not asked again at every
+// sign-in.
+var pinnedPaths sync.Map // address -> URL to dial
+
+// dialPinned opens the WebSocket, trying the pinned API version first when
+// the address ends in /api/current.
+func dialPinned(ctx context.Context, raw string, hc *http.Client) (*websocket.Conn, error) {
+	opts := &websocket.DialOptions{HTTPClient: hc}
+	u, err := url.Parse(raw)
+	if err != nil || u.Path != "/api/current" {
+		conn, _, err := websocket.Dial(ctx, raw, opts)
+		return conn, err
+	}
+	target := raw
+	if v, ok := pinnedPaths.Load(raw); ok {
+		target = v.(string)
+	} else {
+		pinned := *u
+		pinned.Path = "/api/" + PinnedAPIVersion
+		target = pinned.String()
+	}
+	conn, resp, err := websocket.Dial(ctx, target, opts)
+	if err == nil {
+		pinnedPaths.Store(raw, target)
+		return conn, nil
+	}
+	if target == raw || resp == nil || resp.StatusCode != http.StatusNotFound {
+		return nil, err
+	}
+	// This TrueNAS has no such API version (older than 25.10).
+	conn, _, err = websocket.Dial(ctx, raw, opts)
+	if err == nil {
+		log.Printf("TrueNAS at %s has no API %s; using /api/current, which may change shape after a TrueNAS upgrade", u.Host, PinnedAPIVersion)
+		pinnedPaths.Store(raw, raw)
+	}
+	return conn, err
 }
 
 func tlsConfig(o Options) (*tls.Config, error) {
@@ -432,6 +483,12 @@ func (c *Client) Fetch(ctx context.Context, path string) (*http.Response, error)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
+		// The URL carries a one-time auth_token; keep it out of the error,
+		// which may be logged or shown.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
 		return nil, fmt.Errorf("could not download from TrueNAS: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {

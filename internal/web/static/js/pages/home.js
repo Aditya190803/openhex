@@ -14,6 +14,7 @@ import * as ui from '../ui.js';
 import { h, mount, get, post, link, bytes, action, toast, icon, percent, dateTime, card, badge, list, listRow, stat, openMenu } from '../ui.js';
 import { activityRow, detailsBox } from './activity.js';
 import { appIcon } from './apps/icons.js';
+import { encryptionRoots, lockedNotice } from './storage/encryption.js';
 
 const POLL_MS = 4000;
 const SPAN_S = 3600; // the charts show the last hour
@@ -140,6 +141,9 @@ export default {
     const sys = systemCard(d.stats, history);
 
     const page = h('div.home-page');
+    // Locked (encrypted) pools and folders, each with its Unlock button.
+    const lockedBox = h('div.home-locked');
+    encryptionRoots().then((roots) => mount(lockedBox, roots.filter((r) => r.locked).map((r) => lockedNotice(r, refresh))));
     const panel = customisePanel(page);
     const customise = h('button.home-customise-btn', { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'home-customise',
       onclick: () => {
@@ -153,6 +157,7 @@ export default {
       ui.pageHead({ title: f.hostname || 'Your NAS', badges: [statusBadge(d)], text: factsLine(f) || d.headline, actions: [customise] }),
       panel,
       d.problems && d.problems.length ? ui.notice('warn', `Some details could not be read just now: ${d.problems.join(', ')}. The rest is up to date.`) : null,
+      lockedBox,
       slot('attention', attentionCard(d.attention || [], refresh)),
       h('div.grid.stretch.home-grid',
         slot('storage', storageCard(d)),

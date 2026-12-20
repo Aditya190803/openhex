@@ -10,8 +10,16 @@ import (
 	"fmt"
 )
 
+// gpuApps are the catalog apps whose real schema offers graphics cards
+// (resources.gpus): media servers, photo and video apps, AI and video
+// recorders. Other apps only have processor and memory limits.
+var gpuApps = map[string]bool{"jellyfin": true, "plex": true, "emby": true, "immich": true, "ollama": true,
+	"frigate": true, "handbrake": true, "tdarr": true, "unmanic": true, "photoprism": true, "kodi": true,
+	"open-webui": true, "localai": true, "comfyui": true, "invokeai": true, "stable-diffusion-webui": true,
+	"fileflows": true, "jellyfin-vue": true, "dispatcharr": true, "scrypted": true, "shinobi": true, "channels-dvr": true}
+
 // withResources adds the resources setting to a schema that has none.
-func withResources(schema json.RawMessage, title string) json.RawMessage {
+func withResources(schema json.RawMessage, name, title string) json.RawMessage {
 	var s map[string]any
 	if json.Unmarshal(schema, &s) != nil {
 		return schema
@@ -26,19 +34,27 @@ func withResources(schema json.RawMessage, title string) json.RawMessage {
 	lim := [2]int{2, 4096}
 	groups, _ := s["groups"].([]any)
 	s["groups"] = append(groups, map[string]any{"name": "Resources Configuration", "description": "Configure Resources for " + title})
-	s["questions"] = append(qs, map[string]any{"variable": "resources", "label": "", "group": "Resources Configuration",
-		"schema": map[string]any{"type": "dict", "attrs": []any{
-			map[string]any{"variable": "limits", "label": "Limits", "schema": map[string]any{"type": "dict", "attrs": []any{
-				map[string]any{"variable": "cpus", "label": "CPUs", "description": fmt.Sprintf("CPUs limit for %s.", title),
-					"schema": map[string]any{"type": "int", "default": lim[0], "required": true}},
-				map[string]any{"variable": "memory", "label": "Memory (in MB)", "description": fmt.Sprintf("Memory limit for %s.", title),
-					"schema": map[string]any{"type": "int", "default": lim[1], "required": true}},
-			}}},
-			map[string]any{"variable": "gpus", "label": "GPU Configuration", "schema": map[string]any{"type": "dict", "attrs": []any{
+	attrs := []any{
+		map[string]any{"variable": "limits", "label": "Limits", "schema": map[string]any{"type": "dict", "attrs": []any{
+			map[string]any{"variable": "cpus", "label": "CPUs", "description": fmt.Sprintf("CPUs limit for %s.", title),
+				"schema": map[string]any{"type": "int", "default": lim[0], "required": true}},
+			map[string]any{"variable": "memory", "label": "Memory (in MB)", "description": fmt.Sprintf("Memory limit for %s.", title),
+				"schema": map[string]any{"type": "int", "default": lim[1], "required": true}},
+		}}},
+	}
+	if gpuApps[name] {
+		// As the catalog writes it (library/.../templates/questions.yaml).
+		attrs = append(attrs, map[string]any{"variable": "gpus", "label": "GPU Configuration", "schema": map[string]any{
+			"type": "dict", "$ref": []any{"definitions/gpu_configuration"}, "attrs": []any{
 				map[string]any{"variable": "use_all_gpus", "label": "Passthrough available (non-NVIDIA) GPUs",
-					"schema": map[string]any{"type": "boolean", "default": false}},
-			}}},
-		}}})
+					"description": "This will passthrough all available GPUs to the app. (Except NVIDIA)",
+					"schema":      map[string]any{"type": "boolean", "default": false}},
+				map[string]any{"variable": "nvidia_gpu_selection", "label": "Select NVIDIA GPU(s)",
+					"schema": map[string]any{"type": "dict", "additional_attrs": true, "attrs": []any{}}},
+			}}})
+	}
+	s["questions"] = append(qs, map[string]any{"variable": "resources", "label": "", "group": "Resources Configuration",
+		"schema": map[string]any{"type": "dict", "attrs": attrs}})
 	b, err := json.Marshal(s)
 	if err != nil {
 		return schema

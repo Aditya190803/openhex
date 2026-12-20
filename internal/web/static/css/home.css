@@ -4,6 +4,9 @@
 .home-page { display: grid; gap: 16px; }
 .home-page > .page-head { margin-bottom: 12px; }
 .home-page > .notice { margin: 0; }
+.home-locked { display: grid; gap: 12px; }
+.home-locked:empty { display: none; }
+.home-locked > .notice { margin: 0; }
 .home-grid > .home-alone { grid-column: 1 / -1; }
 .home-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .home-side > .card:last-child { flex: 1; }

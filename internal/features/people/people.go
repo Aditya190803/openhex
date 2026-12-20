@@ -21,7 +21,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/Aditya190803/openhex/internal/truenas"
 	"github.com/Aditya190803/openhex/internal/web"
@@ -41,6 +40,7 @@ func init() {
 	web.Handle("POST /api/people/me/password", changeMyPassword)
 	web.Handle("POST /api/people/me/twofactor/start", startTwoFactor)
 	web.Handle("POST /api/people/me/twofactor/verify", verifyTwoFactor)
+	web.Handle("POST /api/people/me/twofactor/cancel", cancelTwoFactor)
 	web.Handle("DELETE /api/people/me/twofactor", turnOffTwoFactor)
 	web.Handle("PUT /api/people/twofactor-policy", setTwoFactorPolicy)
 }
@@ -963,100 +963,6 @@ func getMe(c *web.Ctx) (any, error) {
 			"can_change_policy": admin,
 		},
 	}, nil
-}
-
-func changeMyPassword(c *web.Ctx) (any, error) {
-	var in struct {
-		Current string `json:"current"`
-		New     string `json:"new"`
-	}
-	if err := c.Decode(&in); err != nil {
-		return nil, err
-	}
-	if in.Current == "" {
-		return nil, web.Fail(http.StatusBadRequest, "Enter your current password.")
-	}
-	if msg := CheckPassword(in.New, c.User); msg != "" {
-		return nil, web.Fail(http.StatusBadRequest, msg)
-	}
-	if in.New == in.Current {
-		return nil, web.Fail(http.StatusBadRequest, "The new password is the same as the current one.")
-	}
-	err := c.Call("user.set_password", nil, map[string]any{"username": c.User, "old_password": in.Current, "new_password": in.New})
-	if err != nil {
-		if strings.Contains(err.Error(), "failed to validate password") {
-			return nil, web.Fail(http.StatusBadRequest, "Your current password is not right.")
-		}
-		return nil, err
-	}
-	return map[string]any{"ok": true}, nil
-}
-
-func startTwoFactor(c *web.Ctx) (any, error) {
-	var out struct {
-		Config struct {
-			URI      *string `json:"provisioning_uri"`
-			Interval int     `json:"interval"`
-			Digits   int     `json:"otp_digits"`
-		} `json:"twofactor_config"`
-	}
-	if err := c.Call("user.renew_2fa_secret", &out, c.User, map[string]any{"otp_digits": 6, "interval": 30}); err != nil {
-		return nil, err
-	}
-	uri := deref(out.Config.URI)
-	secret := SecretFromURI(uri)
-	if secret == "" {
-		return nil, web.Fail(http.StatusBadGateway, "TrueNAS did not hand back a code to set up. Try again.")
-	}
-	if out.Config.Digits == 0 {
-		out.Config.Digits = 6
-	}
-	if out.Config.Interval == 0 {
-		out.Config.Interval = 30
-	}
-	return map[string]any{"uri": uri, "secret": secret, "digits": out.Config.Digits, "interval": out.Config.Interval}, nil
-}
-
-func verifyTwoFactor(c *web.Ctx) (any, error) {
-	var in struct {
-		Secret   string `json:"secret"`
-		Code     string `json:"code"`
-		Digits   int    `json:"digits"`
-		Interval int    `json:"interval"`
-		Require  bool   `json:"require"`
-	}
-	if err := c.Decode(&in); err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(in.Code) == "" {
-		return nil, web.Fail(http.StatusBadRequest, "Enter the code your authenticator app shows.")
-	}
-	if !VerifyTOTP(in.Secret, in.Code, in.Digits, in.Interval, time.Now()) {
-		return nil, web.Fail(http.StatusBadRequest, "That code did not match. Check that your phone's clock is right and enter the newest code.")
-	}
-	_, admin, err := myInfo(c)
-	if err != nil {
-		return nil, err
-	}
-	req := nasRequiresTwoFactor(c)
-	if in.Require && admin && req != nil && !*req {
-		if err := c.Call("auth.twofactor.update", nil, map[string]any{"enabled": true}); err != nil {
-			return nil, err
-		}
-		t := true
-		req = &t
-	}
-	return map[string]any{"ok": true, "nas_requires": req}, nil
-}
-
-func turnOffTwoFactor(c *web.Ctx) (any, error) {
-	if err := c.Call("user.unset_2fa_secret", nil, c.User); err != nil {
-		if isDenied(err) {
-			return nil, web.Fail(http.StatusForbidden, "Only an administrator can turn off two-step sign-in. Ask one to do it for you.")
-		}
-		return nil, err
-	}
-	return map[string]any{"ok": true}, nil
 }
 
 func setTwoFactorPolicy(c *web.Ctx) (any, error) {

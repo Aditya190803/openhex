@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-// SysIface is a network port of the stand-in NAS.
+// SysIface is a network port of the stand-in NAS, or a bridge over ports.
 type SysIface struct {
 	Name     string
 	MAC      string
@@ -25,6 +25,9 @@ type SysIface struct {
 	DHCPAddr string // what the "router" hands out when DHCP is on
 	Aliases  []SysAlias
 	Desc     string
+	Type     string   // "" or PHYSICAL, or BRIDGE
+	Members  []string // a bridge's ports
+	IPv6Auto bool
 }
 
 // SysAlias is a fixed address on a port.
@@ -88,6 +91,7 @@ func cloneIfaces(in []*SysIface) []*SysIface {
 	for _, i := range in {
 		c := *i
 		c.Aliases = append([]SysAlias{}, i.Aliases...)
+		c.Members = append([]string{}, i.Members...)
 		out = append(out, &c)
 	}
 	return out
@@ -140,10 +144,14 @@ func (i *SysIface) entry() map[string]any {
 	for _, a := range i.Aliases {
 		aliases = append(aliases, map[string]any{"type": a.Type, "address": a.Address, "netmask": a.Netmask})
 	}
+	typ, members := "PHYSICAL", []string{}
+	if i.Type == "BRIDGE" {
+		typ, members = "BRIDGE", append(members, i.Members...)
+	}
 	return map[string]any{
-		"id": i.Name, "name": i.Name, "fake": false, "type": "PHYSICAL", "description": i.Desc,
-		"aliases": aliases, "ipv4_dhcp": i.DHCP, "ipv6_auto": false, "mtu": nil,
-		"lag_ports": []any{}, "bridge_members": []any{},
+		"id": i.Name, "name": i.Name, "fake": false, "type": typ, "description": i.Desc,
+		"aliases": aliases, "ipv4_dhcp": i.DHCP, "ipv6_auto": i.IPv6Auto, "mtu": nil,
+		"lag_ports": []any{}, "bridge_members": members, "stp": true, "enable_learning": true,
 		"state": map[string]any{
 			"name": i.Name, "orig_name": i.Name, "description": i.Desc, "mtu": 1500, "cloned": false,
 			"flags": flags, "nd6_flags": []any{}, "capabilities": []any{}, "link_state": link,
@@ -350,6 +358,7 @@ func init() {
 		var id string
 		var a struct {
 			DHCP    *bool       `json:"ipv4_dhcp"`
+			IPv6    *bool       `json:"ipv6_auto"`
 			Aliases *[]SysAlias `json:"aliases"`
 			Desc    *string     `json:"description"`
 		}
@@ -379,6 +388,9 @@ func init() {
 		if a.DHCP != nil {
 			i.DHCP = *a.DHCP
 		}
+		if a.IPv6 != nil {
+			i.IPv6Auto = *a.IPv6
+		}
 		if a.Aliases != nil {
 			i.Aliases = []SysAlias{}
 			for _, al := range *a.Aliases {
@@ -392,6 +404,92 @@ func init() {
 			i.Desc = *a.Desc
 		}
 		return i.entry(), nil
+	})
+	// interface.create, for bridges (what OpenHex makes for virtual machines).
+	Register("interface.create", func(s *Server, _ *Session, p []json.RawMessage) (any, error) {
+		var a struct {
+			Name    string     `json:"name"`
+			Type    string     `json:"type"`
+			Desc    string     `json:"description"`
+			DHCP    bool       `json:"ipv4_dhcp"`
+			IPv6    bool       `json:"ipv6_auto"`
+			Aliases []SysAlias `json:"aliases"`
+			Members []string   `json:"bridge_members"`
+		}
+		if err := Arg(p, 0, &a); err != nil {
+			return nil, err
+		}
+		st := s.Sys()
+		if a.Type != "BRIDGE" {
+			return nil, Errorf("[EINVAL] interface_create.type: the stand-in TrueNAS only makes bridges")
+		}
+		if a.Name == "" {
+			for n := 0; ; n++ {
+				if st.iface(fmt.Sprintf("br%d", n)) == nil {
+					a.Name = fmt.Sprintf("br%d", n)
+					break
+				}
+			}
+		}
+		if !regexp.MustCompile(`^br[0-9]+$`).MatchString(a.Name) {
+			return nil, Errorf("[EINVAL] interface_create.name: Bridge interface must start with \"br\" followed by an unique number.")
+		}
+		if st.iface(a.Name) != nil {
+			return nil, Errorf("[EINVAL] interface_create.name: Interface name is already in use.")
+		}
+		var first *SysIface
+		for k, m := range a.Members {
+			i := st.iface(m)
+			if i == nil || i.Type == "BRIDGE" {
+				return nil, Errorf("[EINVAL] interface_create.bridge_members.%d: Not a valid interface.", k)
+			}
+			for _, o := range st.Ifaces {
+				if o.Type == "BRIDGE" && contains(o.Members, m) {
+					return nil, Errorf("[EINVAL] interface_create.bridge_members.%d: Interface %s is currently in use by %s.", k, m, o.Name)
+				}
+			}
+			for _, d := range s.vms().Devices {
+				if d.Attrs["dtype"] == "NIC" && d.Attrs["nic_attach"] == m {
+					if vm := s.vms().vm(d.VM); vm != nil {
+						return nil, Errorf("[EINVAL] interface_create.bridge_members.%d: Interface %s is currently in use by %v (NIC device attached directly to it). Attach the device to the bridge instead.", k, m, vm.Conf["name"])
+					}
+				}
+			}
+			if first == nil {
+				first = i
+			}
+		}
+		if a.DHCP {
+			for _, o := range st.Ifaces {
+				if o.DHCP {
+					return nil, Errorf("[EINVAL] interface_create.ipv4_dhcp: Only one interface can be used for DHCP.")
+				}
+			}
+		}
+		for _, al := range a.Aliases {
+			if _, err := netip.ParseAddr(al.Address); err != nil || al.Netmask < 1 || al.Netmask > 128 {
+				return nil, Errorf("[EINVAL] interface_create.aliases: Invalid address %s/%d", al.Address, al.Netmask)
+			}
+		}
+		if st.pendingIfaces == nil {
+			st.pendingIfaces = cloneIfaces(st.Ifaces)
+			n := st.Net
+			st.pendingNet = &n
+		}
+		br := &SysIface{Name: a.Name, Type: "BRIDGE", Members: a.Members, DHCP: a.DHCP, IPv6Auto: a.IPv6, Desc: a.Desc, Aliases: []SysAlias{}}
+		for _, al := range a.Aliases {
+			if al.Type == "" {
+				al.Type = "INET"
+			}
+			br.Aliases = append(br.Aliases, al)
+		}
+		if first != nil {
+			// The bridge takes its first port's hardware address, so the
+			// router hands it the same automatic address.
+			br.MAC, br.Link, br.DHCPAddr = first.MAC, first.Link, first.DHCPAddr
+		}
+		st.Ifaces = append(st.Ifaces, br)
+		return br.entry(), nil
 	})
 	Register("interface.has_pending_changes", func(s *Server, _ *Session, _ []json.RawMessage) (any, error) {
 		return s.Sys().pendingIfaces != nil, nil
@@ -589,11 +687,13 @@ func init() {
 			st := s.Sys()
 			st.UpdateApplied = true
 			s.ClearAlert("HasUpdate")
+			s.bootEnvInstalled(target)
 			if a.Reboot {
 				s.Version = "TrueNAS-" + target
 				st.UpdateApplied, st.UpdateAvailable = false, ""
 				s.Started = time.Now()
 				st.Reboots++
+				s.bootEnvStarted(target)
 			}
 			return true, nil
 		}), nil
@@ -618,6 +718,7 @@ func init() {
 					s.Started = time.Now()
 					if st.UpdateApplied {
 						st.UpdateApplied = false
+						s.bootEnvStarted(st.UpdateAvailable)
 						s.Version = "TrueNAS-" + st.UpdateAvailable
 						st.UpdateAvailable = ""
 					}
@@ -855,6 +956,13 @@ func init() {
 				return nil, err
 			}
 			body = []byte("# OpenHex stand-in TrueNAS: demo download from " + method + "\n")
+			if method == "config.save" {
+				var o struct {
+					Secretseed bool `json:"secretseed"`
+				}
+				_ = Arg(args, 0, &o)
+				body = demoSettingsFile(o.Secretseed)
+			}
 		}
 		id := s.StartJob("core.download", func() (any, error) { return nil, nil })
 		token := fmt.Sprintf("demo%d", id)

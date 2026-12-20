@@ -412,3 +412,18 @@ dialog.modal.sh-props-dialog { width: min(600px, calc(100vw - 32px)); }
   .menu.sh-menu { min-width: 220px; }
   .sh-sub-choice, .sh-people, .row.sh-limit, .sh-nfs-box { margin-left: 0; }
 }
+
+/* ---- encryption (shares/encryption.js): locked folders, New encrypted folder ---- */
+.sh-locked .notice-actions .button svg, .sh-locked .notice-actions button svg { width: 14px; height: 14px; }
+.sh-enc-lock { display: grid; gap: 4px; }
+.sh-enc-lock .sh-choice-row { margin-bottom: 6px; }
+.sh-enc-lock .sh-choice-row:has(input:disabled) { cursor: default; }
+.sh-enc-lock .sh-choice-row:has(input:disabled) strong { color: var(--muted); }
+.sh-enc-pass { margin: 6px 0 0 26px; }
+.sh-enc-pass[hidden] { display: none; }
+.sh-enc-pass .field { margin-bottom: 4px; }
+td.sh-act .sh-unlock { min-width: 64px; justify-content: center; }
+@media (max-width: 640px) {
+  .sh-enc-pass { margin-left: 0; }
+}
+/* ---- end encryption ---- */

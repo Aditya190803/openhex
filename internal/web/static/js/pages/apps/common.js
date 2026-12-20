@@ -1,5 +1,5 @@
 // Small helpers shared by the apps pages.
-import { h, badge, post, del, followJob, toast, confirmDialog, action, link } from '../../ui.js';
+import { h, badge, get, post, del, followJob, toast, confirmDialog, action, link, modal, field } from '../../ui.js';
 import { appIcon } from './icons.js';
 
 export const enc = encodeURIComponent;
@@ -96,14 +96,62 @@ export function actionButtons(app, done) {
   return appVerbs(app, done).map((v) => h('button', { type: 'button', onclick: action(v.run) }, v.label));
 }
 
+// Update an app: the version it goes to and the release notes, when the
+// catalog has some, then the job. done() runs after it.
 function updateRun(app, done) {
   return async () => {
-    const to = app.latest_version ? ` to version ${app.latest_version}` : '';
-    if (!await confirmDialog({ title: `Update ${app.title}${to}?`, text: 'The app restarts while it updates. Your settings and files stay as they are.', confirm: 'Update' })) return;
+    let v = null;
+    try { v = await get(`/api/apps/installed/${enc(app.name)}/versions`); } catch { /* the dialog says less */ }
+    const to = (v && v.update && v.update.version) || app.latest_version;
+    const from = v && v.current && v.current.version;
+    const notes = v && v.update && v.update.notes ? v.update.notes.split('\n\n').filter(Boolean) : [];
+    const ok = await new Promise((resolve) => {
+      let picked = false;
+      const d = modal({
+        title: `Update ${app.title}${to ? ` to version ${to}` : ''}?`,
+        body: [
+          from && to ? h('p.apps-dialog-text', `It runs version ${from} now.`) : null,
+          notes.length ? h('div.apps-relnotes', h('h3', 'What is new'), h('div.apps-relnotes-text', notes.map((p) => h('p', p)))) : null,
+          h('p.apps-dialog-text.last', 'The app restarts while it updates. Its settings and files stay as they are, and you can go back to this version later.'),
+        ],
+        actions: [{ label: 'Update', primary: true, onclick: () => { picked = true; resolve(true); } }],
+      });
+      d.el.addEventListener('close', () => { if (!picked) resolve(false); });
+    });
+    if (!ok) return;
     await followJob(await post(`/api/apps/installed/${enc(app.name)}/update`), `Updating ${app.title}…`);
     toast(`${app.title} is updated.`);
     done();
   };
+}
+
+// Put an app back on an earlier version (versions: the reply of
+// /versions). done() runs after it.
+export async function rollbackApp(app, versions, done) {
+  const list = (versions && versions.rollback) || [];
+  if (!list.length) return;
+  const label = (x) => (x.version && x.version !== x.package ? `Version ${x.version} (package ${x.package})` : `Version ${x.package}`);
+  const sel = list.length > 1 ? h('select', { 'aria-label': 'Version to go back to' },
+    list.map((x) => h('option', { value: x.package }, label(x)))) : null;
+  const ok = await new Promise((resolve) => {
+    let picked = false;
+    const d = modal({
+      title: `Go back to an earlier version of ${app.title}?`,
+      body: [
+        h('p.apps-dialog-text', `${app.title} runs version ${versions.current.version} now. `,
+          sel ? 'Pick the version to go back to.' : `It goes back to ${label(list[0]).replace(/^V/, 'v')}.`),
+        sel ? field('Go back to', sel) : null,
+        h('p.apps-dialog-text.last', 'It restarts with the settings it had then. Your shared folders and files stay as they are. ',
+          'Some apps change their own data when they update, so an older version may not start with it: if that happens, update it again.'),
+      ],
+      actions: [{ label: 'Go back', primary: true, onclick: () => { picked = true; resolve(sel ? sel.value : list[0].package); } }],
+    });
+    d.el.addEventListener('close', () => { if (!picked) resolve(null); });
+  });
+  if (!ok) return;
+  await followJob(await post(`/api/apps/installed/${enc(app.name)}/rollback`, { version: ok }), `Taking ${app.title} back a version…`);
+  toast(`${app.title} went back to an earlier version.`);
+  done();
 }
 
 export function updateButton(app, done, cls = 'button') {

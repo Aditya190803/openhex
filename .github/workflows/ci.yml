@@ -24,7 +24,7 @@ jobs:
           fi
       - name: go vet
         run: go vet ./...
-      - name: go test
+      - name: go test (race detector)
         run: go test -race ./...
       - name: go build
         run: CGO_ENABLED=0 go build -trimpath -o openhex ./cmd/openhex
@@ -45,12 +45,23 @@ jobs:
       - name: Install test dependencies
         working-directory: web-tests
         run: npm install --no-audit --no-fund
-      - name: Smoke test every page
+      # The demo serves plain HTTP (it runs on this machine with made-up
+      # data); the HTTPS step below checks the real default.
+      - name: Smoke test every page (--demo)
         run: |
           ./openhex --demo --listen 127.0.0.1:8099 &
+          pid=$!
           for i in $(seq 1 50); do curl -fsS http://127.0.0.1:8099/api/meta >/dev/null && break; sleep 0.2; done
-          cd web-tests && node smoke.mjs http://127.0.0.1:8099
-      - name: Flow tests (each on a fresh demo server)
+          node web-tests/smoke.mjs http://127.0.0.1:8099
+          kill $pid
+      - name: Smoke test every page on a big, busy box (--demo-big)
+        run: |
+          ./openhex --demo-big --listen 127.0.0.1:8098 &
+          pid=$!
+          for i in $(seq 1 50); do curl -fsS http://127.0.0.1:8098/api/meta >/dev/null && break; sleep 0.2; done
+          node web-tests/smoke.mjs http://127.0.0.1:8098
+          kill $pid
+      - name: Flow tests (each on a fresh --demo server)
         run: |
           port=8100
           for t in web-tests/*.mjs; do
@@ -63,3 +74,41 @@ jobs:
             node "$t" http://127.0.0.1:$port
             kill $pid
           done
+      - name: HTTPS by default (self-signed certificate, redirect, secure cookie)
+        run: |
+          state="$RUNNER_TEMP/openhex-state"
+          ./openhex --demo --https --state-dir "$state" --listen 127.0.0.1:8443 2>"$RUNNER_TEMP/https.log" &
+          pid=$!
+          for i in $(seq 1 50); do curl -kfsS https://127.0.0.1:8443/api/meta >/dev/null && break; sleep 0.2; done
+          fp=$(openssl x509 -noout -fingerprint -sha256 -in "$state/cert.pem" | sed 's/^.*=//')
+          grep -q "fingerprint: $fp" "$RUNNER_TEMP/https.log"
+          curl -kfsS https://127.0.0.1:8443/api/meta | grep -q "\"fingerprint\":\"$fp\""
+          curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' http://127.0.0.1:8443/storage | grep -q '^301 https://127.0.0.1:8443/storage$'
+          curl -ksS -D - -o /dev/null -H 'X-OpenHex: 1' -d '{"username":"truenas_admin","password":"demo"}' \
+            https://127.0.0.1:8443/api/login | grep -i '^set-cookie: __Host-openhex_session=.*Secure'
+          kill $pid
+
+  host-scripts:
+    name: Host-mode script tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: install.sh / openhex-start.sh / uninstall.sh against stand-ins
+        run: bash deploy/host/test-host.sh
+      - name: Shell syntax
+        run: for f in deploy/host/*.sh; do sh -n "$f"; done
+
+  docker:
+    name: Container image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker build
+        run: docker build --build-arg VERSION=ci -t openhex:ci .
+      - name: The image starts and serves HTTPS
+        run: |
+          docker run -d --name openhex-ci --read-only -p 18443:8080 -v openhex-ci-state:/data openhex:ci --demo --https
+          for i in $(seq 1 50); do curl -kfsS https://127.0.0.1:18443/api/meta >/dev/null && break; sleep 0.2; done
+          curl -kfsS https://127.0.0.1:18443/api/meta | grep -q '"https":true'
+          docker logs openhex-ci 2>&1 | grep -q 'fingerprint'
+          docker rm -f openhex-ci

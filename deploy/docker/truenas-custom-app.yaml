@@ -1,32 +1,43 @@
-# OpenHex as a TrueNAS custom app.
+# OpenHex as a TrueNAS custom app: nothing to fill in.
 #
-# In TrueNAS: Apps > Discover Apps > Custom App > Install via YAML, then paste
-# this file and change the two values marked CHANGE ME.
+# In TrueNAS: Apps > Discover Apps > Custom App > Install via YAML, paste this
+# file and press Save. (Apps need a pool for apps first: Apps > Configuration
+# > Choose Pool.) Then open https://<this TrueNAS box>:30443 and sign in
+# with your TrueNAS account.
 #
-# NOTE: the image below is NOT PUBLISHED YET. Until it is, build the image
-# yourself (see the Dockerfile in the repository) and push it to a registry
-# your TrueNAS can reach, then put that name here. The simpler route on a
-# TrueNAS box is the one-command install in docs/install.md.
+# How it finds TrueNAS without any settings: the app reaches its own host
+# over Docker's bridge as host.docker.internal, and pins the certificate
+# TrueNAS's web server presents there when it starts ("auto"), the same way
+# the one-command install does on the box itself. That only makes sense for
+# the TrueNAS this app runs on: to manage another box, set its address and
+# the fingerprint of its certificate instead.
 #
-# OPENHEX_TRUENAS_URL is this TrueNAS box's own LAN address (not localhost:
-# the app runs in its own container network).
+# OpenHex serves HTTPS with its own self-signed certificate, kept in the
+# openhex-state volume. The browser warns once; compare the fingerprint it
+# shows with the one in the app's logs (also in Settings > About) before you
+# continue. http:// on the same port redirects to https://.
 #
-# To get the certificate fingerprint, run this on any computer on your
-# network and compare the result with what the TrueNAS console shows:
-#
-#   openssl s_client -connect 192.168.1.10:443 </dev/null 2>/dev/null \
-#     | openssl x509 -noout -fingerprint -sha256
+# Note: TrueNAS sees every sign-in as coming from the app's container address.
+# If you use TrueNAS's "Allowed IP addresses", that address must be allowed
+# too; OpenHex applies the same list to browsers itself.
 services:
   openhex:
-    image: ghcr.io/aditya190803/openhex:latest  # not yet published, see above
+    image: ghcr.io/aditya190803/openhex:latest
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      - "30443:8080" # HTTPS (and a redirect for http://)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     environment:
-      OPENHEX_TRUENAS_URL: "192.168.1.10"  # CHANGE ME: this TrueNAS box's address
-      OPENHEX_TRUENAS_FINGERPRINT: ""      # CHANGE ME: SHA-256 fingerprint of its certificate
+      OPENHEX_TRUENAS_URL: "host.docker.internal"
+      OPENHEX_TRUENAS_FINGERPRINT: "auto"
+    volumes:
+      - openhex-state:/data
     read_only: true
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
+
+volumes:
+  openhex-state:

@@ -270,5 +270,13 @@ button(el, 'Clear the search').click();
 if (rowNames(el).length < 6) fail('clearing the search shows everything again');
 ok('sort by size and name, search in the folder');
 
+// ---- a share people may only read ----
+el = await render('/shares/Media');
+if (button(el, 'Upload') || button(el, 'New folder')) fail('a read-only share should offer no Upload or New folder');
+if (!el.querySelector('.sh-foot-note') || !el.querySelector('.sh-foot-note').textContent.includes('only read')) fail('read-only note missing');
+const roRes = await fetch('/api/shares/Media/files/folder', { method: 'POST', headers: { 'X-OpenHex': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ path: '', name: 'Nope' }) });
+if (roRes.status !== 403) fail('new folder in a read-only share: ' + roRes.status);
+ok('read-only share: no Upload or New folder, a plain note, writes refused');
+
 if (errors.length) fail('errors during the run');
 process.exit(0);

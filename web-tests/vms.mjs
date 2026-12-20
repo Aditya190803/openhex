@@ -103,6 +103,17 @@ for (let i = 0; i < 100 && reply.job; i++) {
 }
 ok('pool tank created');
 
+// 3b. The demo has no bridge: make one the way Settings > Network does
+// (try it, then keep it), so the wizard offers it.
+let opts = await api('GET', '/api/vms/options');
+if (opts.bridges.length) fail('the demo starts without a bridge');
+const bridge = await api('POST', '/api/system/network/bridge', {});
+if (bridge.bridge !== 'br0') fail('bridge should be br0');
+await api('POST', '/api/system/network/keep');
+opts = await api('GET', '/api/vms/options');
+if (!opts.bridges.includes('br0')) fail('the wizard should offer the new bridge');
+ok('bridge br0 set up for virtual machines and offered to the wizard');
+
 // 4. Walk the wizard. The demo VM starts with the NAS, so its memory counts as taken.
 const demoVM = (await api('GET', '/api/vms')).vms.find((v) => v.name === 'HomeAssistant');
 await api('PUT', `/api/vms/${demoVM.id}`, { autostart: true });
@@ -163,6 +174,20 @@ await sleep(300);
 made = (await api('GET', `/api/vms/${id}`)).vm;
 if (made.cpus !== 2 || made.memory_mib !== 2048) fail(`change dialog should set 2 cores and 2 GB, has ${made.cpus} and ${made.memory_mib} MB`);
 ok('change size dialog sets cores and memory');
+
+// 4c. Make the demo VM's disk bigger (it is off).
+el = await render(`/vms/${demoVM.id}`);
+button(el, 'Make bigger').click();
+let growDlg = await until(() => dialog() && dialog().querySelector('input[name="grow"]') && dialog(), 'make bigger dialog');
+if (!text(growDlg).includes('is 32 GB now') || !text(growDlg).includes('partition') || !text(growDlg).includes('cannot be made smaller')) fail('grow dialog should give the size, the partition step and that it cannot shrink');
+const step64 = growDlg.querySelector('input[name="grow"][value="64"]');
+step64.checked = true; step64.dispatchEvent(new window.Event('change'));
+button(growDlg, 'Make bigger').click();
+await until(() => !dialog(), 'grow dialog to close');
+await sleep(300);
+const haDisk = (await api('GET', `/api/vms/${demoVM.id}`)).devices.find((x) => x.kind === 'disk');
+if (haDisk.size !== 64 * 1024 ** 3) fail(`disk should be 64 GB, is ${haDisk.size}`);
+ok('Make bigger grows a virtual disk from 32 to 64 GB');
 
 // 5. Detail page.
 el = await render(`/vms/${id}`);

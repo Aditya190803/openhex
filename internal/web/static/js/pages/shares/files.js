@@ -49,6 +49,10 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
   let shown = [];
   let sel = -1;
   const canRead = data.previews;
+  // TrueNAS lets only a full administrator open, download or upload files;
+  // writable is false for a read-only share, dataset or person.
+  const full = data.full_admin !== false;
+  const writable = data.writable !== false;
   const label = data.path ? data.crumbs[data.crumbs.length - 1].name : s.name;
   const here = () => box.isConnected;
 
@@ -101,7 +105,7 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
     has ? sortSel : null,
     has ? viewSwitch : null,
     refreshBtn,
-    h('button.sh-new-folder', { type: 'button', 'aria-label': 'New folder', onclick: action(() => newFolder(s, data.path, (name) => { memory.select = (data.path ? data.path + '/' : '') + name; renderFiles(box, s, data.path, { howTo }); })) }, icon('folder-plus'), h('span', 'New folder')),
+    writable ? h('button.sh-new-folder', { type: 'button', 'aria-label': 'New folder', onclick: action(() => newFolder(s, data.path, (name) => { memory.select = (data.path ? data.path + '/' : '') + name; renderFiles(box, s, data.path, { howTo }); })) }, icon('folder-plus'), h('span', 'New folder')) : null,
     uploadBtn);
 
   const list = h('div.sh-files', { tabindex: '0', role: 'region', 'aria-label': `Files in ${label}`,
@@ -177,7 +181,9 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
     const notes = [];
     if (data.hidden) notes.push(`${data.hidden} hidden item${data.hidden === 1 ? ' is' : 's are'} not shown: system files and links that lead outside this folder.`);
     if (data.truncated) notes.push('This folder holds a lot of items; only the first 2000 are shown.');
-    if (!canRead) notes.push('Picture previews and downloads are not available with this TrueNAS connection. To open files, connect to the folder from your computer.');
+    if (!full) notes.push('Only a full administrator can open or upload files here.');
+    else if (!canRead) notes.push('Picture previews and downloads are not available with this TrueNAS connection. To open files, connect to the folder from your computer.');
+    if (!writable && data.readonly_reason) notes.push(data.readonly_reason);
     mount(foot, h('div.sh-foot-text.grow',
       h('p.sh-counts', query ? `${shown.length} of ${data.entries.length} shown.` : counts),
       notes.length ? h('p.sh-foot-note', notes.join(' ')) : null),
@@ -308,7 +314,7 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
       label: `Actions for ${e.name}`,
       heading: { title: e.name, sub: [typeLabel(e), e.folder ? null : bytes(e.size)].filter(Boolean).join(', ') },
       items: [
-        { label: 'Open', icon: e.folder ? 'folder-open' : 'external-link', hint: 'Enter', run: () => open(e) },
+        e.folder || full ? { label: 'Open', icon: e.folder ? 'folder-open' : 'external-link', hint: 'Enter', run: () => open(e) } : null,
         !e.folder ? { label: 'Preview', icon: 'eye', hint: 'Space', run: () => look(e) } : null,
         !e.folder && canRead && e.kind !== 'link' ? { label: 'Download', icon: 'download', run: action(() => download(s, e)) } : null,
         '-',
@@ -330,7 +336,7 @@ export async function renderFiles(box, s, rel, { howTo } = {}) {
       heading: { title: label, sub: 'This folder' },
       items: [
         uploadBtn ? { label: 'Upload files', icon: 'upload', run: pickFiles } : null,
-        { label: 'New folder', icon: 'folder-plus', run: () => newFolder(s, data.path, (name) => { memory.select = (data.path ? data.path + '/' : '') + name; renderFiles(box, s, data.path, { howTo }); }) },
+        writable ? { label: 'New folder', icon: 'folder-plus', run: () => newFolder(s, data.path, (name) => { memory.select = (data.path ? data.path + '/' : '') + name; renderFiles(box, s, data.path, { howTo }); }) } : null,
         { label: 'Refresh', icon: 'refresh-cw', run: action(reload) },
         '-',
         { label: 'Copy path', icon: 'copy', run: () => copy(nasPath(s, data.path), null, 'Path copied.') },

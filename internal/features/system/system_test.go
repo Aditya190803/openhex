@@ -529,7 +529,7 @@ func TestConfigBackup(t *testing.T) {
 		Data     string `json:"data"`
 	}
 	app.Post("/api/system/config-backup", map[string]bool{"include_secrets": false}, &real)
-	if body, _ := base64.StdEncoding.DecodeString(real.Data); !strings.Contains(string(body), "config.save") {
+	if body, _ := base64.StdEncoding.DecodeString(real.Data); system.SettingsFileKind(body) != "db" {
 		t.Fatalf("real download: %q", body)
 	}
 	ff := &fakeFetcher{}

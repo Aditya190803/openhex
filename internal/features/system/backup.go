@@ -41,7 +41,8 @@ const maxBackupBytes = 256 << 20
 
 func backupInfo(c *web.Ctx) (any, error) {
 	_, ok := fetcherFor(c)
-	return map[string]any{"supported": ok}, nil
+	_, canUpload := uploaderFor(c)
+	return map[string]any{"supported": ok, "restore_supported": canUpload, "full_admin": isFullAdmin(c)}, nil
 }
 
 var downloadPathRE = regexp.MustCompile(`^/_download/\d+(\?[A-Za-z0-9_=&.%-]*)?$`)
@@ -56,6 +57,9 @@ func downloadBackup(c *web.Ctx) (any, error) {
 	f, ok := fetcherFor(c)
 	if !ok {
 		return nil, web.Fail(http.StatusNotImplemented, "This build of OpenHex cannot download the settings file yet.")
+	}
+	if !isFullAdmin(c) {
+		return nil, web.Fail(http.StatusForbidden, onlyFullAdmin)
 	}
 	var info tnInfo
 	_ = c.Call("system.info", &info)

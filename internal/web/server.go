@@ -2,7 +2,7 @@
 //
 // Each signed-in browser session holds its own connection to TrueNAS,
 // authenticated with that person's TrueNAS account. OpenHex stores no
-// passwords and talks to no service outside your network.
+// passwords. See SECURITY.md for what it does contact.
 package web
 
 import (
@@ -17,6 +17,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"path"
 	"strconv"
 	"strings"
@@ -42,12 +43,35 @@ type Config struct {
 	Servers []NAS
 	// Demo shows a banner and the demo login hint.
 	Demo bool
-	// SecureCookies marks the session cookie Secure. Turn on behind HTTPS.
+	// SecureCookies marks the session cookie Secure (with the __Host-
+	// prefix) even on plain-HTTP requests. Turn on behind a reverse proxy
+	// that serves HTTPS. Requests that arrive over TLS always get a secure
+	// cookie.
 	SecureCookies bool
-	// IdleTimeout signs people out after this long without activity.
+	// IdleTimeout signs people out after this long without activity
+	// (default 12 hours).
 	IdleTimeout time.Duration
-	Version     string
+	// MaxSessionAge signs people out this long after they signed in, however
+	// active they are (default 7 days).
+	MaxSessionAge time.Duration
+	// TrustedProxies are reverse proxies whose X-Forwarded-For and
+	// X-Forwarded-Proto headers OpenHex believes.
+	TrustedProxies []netip.Prefix
+	// TLS describes the certificate OpenHex serves, for Settings > About.
+	TLS *TLSInfo
+	// Allowlist is TrueNAS's "Allowed IP addresses" (ui_allowlist) for the
+	// first box, as read at start. OpenHex re-reads it at each sign-in.
+	Allowlist []string
+	Version   string
 }
+
+// pendingOTPTimeout is how long a half-finished two-step sign-in waits for
+// its code.
+const pendingOTPTimeout = 5 * time.Minute
+
+// maxPendingOTP is how many half-finished two-step sign-ins one account may
+// have open at once; older ones are dropped.
+const maxPendingOTP = 3
 
 // NAS is one TrueNAS box OpenHex can manage.
 type NAS struct {
@@ -61,18 +85,21 @@ type Server struct {
 	mux      *http.ServeMux
 	mu       sync.Mutex
 	sessions map[string]*session
-	limiter  *limiter
+	// Sign-in limits: by client address, and (more leniently) by account,
+	// so guessing from many addresses is slowed too.
+	ipLimit, userLimit *Limiter
+	allow              allowlists
 }
 
 type session struct {
-	client     *truenas.Client
-	server     string // NAS name
-	user       string
+	client  *truenas.Client
+	server  string // NAS name
+	user    string
+	created time.Time
+	// mu guards the fields below; the client is safe for concurrent use.
+	mu         sync.Mutex
 	pendingOTP bool
 	lastSeen   time.Time
-	// mu serialises nothing on the client (it is safe for concurrent use);
-	// it guards the fields above.
-	mu sync.Mutex
 }
 
 // Ctx is passed to API handlers.
@@ -85,6 +112,20 @@ type Ctx struct {
 	Context context.Context
 	// Demo is true when OpenHex runs against the built-in stand-in TrueNAS.
 	Demo bool
+
+	srv    *Server
+	sess   *session
+	ip     string
+	server string
+}
+
+// EndOtherSessions signs the same account out on every other browser on
+// this NAS, keeping the one making this request (for example after the
+// person changed their own password).
+func (c *Ctx) EndOtherSessions() {
+	if c.srv != nil && c.sess != nil {
+		c.srv.endSessions(func(s *session) bool { return s != c.sess && s.server == c.sess.server && s.user == c.User })
+	}
 }
 
 // Decode reads the JSON request body into v.
@@ -155,10 +196,15 @@ func New(cfg Config) *Server {
 	if cfg.IdleTimeout == 0 {
 		cfg.IdleTimeout = 12 * time.Hour
 	}
+	if cfg.MaxSessionAge == 0 {
+		cfg.MaxSessionAge = 7 * 24 * time.Hour
+	}
 	if len(cfg.Servers) == 0 {
 		cfg.Servers = []NAS{{Name: "", Options: cfg.TrueNAS}}
 	}
-	s := &Server{cfg: cfg, mux: http.NewServeMux(), sessions: map[string]*session{}, limiter: newLimiter()}
+	userLimit := NewLimiter()
+	userLimit.Free = 10
+	s := &Server{cfg: cfg, mux: http.NewServeMux(), sessions: map[string]*session{}, ipLimit: NewLimiter(), userLimit: userLimit}
 	s.mux.HandleFunc("POST /api/login", s.login)
 	s.mux.HandleFunc("POST /api/login/otp", s.loginOTP)
 	s.mux.HandleFunc("POST /api/logout", s.logout)
@@ -184,7 +230,7 @@ func New(cfg Config) *Server {
 		writeJSON(w, http.StatusNotFound, map[string]any{"error": "No such API route"})
 	})
 	sub, _ := fs.Sub(staticFiles, "static")
-	files := http.FileServer(http.FS(sub))
+	files := http.FileServer(http.FS(noDirs{sub}))
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		// Single-page app: unknown paths without a file extension get index.html.
 		if r.URL.Path == "/favicon.ico" || r.URL.Path == "/apple-touch-icon.png" {
@@ -199,8 +245,29 @@ func New(cfg Config) *Server {
 		w.Header().Set("Cache-Control", "no-cache")
 		files.ServeHTTP(w, r)
 	})
+	if len(cfg.Allowlist) > 0 {
+		s.allow.set(cfg.Servers[0].Name, cfg.Allowlist)
+	}
 	go s.reap()
+	register(s)
 	return s
+}
+
+// noDirs hides directories from the file server, so a folder such as
+// /img/apps/ is a 404 instead of a listing. The top folder stays, for
+// index.html at /.
+type noDirs struct{ fs.FS }
+
+func (n noDirs) Open(name string) (fs.File, error) {
+	f, err := n.FS.Open(name)
+	if err != nil || name == "." {
+		return f, err
+	}
+	if st, err := f.Stat(); err != nil || st.IsDir() {
+		f.Close()
+		return nil, fs.ErrNotExist
+	}
+	return f, nil
 }
 
 // staticExists reports whether a path names a real file among the static files.
@@ -235,10 +302,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Frame-Options", "DENY")
+	// No Strict-Transport-Security: HSTS covers every port of the host, so
+	// it would force the NAS's plain-HTTP apps onto HTTPS too, and with a
+	// self-signed certificate it removes the browser's "continue anyway".
 	s.mux.ServeHTTP(w, r)
 }
 
-const cookieName = "openhex_session"
+// The session cookie. Over HTTPS it carries the __Host- prefix, which makes
+// browsers insist on Secure, Path=/ and no Domain, so no other site or
+// subdomain can set or overwrite it.
+const (
+	cookieName       = "openhex_session"
+	secureCookieName = "__Host-openhex_session"
+)
 
 func (s *Server) api(h HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -246,9 +322,14 @@ func (s *Server) api(h HandlerFunc) http.Handler {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "Missing request header"})
 			return
 		}
-		sess, token := s.sessionFor(r)
-		if sess == nil || sess.pendingOTP {
+		sess, token, pending := s.sessionFor(r)
+		if sess == nil || pending {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Please sign in"})
+			return
+		}
+		ip := s.clientIP(r)
+		if !s.allow.allowed(sess.server, ip) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": notAllowedMsg, "reason": "not_allowed"})
 			return
 		}
 		if sess.client.Closed() {
@@ -258,7 +339,8 @@ func (s *Server) api(h HandlerFunc) http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 		defer cancel()
-		c := &Ctx{R: r.WithContext(ctx), W: w, TN: sess.client, User: sess.user, Context: ctx, Demo: s.cfg.Demo}
+		c := &Ctx{R: r.WithContext(ctx), W: w, TN: sess.client, User: sess.user, Context: ctx, Demo: s.cfg.Demo,
+			srv: s, sess: sess, ip: ip, server: sess.server}
 		out, err := h(c)
 		if err != nil {
 			writeError(w, err)
@@ -285,8 +367,9 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, truenas.ErrClosed):
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "The connection to TrueNAS dropped. Please sign in again.", "reason": "nas_dropped"})
 	default:
-		log.Printf("api error: %v", err)
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": Friendly(err.Error())})
+		msg := redactTokens(err.Error())
+		log.Printf("api error: %s", msg)
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": Friendly(msg)})
 	}
 }
 
@@ -334,25 +417,52 @@ func getJob(c *Ctx) (any, error) {
 
 // ---- sessions ----
 
-func (s *Server) sessionFor(r *http.Request) (*session, string) {
-	ck, err := r.Cookie(cookieName)
-	if err != nil {
-		return nil, ""
+// secureRequest reports whether the browser reached OpenHex over HTTPS
+// (directly, or through a trusted proxy that says so).
+func (s *Server) secureRequest(r *http.Request) bool {
+	if r.TLS != nil || s.cfg.SecureCookies {
+		return true
+	}
+	return s.fromTrustedProxy(r) && strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
+}
+
+func (s *Server) cookieNameFor(r *http.Request) string {
+	if s.secureRequest(r) {
+		return secureCookieName
+	}
+	return cookieName
+}
+
+// sessionFor finds the request's session. It also reports whether the
+// session still waits for a two-step code (read under the session's lock).
+func (s *Server) sessionFor(r *http.Request) (*session, string, bool) {
+	ck, err := r.Cookie(s.cookieNameFor(r))
+	if err != nil || ck.Value == "" {
+		return nil, "", false
 	}
 	s.mu.Lock()
 	sess := s.sessions[ck.Value]
 	s.mu.Unlock()
 	if sess == nil {
-		return nil, ""
+		return nil, "", false
 	}
 	sess.mu.Lock()
 	defer sess.mu.Unlock()
-	if time.Since(sess.lastSeen) > s.cfg.IdleTimeout {
+	if s.expiredLocked(sess, time.Now()) {
 		go s.drop(ck.Value)
-		return nil, ""
+		return nil, "", false
 	}
 	sess.lastSeen = time.Now()
-	return sess, ck.Value
+	return sess, ck.Value, sess.pendingOTP
+}
+
+// expiredLocked reports whether a session has run out: idle too long,
+// signed in too long ago, or a two-step sign-in left unfinished.
+func (s *Server) expiredLocked(sess *session, now time.Time) bool {
+	if sess.pendingOTP {
+		return now.Sub(sess.created) > pendingOTPTimeout
+	}
+	return now.Sub(sess.lastSeen) > s.cfg.IdleTimeout || now.Sub(sess.created) > s.cfg.MaxSessionAge
 }
 
 func (s *Server) drop(token string) {
@@ -365,13 +475,59 @@ func (s *Server) drop(token string) {
 	}
 }
 
+// endSessions drops every session the test picks.
+func (s *Server) endSessions(pick func(*session) bool) int {
+	s.mu.Lock()
+	var gone []*session
+	for t, sess := range s.sessions {
+		if pick(sess) {
+			gone = append(gone, sess)
+			delete(s.sessions, t)
+		}
+	}
+	s.mu.Unlock()
+	for _, sess := range gone {
+		_ = sess.client.Close()
+	}
+	return len(gone)
+}
+
+var (
+	serversMu sync.Mutex
+	servers   []*Server
+)
+
+func register(s *Server) {
+	serversMu.Lock()
+	servers = append(servers, s)
+	serversMu.Unlock()
+}
+
+// EndSessionsFor signs a TrueNAS account out everywhere: every OpenHex
+// session of that username, in every browser and on every box OpenHex
+// manages, ends now (the browsers are asked to sign in again). Call it after
+// the account's password changes or the account is locked or removed. To
+// keep the browser making the request signed in, use Ctx.EndOtherSessions
+// instead. It returns how many sessions ended.
+func EndSessionsFor(username string) int {
+	serversMu.Lock()
+	all := append([]*Server{}, servers...)
+	serversMu.Unlock()
+	n := 0
+	for _, s := range all {
+		n += s.endSessions(func(sess *session) bool { return sess.user == username })
+	}
+	return n
+}
+
 func (s *Server) reap() {
 	for range time.Tick(time.Minute) {
+		now := time.Now()
 		s.mu.Lock()
 		var stale []string
 		for t, sess := range s.sessions {
 			sess.mu.Lock()
-			if time.Since(sess.lastSeen) > s.cfg.IdleTimeout || sess.client.Closed() {
+			if s.expiredLocked(sess, now) || sess.client.Closed() {
 				stale = append(stale, t)
 			}
 			sess.mu.Unlock()
@@ -380,6 +536,9 @@ func (s *Server) reap() {
 		for _, t := range stale {
 			s.drop(t)
 		}
+		s.ipLimit.prune()
+		s.userLimit.prune()
+		sharedLimiter.prune()
 	}
 }
 
@@ -391,17 +550,88 @@ func newToken() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-func (s *Server) setCookie(w http.ResponseWriter, token string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true,
-		Secure: s.cfg.SecureCookies, SameSite: http.SameSiteStrictMode, MaxAge: maxAge})
+func (s *Server) setCookie(w http.ResponseWriter, r *http.Request, token string, maxAge int) {
+	secure := s.secureRequest(r)
+	name := cookieName
+	if secure {
+		name = secureCookieName
+	}
+	http.SetCookie(w, &http.Cookie{Name: name, Value: token, Path: "/", HttpOnly: true,
+		Secure: secure, SameSite: http.SameSiteStrictMode, MaxAge: maxAge})
 }
 
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
+// fromTrustedProxy reports whether the request came straight from one of
+// the configured reverse proxies.
+func (s *Server) fromTrustedProxy(r *http.Request) bool {
+	if len(s.cfg.TrustedProxies) == 0 {
+		return false
+	}
+	a, err := netip.ParseAddr(remoteHost(r.RemoteAddr))
+	return err == nil && inPrefixes(a.Unmap(), s.cfg.TrustedProxies)
+}
+
+func remoteHost(addr string) string {
+	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
-		return r.RemoteAddr
+		return addr
 	}
 	return host
+}
+
+func inPrefixes(a netip.Addr, list []netip.Prefix) bool {
+	for _, p := range list {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// clientIP is the browser's address. Behind a trusted reverse proxy it is
+// the last address in X-Forwarded-For that is not itself a trusted proxy.
+func (s *Server) clientIP(r *http.Request) string {
+	ip := remoteHost(r.RemoteAddr)
+	if !s.fromTrustedProxy(r) {
+		return ip
+	}
+	var hops []string
+	for _, v := range r.Header.Values("X-Forwarded-For") {
+		hops = append(hops, strings.Split(v, ",")...)
+	}
+	for i := len(hops) - 1; i >= 0; i-- {
+		a, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
+		if err != nil {
+			break
+		}
+		a = a.Unmap()
+		ip = a.String()
+		if !inPrefixes(a, s.cfg.TrustedProxies) {
+			break
+		}
+	}
+	return ip
+}
+
+// loginTry is one reserved sign-in try, counted against both the client's
+// address and the account.
+type loginTry struct{ ip, user *Attempt }
+
+func (t loginTry) Fail()    { t.ip.Fail(); t.user.Fail() }
+func (t loginTry) Success() { t.ip.Success(); t.user.Success() }
+func (t loginTry) Done()    { t.ip.Done(); t.user.Done() }
+
+// beginLogin reserves a sign-in try before anything is sent to TrueNAS.
+func (s *Server) beginLogin(ip, nas, user string) (loginTry, time.Duration) {
+	a1, wait := s.ipLimit.Begin("ip|" + ip)
+	if a1 == nil {
+		return loginTry{}, wait
+	}
+	a2, wait := s.userLimit.Begin("user|" + nas + "/" + strings.ToLower(user))
+	if a2 == nil {
+		a1.Done()
+		return loginTry{}, wait
+	}
+	return loginTry{ip: a1, user: a2}, 0
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
@@ -409,11 +639,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Missing request header"})
 		return
 	}
-	ip := clientIP(r)
-	if wait := s.limiter.wait(ip); wait > 0 {
-		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "Too many tries. Wait " + wait.Round(time.Second).String() + " and try again."})
-		return
-	}
+	ip := s.clientIP(r)
 	var in struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
@@ -423,23 +649,40 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Enter your TrueNAS username and password."})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	defer cancel()
+	in.Username = strings.TrimSpace(in.Username)
 	nas, ok := s.findNAS(in.Server)
 	if !ok {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Pick which NAS to sign in to."})
 		return
 	}
+	if !s.allow.allowed(nas.Name, ip) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": notAllowedMsg, "reason": "not_allowed"})
+		return
+	}
+	try, wait := s.beginLogin(ip, nas.Name, in.Username)
+	if try.ip == nil {
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": tooMany(wait)})
+		return
+	}
+	defer try.Done()
+	// Signing in again replaces this browser's earlier session.
+	if ck, err := r.Cookie(s.cookieNameFor(r)); err == nil && ck.Value != "" {
+		s.drop(ck.Value)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
 	client, err := truenas.Dial(ctx, nas.Options)
 	if err != nil {
 		log.Printf("login: %v", err)
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "OpenHex could not reach your TrueNAS box. Check that it is on and that the address in OpenHex's settings is right."})
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "OpenHex could not reach your TrueNAS box. Check that it is on, and that the TrueNAS address OpenHex was started with (OPENHEX_TRUENAS_URL) is right."})
 		return
 	}
 	res, err := client.Login(ctx, in.Username, in.Password)
 	if err != nil {
 		_ = client.Close()
-		s.limiter.fail(ip)
+		try.Fail()
+		// TrueNAS's audit log sees OpenHex's address, not the browser's.
+		log.Printf("sign-in failed for %q from %s", in.Username, ip)
 		var te *truenas.Error
 		msg := err.Error()
 		if errors.As(err, &te) {
@@ -448,14 +691,59 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": msg})
 		return
 	}
-	s.limiter.ok(ip)
+	now := time.Now()
+	sess := &session{client: client, server: nas.Name, user: in.Username, created: now, lastSeen: now}
+	if res == truenas.LoginOTPRequired {
+		// The password was right, but the sign-in is not done: keep the
+		// failure count until the code is right too.
+		sess.pendingOTP = true
+		s.limitPending(nas.Name, in.Username)
+	} else {
+		if !s.allow.check(ctx, nas.Name, client, ip) {
+			_ = client.Close()
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": notAllowedMsg, "reason": "not_allowed"})
+			return
+		}
+		try.Success()
+	}
 	token := newToken()
-	sess := &session{client: client, server: nas.Name, user: in.Username, pendingOTP: res == truenas.LoginOTPRequired, lastSeen: time.Now()}
 	s.mu.Lock()
 	s.sessions[token] = sess
 	s.mu.Unlock()
-	s.setCookie(w, token, 0)
+	s.setCookie(w, r, token, 0)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "otp_required": sess.pendingOTP, "user": in.Username})
+}
+
+// limitPending keeps at most maxPendingOTP-1 unfinished two-step sign-ins of
+// one account, dropping the oldest, to make room for a new one.
+func (s *Server) limitPending(nas, user string) {
+	type pend struct {
+		token   string
+		created time.Time
+	}
+	var list []pend
+	s.mu.Lock()
+	for t, sess := range s.sessions {
+		if sess.server != nas || sess.user != user {
+			continue
+		}
+		sess.mu.Lock()
+		if sess.pendingOTP {
+			list = append(list, pend{t, sess.created})
+		}
+		sess.mu.Unlock()
+	}
+	s.mu.Unlock()
+	for len(list) >= maxPendingOTP {
+		oldest := 0
+		for i, p := range list {
+			if p.created.Before(list[oldest].created) {
+				oldest = i
+			}
+		}
+		s.drop(list[oldest].token)
+		list = append(list[:oldest], list[oldest+1:]...)
+	}
 }
 
 func (s *Server) loginOTP(w http.ResponseWriter, r *http.Request) {
@@ -463,51 +751,69 @@ func (s *Server) loginOTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Missing request header"})
 		return
 	}
-	ck, err := r.Cookie(cookieName)
-	if err != nil {
+	sess, token, pending := s.sessionFor(r)
+	if sess == nil || !pending {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Please sign in"})
 		return
 	}
-	s.mu.Lock()
-	sess := s.sessions[ck.Value]
-	s.mu.Unlock()
-	if sess == nil || !sess.pendingOTP {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Please sign in"})
+	ip := s.clientIP(r)
+	try, wait := s.beginLogin(ip, sess.server, sess.user)
+	if try.ip == nil {
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": tooMany(wait)})
 		return
 	}
-	ip := clientIP(r)
-	if wait := s.limiter.wait(ip); wait > 0 {
-		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "Too many tries. Wait " + wait.Round(time.Second).String() + " and try again."})
-		return
-	}
+	defer try.Done()
 	var in struct {
 		Code string `json:"code"`
 	}
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&in)
-	if err := sess.client.LoginOTP(r.Context(), strings.TrimSpace(in.Code)); err != nil {
-		s.limiter.fail(ip)
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	if err := sess.client.LoginOTP(ctx, strings.TrimSpace(in.Code)); err != nil {
+		try.Fail()
+		log.Printf("two-step code failed for %q from %s", sess.user, ip)
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "That code did not work. Try the newest one from your authenticator app."})
 		return
 	}
-	s.limiter.ok(ip)
+	if !s.allow.check(ctx, sess.server, sess.client, ip) {
+		s.drop(token)
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": notAllowedMsg, "reason": "not_allowed"})
+		return
+	}
+	try.Success()
+	// A fresh token for the finished sign-in.
+	fresh := newToken()
+	s.mu.Lock()
+	delete(s.sessions, token)
+	s.sessions[fresh] = sess
+	s.mu.Unlock()
 	sess.mu.Lock()
 	sess.pendingOTP = false
+	sess.created = time.Now()
+	sess.lastSeen = sess.created
 	sess.mu.Unlock()
+	s.setCookie(w, r, fresh, 0)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "user": sess.user})
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
-	if ck, err := r.Cookie(cookieName); err == nil {
+	// Like every other change, signing out needs the header a plain form or
+	// link on another site cannot send.
+	if r.Header.Get("X-OpenHex") != "1" {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Missing request header"})
+		return
+	}
+	if ck, err := r.Cookie(s.cookieNameFor(r)); err == nil {
 		s.drop(ck.Value)
 	}
-	s.setCookie(w, "", -1)
+	s.setCookie(w, r, "", -1)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
-	sess, _ := s.sessionFor(r)
+	sess, _, pending := s.sessionFor(r)
 	user, server := "", ""
-	if sess != nil && !sess.pendingOTP && !sess.client.Closed() {
+	if sess != nil && !pending && !sess.client.Closed() {
 		user, server = sess.user, sess.server
 	}
 	names := []string{}
@@ -516,8 +822,12 @@ func (s *Server) meta(w http.ResponseWriter, r *http.Request) {
 			names = append(names, n.Name)
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"demo": s.cfg.Demo, "version": s.cfg.Version, "user": user,
-		"servers": names, "server": server})
+	out := map[string]any{"demo": s.cfg.Demo, "version": s.cfg.Version, "user": user,
+		"servers": names, "server": server, "https": s.secureRequest(r)}
+	if s.cfg.TLS != nil {
+		out["tls"] = s.cfg.TLS
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // findNAS picks the box a sign-in is for. An empty name means the first box.
@@ -533,47 +843,21 @@ func (s *Server) findNAS(name string) (NAS, bool) {
 	return NAS{}, false
 }
 
-// ---- login rate limiting ----
-
-type limiter struct {
-	mu    sync.Mutex
-	fails map[string][]time.Time
-}
-
-func newLimiter() *limiter { return &limiter{fails: map[string][]time.Time{}} }
-
-// After 5 failures in 10 minutes, wait 30s per extra failure (max 10 min).
-func (l *limiter) wait(ip string) time.Duration {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	recent := l.fails[ip][:0]
-	for _, t := range l.fails[ip] {
-		if time.Since(t) < 10*time.Minute {
-			recent = append(recent, t)
+// redactTokens hides one-time download tokens (auth_token=...) in a message
+// that may be logged or shown.
+func redactTokens(msg string) string {
+	const key = "auth_token="
+	for i := 0; ; {
+		j := strings.Index(msg[i:], key)
+		if j < 0 {
+			return msg
 		}
+		start := i + j + len(key)
+		end := start
+		for end < len(msg) && !strings.ContainsRune("&\" '\n", rune(msg[end])) {
+			end++
+		}
+		msg = msg[:start] + "REDACTED" + msg[end:]
+		i = start + len("REDACTED")
 	}
-	l.fails[ip] = recent
-	if len(recent) < 5 {
-		return 0
-	}
-	d := time.Duration(len(recent)-4) * 30 * time.Second
-	if d > 10*time.Minute {
-		d = 10 * time.Minute
-	}
-	if left := d - time.Since(recent[len(recent)-1]); left > 0 {
-		return left
-	}
-	return 0
-}
-
-func (l *limiter) fail(ip string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.fails[ip] = append(l.fails[ip], time.Now())
-}
-
-func (l *limiter) ok(ip string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	delete(l.fails, ip)
 }

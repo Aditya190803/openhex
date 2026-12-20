@@ -130,10 +130,15 @@ func TestUpload(t *testing.T) {
 		t.Fatalf("size limit: %d %v", code, out)
 	}
 	app.Fake.Mu.Lock()
-	media := app.Fake.FindDataset("tank/Media")
-	media.Used = media.Quota - 5
+	family := app.Fake.FindDataset("tank/Family")
+	family.Quota, family.Used = 1<<30, 1<<30-5
 	app.Fake.Mu.Unlock()
-	if code, out = upload(t, app, "Media", "", "big.bin", make([]byte, 6), false); code != 507 || !strings.Contains(out["error"].(string), "not enough free space") {
+	code, out = upload(t, app, "Family", "", "big.bin", make([]byte, 6), false)
+	app.Fake.Mu.Lock()
+	family.Quota = 0
+	app.Fake.Mu.Unlock()
+	if code != 507 || !strings.Contains(out["error"].(string), "not enough free space") {
+		restore()
 		t.Fatalf("free space: %d %v", code, out)
 	}
 	if len(sent) != 0 {

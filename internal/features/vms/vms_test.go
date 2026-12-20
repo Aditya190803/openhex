@@ -65,6 +65,18 @@ func failCode(t *testing.T, app *testkit.App, method, path string, body any, wan
 	}
 }
 
+// addBridge gives the stand-in NAS a bridge br0 over eno1, as Settings >
+// Network makes for virtual machines.
+func addBridge(app *testkit.App) {
+	withFake(app, func(s *fake.Server) {
+		st := s.Sys()
+		eno1 := st.Ifaces[0]
+		st.Ifaces = append(st.Ifaces, &fake.SysIface{Name: "br0", Type: "BRIDGE", Members: []string{eno1.Name}, MAC: eno1.MAC,
+			Link: true, DHCP: true, DHCPAddr: eno1.DHCPAddr})
+		eno1.DHCP = false
+	})
+}
+
 func withFake(app *testkit.App, fn func(s *fake.Server)) {
 	app.Fake.Mu.Lock()
 	defer app.Fake.Mu.Unlock()
@@ -220,7 +232,12 @@ func TestCreateWindowsVM(t *testing.T) {
 		} `json:"host"`
 	}
 	app.Get("/api/vms/options", &opts)
-	if len(opts.Presets) != 3 || len(opts.Pools) != 0 || len(opts.Bridges) != 1 || len(opts.Interfaces) != 1 || opts.Host.MaxCPUs != 12 || opts.Host.MemoryMiB != 32768 {
+	if len(opts.Bridges) != 0 || len(opts.Interfaces) != 2 {
+		t.Fatalf("no bridge yet, two ports: %+v", opts)
+	}
+	addBridge(app)
+	app.Get("/api/vms/options", &opts)
+	if len(opts.Presets) != 3 || len(opts.Pools) != 0 || len(opts.Bridges) != 1 || len(opts.Interfaces) != 2 || opts.Host.MaxCPUs != 12 || opts.Host.MemoryMiB != 32768 {
 		t.Fatalf("options: %+v", opts)
 	}
 	in := map[string]any{"kind": "windows", "name": "Win11", "pool": "tank", "iso": "/mnt/tank/isos/Win11_24H2.iso", "network": "br0"}
@@ -505,8 +522,9 @@ func TestContainersOn27(t *testing.T) {
 		Bridges    []string `json:"bridges"`
 		Interfaces []string `json:"interfaces"`
 	}
+	addBridge(app)
 	app.Get("/api/vms/options", &opts)
-	if len(opts.Bridges) != 1 || len(opts.Interfaces) != 1 {
+	if len(opts.Bridges) != 1 || opts.Bridges[0] != "br0" || len(opts.Interfaces) != 2 {
 		t.Fatalf("27 networks: %+v", opts)
 	}
 }

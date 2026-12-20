@@ -32,11 +32,30 @@ type PutOptions struct {
 // {"job_id": n}. The body is streamed with an exact Content-Length, never
 // held in memory, and only filesystem.put can be called this way.
 func (c *Client) Put(ctx context.Context, dest string, opts PutOptions, body io.Reader, size int64) (int64, error) {
+	if !strings.HasPrefix(dest, "/") || path.Clean(dest) != dest {
+		return 0, errors.New("not a file path for an upload")
+	}
+	return c.Upload(ctx, "filesystem.put", []any{dest, opts}, path.Base(dest), body, size)
+}
+
+// uploadMethods are the job methods that may take a file through /_upload/.
+var uploadMethods = map[string]bool{"filesystem.put": true, "config.upload": true}
+
+// Upload streams size bytes from body to a TrueNAS job method that reads a
+// file from its input pipe (filesystem.put, config.upload) through
+// POST /_upload/, and returns the job's id. See Put.
+func (c *Client) Upload(ctx context.Context, method string, params []any, filename string, body io.Reader, size int64) (int64, error) {
 	if c.httpBase == "" {
 		return 0, errors.New("no TrueNAS address for uploads")
 	}
-	if !strings.HasPrefix(dest, "/") || path.Clean(dest) != dest || size < 0 {
-		return 0, errors.New("not a file path for an upload")
+	if !uploadMethods[method] || size < 0 {
+		return 0, errors.New("not an upload TrueNAS takes")
+	}
+	if params == nil {
+		params = []any{}
+	}
+	if filename == "" {
+		filename = "upload"
 	}
 	var token string
 	// ttl 300 s, no attributes, same origin only, single use.
@@ -46,7 +65,7 @@ func (c *Client) Put(ctx context.Context, dest string, opts PutOptions, body io.
 	if token == "" {
 		return 0, errors.New("TrueNAS sent no upload token")
 	}
-	data, err := json.Marshal(map[string]any{"method": "filesystem.put", "params": []any{dest, opts}})
+	data, err := json.Marshal(map[string]any{"method": method, "params": params})
 	if err != nil {
 		return 0, err
 	}
@@ -57,7 +76,7 @@ func (c *Client) Put(ctx context.Context, dest string, opts PutOptions, body io.
 	if err := mw.WriteField("data", string(data)); err != nil {
 		return 0, err
 	}
-	if _, err := mw.CreateFormFile("file", path.Base(dest)); err != nil {
+	if _, err := mw.CreateFormFile("file", filename); err != nil {
 		return 0, err
 	}
 	headLen := head.Len()

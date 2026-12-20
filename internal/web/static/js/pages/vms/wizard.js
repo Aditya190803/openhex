@@ -135,7 +135,9 @@ export async function renderWizard(el) {
           h('span.vm-opt-text', h('strong', o.label), h('span.hint', o.help)));
         return [
           h('fieldset.vm-group', h('legend', 'Network'),
-            h('div.vm-choices', nets.map((n) => opt2('network', n, st.network === n.value, () => { st.network = n.value; st.netPicked = true; })))),
+            h('div.vm-choices', nets.map((n) => opt2('network', n, st.network === n.value, () => { st.network = n.value; st.netPicked = true; }))),
+            opt.bridges.length ? null : h('p.hint', 'To let it reach the NAS\'s shared folders and apps too, ',
+              link('/system/network', 'set up a bridge in Settings, Network'), ' first. You can switch it over later.')),
           h('fieldset.vm-group', h('legend', 'Screen'),
             h('div.vm-choices', [
               { value: 'web', label: 'Show the screen in my web browser (recommended)', help: 'You need it to click through the installer. It opens from the virtual machine\'s page.' },

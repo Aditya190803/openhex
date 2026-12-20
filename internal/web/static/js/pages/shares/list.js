@@ -6,6 +6,8 @@ import { h, mount, get, post, empty, link, go, action, toast, bytes, icon, pageH
 import { whoShort, shareStatus, extrasText, folderPath, names, spaceCell, plainRow } from './common.js';
 import { createDialog } from './dialogs.js';
 import { advancedSection } from './advanced.js';
+import { encryptedFolderDialog } from './encryption.js';
+import { unlockDialog } from '../storage/encryption.js';
 
 const intro = 'Folders on your NAS that your computers and phones can open.';
 
@@ -23,7 +25,9 @@ export async function renderList(el, ctx) {
   }
 
   const create = () => h('button.primary', { type: 'button', onclick: action(() => createDialog(data, refresh)) }, icon('folder-plus'), 'New shared folder');
-  const head = pageHead({ title: 'Shared folders', text: intro, help: 'shares', actions: [create()] });
+  const head = pageHead({ title: 'Shared folders', text: intro, help: 'shares', actions: [
+    h('button', { type: 'button', onclick: action(() => encryptedFolderDialog(data, refresh)) }, icon('folder-lock'), 'New encrypted folder'),
+    create()] });
 
   const body = [];
   if (data.shares.length && !data.service.running) {
@@ -41,7 +45,7 @@ export async function renderList(el, ctx) {
         'Make a folder that everyone at home can open, like Family or Photos. You choose who can use it.', create())));
   } else {
     const pools = new Map(data.pools.map((p) => [p.name, p]));
-    const rows = data.shares.map((s) => ({ s, el: shareRow(s, pools.get(s.pool)) }));
+    const rows = data.shares.map((s) => ({ s, el: shareRow(s, pools.get(s.pool), refresh) }));
     const table = h('div.table-wrap', h('table.table.sh-shares',
       h('thead', h('tr', h('th', 'Folder'), h('th.sh-space-col', 'Space used'), h('th.sh-who-col', 'Who can use it'), h('th', 'Status'), h('th.sh-act', h('span.sr-only', 'Open')))),
       h('tbody', rows.map((r) => r.el))));
@@ -77,7 +81,7 @@ function summary(data) {
   return `${bytes(used)} used, ${bytes(free)} free ${where}.` + (off ? ` ${off === 1 ? 'One is' : `${off} are`} turned off.` : '');
 }
 
-function shareRow(s, pool) {
+function shareRow(s, pool, refresh) {
   const href = folderPath(s.name);
   const extra = [s.description, extrasText(s)].filter(Boolean).map((t) => t.replace(/\.$/, '')).join('. ');
   const who = whoShort(s.access);
@@ -95,7 +99,10 @@ function shareRow(s, pool) {
   h('td.sh-share-space', spaceCell(s, pool)),
   h('td.sh-share-who', h('span.sh-who', { title: full }, who)),
   h('td.sh-share-status', shareStatus(s)),
-  h('td.sh-act', openLink(href, s.name)));
+  // A locked folder's one action is to unlock it.
+  h('td.sh-act', s.locked && (s.dataset || s.pool)
+    ? h('button.sm.sh-unlock', { type: 'button', 'aria-label': `Unlock ${s.name}`, onclick: action(() => unlockDialog(s.dataset || s.pool, refresh)) }, 'Unlock')
+    : openLink(href, s.name)));
 }
 
 function openLink(href, name) {

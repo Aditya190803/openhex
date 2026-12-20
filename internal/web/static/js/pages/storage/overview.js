@@ -7,6 +7,7 @@ import {
   groupType, diskLink, canFailText, addUp, poolLine, stateWord, checkLine, nextCheckText,
 } from './common.js';
 import { importDialog, scheduleDialog } from './dialogs.js';
+import { encryptionRoots, lockedNotice } from './encryption.js';
 
 const enc = encodeURIComponent;
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -14,6 +15,7 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 export async function renderOverview(el, ctx) {
   const [pools, disks, boot] = await Promise.all([
     get('/api/storage/pools'), get('/api/storage/disks'), get('/api/storage/boot').catch(() => null)]);
+  const locked = (await encryptionRoots()).filter((r) => r.locked);
   const refresh = () => renderOverview(el, ctx);
   const unused = disks.filter((d) => d.unused);
 
@@ -31,7 +33,7 @@ export async function renderOverview(el, ctx) {
       pools.length && unused.length ? link('/setup', h('span.button.primary', 'New pool')) : null],
   });
 
-  const body = [];
+  const body = locked.map((r) => lockedNotice(r, refresh));
   if (!pools.length) {
     body.push(card({ cls: 'st-empty' }, empty({ icon: 'database', title: 'No storage pool yet' },
       unused.length ? `You have ${plural(unused.length, 'free disk', 'free disks')}. A pool joins disks together so you can keep files, apps and backups on them.`

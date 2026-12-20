@@ -432,12 +432,12 @@ func restoreCopy(c *web.Ctx) (any, error) {
 	if findDataset(ds, dst) != nil {
 		return nil, web.Fail(http.StatusConflict, fmt.Sprintf("There is already a folder called %q. Pick another name.", name))
 	}
+	// pool.snapshot.clone (25.10 and 27) mounts the copy itself. The
+	// zfs.resource fallback is for a TrueNAS without it; OpenHex does not
+	// call zfs.resource.mount, which is private to TrueNAS.
 	err = c.Call("pool.snapshot.clone", nil, map[string]any{"snapshot": s.ID, "dataset_dst": dst})
 	if methodMissing(err) {
 		err = c.Call("zfs.resource.snapshot.clone", nil, map[string]any{"snapshot": s.ID, "dataset": dst})
-		if err == nil {
-			_ = c.Call("zfs.resource.mount", nil, dst)
-		}
 	}
 	if err != nil {
 		return nil, err

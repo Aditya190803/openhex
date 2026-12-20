@@ -32,7 +32,11 @@ assert sys.argv[1] == "call", sys.argv
 method, args = sys.argv[2], [json.loads(a) if a[:1] in "[{" else int(a) for a in sys.argv[3:]]
 out = None
 if method == "system.general.config":
-    out = {"ui_httpsport": 443, "ui_port": 80, "ui_address": ["0.0.0.0"], "ui_allowlist": []}
+    out = {"ui_httpsport": 443, "ui_port": 80, "ui_address": ["0.0.0.0"],
+           "ui_allowlist": ["192.168.1.0/24", "10.0.0.5/32"], "ui_certificate": {"id": 1}}
+elif method == "certificate.get_instance":
+    d = os.environ["CERTS"]
+    out = {"id": args[0], "certificate_path": d + "/api.crt", "privatekey_path": d + "/api.key"}
 elif method == "initshutdownscript.query":
     flt = args[0] if args else []
     out = [s for s in st["scripts"] if all(s[k] == v for k, op, v in flt)]
@@ -59,6 +63,20 @@ chmod +x "$t/bin"/*
 export PATH="$t/bin:$PATH"
 export OPENHEX_DIR="$t/data/openhex" OPENHEX_RUN_DIR="$t/run/openhex" OPENHEX_FALLBACK_DIR="$t/run/fallback"
 
+# TrueNAS's web server settings and certificate files.
+export CERTS="$t/certs" OPENHEX_NGINX_CONF="$t/nginx.conf"
+mkdir -p "$CERTS"
+for f in web.crt web.key api.crt api.key; do echo "$f" >"$CERTS/$f"; done
+cat >"$OPENHEX_NGINX_CONF" <<N
+http {
+    server {
+        listen 0.0.0.0:443 default_server ssl http2;
+        ssl_certificate "$CERTS/web.crt";
+        ssl_certificate_key "$CERTS/web.key";
+    }
+}
+N
+
 # Any ELF program that accepts --version stands in for the openhex binary.
 fakebin=$(type -P true)
 
@@ -84,8 +102,46 @@ grep -q -- '-p DynamicUser=yes' "$CALLS" || fail "not a dynamic user"
 grep -q -- '--setenv=OPENHEX_TRUENAS_URL=wss://127.0.0.1:443/api/current' "$CALLS" || fail "wrong TrueNAS URL"
 grep -q -- '--setenv=OPENHEX_LISTEN=:8080' "$CALLS" || fail "wrong listen address"
 grep -q -- '-p CapabilityBoundingSet= ' "$CALLS" || fail "capabilities not dropped for port 8080"
-grep -q 'http://.*:8080' "$t/out1" || grep -q '<this TrueNAS box>:8080' "$t/out1" || fail "no address printed"
+grep -q 'https://.*:8080' "$t/out1" || grep -q 'https://<this TrueNAS box>:8080' "$t/out1" || fail "no https address printed"
+grep -q -- '--setenv=OPENHEX_TRUENAS_ALLOWLIST=192.168.1.0/24,10.0.0.5/32' "$CALLS" || fail "allowed IP addresses not passed on"
+grep -q -- "-p LoadCredential=tls-cert:$OPENHEX_RUN_DIR/tls/cert.pem -p LoadCredential=tls-key:$OPENHEX_RUN_DIR/tls/key.pem" "$CALLS" ||
+	fail "certificate not handed over as credentials"
+cmp -s "$OPENHEX_RUN_DIR/tls/cert.pem" "$CERTS/web.crt" || fail "not TrueNAS's web certificate"
+cmp -s "$OPENHEX_RUN_DIR/tls/key.pem" "$CERTS/web.key" || fail "not TrueNAS's web key"
+[ "$(stat -c %a "$OPENHEX_RUN_DIR/tls")" = 700 ] && [ "$(stat -c %a "$OPENHEX_RUN_DIR/tls/key.pem")" = 600 ] ||
+	fail "certificate files are not private"
+grep -q 'OPENHEX_HTTP=' "$CALLS" && fail "HTTPS should be on by default"
 echo "ok: install"
+
+# --- the certificate: from the middleware, OpenHex's own, or off -------------------
+mv "$OPENHEX_NGINX_CONF" "$OPENHEX_NGINX_CONF.off"
+: >"$CALLS"
+sh "$OPENHEX_DIR/openhex-start.sh" 2>/dev/null
+cmp -s "$OPENHEX_RUN_DIR/tls/cert.pem" "$CERTS/api.crt" || fail "did not ask the middleware for the certificate files"
+grep -q 'midclt call certificate.get_instance 1' "$CALLS" || fail "certificate.get_instance not called"
+rm "$CERTS/api.crt"
+cp "$OPENHEX_DIR/openhex" "$t/realbin"
+cat >"$OPENHEX_DIR/openhex" <<'F'
+#!/bin/sh
+case "$1" in
+--make-cert) mkdir -p "$2" && echo self-cert >"$2/cert.pem" && echo self-key >"$2/key.pem" && echo AB:CD ;;
+esac
+F
+: >"$CALLS"
+sh "$OPENHEX_DIR/openhex-start.sh" 2>/dev/null
+grep -q 'self-cert' "$OPENHEX_RUN_DIR/tls/cert.pem" || fail "no fallback to OpenHex's own certificate"
+[ -f "$OPENHEX_DIR/tls/key.pem" ] || fail "own certificate not kept in the data folder"
+grep -q 'LoadCredential=tls-cert' "$CALLS" || fail "own certificate not handed over"
+echo 'OPENHEX_TLS=off' >>"$OPENHEX_DIR/openhex.env"
+: >"$CALLS"
+sh "$OPENHEX_DIR/openhex-start.sh" 2>/dev/null
+grep -q -- '--setenv=OPENHEX_HTTP=1' "$CALLS" || fail "OPENHEX_TLS=off did not turn HTTPS off"
+grep -q 'LoadCredential' "$CALLS" && fail "a certificate was passed with HTTPS off"
+sed -i '/^OPENHEX_TLS=off$/d' "$OPENHEX_DIR/openhex.env"
+cp "$t/realbin" "$OPENHEX_DIR/openhex"
+cp "$CERTS/web.crt" "$CERTS/api.crt"
+mv "$OPENHEX_NGINX_CONF.off" "$OPENHEX_NGINX_CONF"
+echo "ok: certificate"
 
 # --- reinstall with another port: no duplicate init script, settings kept ---------
 echo '# my note' >>"$OPENHEX_DIR/openhex.env"
@@ -107,7 +163,7 @@ E
 (cd "$t" && sh "$OPENHEX_DIR/openhex-start.sh" 2>/dev/null)
 [ ! -e "$t/PWNED" ] || fail "openhex.env was executed"
 grep -q -- '--setenv=OPENHEX_TRUENAS_URL=wss://10.0.0.5:8443/api/current' "$CALLS" || fail "quoted URL not read"
-grep -q 'midclt call system.general.config' "$CALLS" && fail "should not ask midclt when the URL is set"
+grep -q -- '--setenv=OPENHEX_TRUENAS_ALLOWLIST=' "$CALLS" || fail "allowed IP addresses not read with a set URL"
 echo "ok: settings parsing"
 
 # --- run.sh pins the fingerprint printed by the binary ------------------------------
@@ -123,6 +179,10 @@ OPENHEX_TRUENAS_URL=wss://127.0.0.1:443/api/current sh "$t/rs/run.sh" | grep -q 
 	fail "run.sh did not pass the fingerprint"
 OPENHEX_TRUENAS_URL=wss://127.0.0.1:443/api/current OPENHEX_TRUENAS_FINGERPRINT=pinned sh "$t/rs/run.sh" |
 	grep -q '^OPENHEX_TRUENAS_FINGERPRINT=pinned$' || fail "run.sh overrode a pinned fingerprint"
+mkdir -p "$t/creds" && echo c >"$t/creds/tls-cert" && echo k >"$t/creds/tls-key"
+CREDENTIALS_DIRECTORY="$t/creds" OPENHEX_TRUENAS_URL=ws://127.0.0.1:80/api/current sh "$t/rs/run.sh" >"$t/rsout"
+grep -q "^OPENHEX_TLS_CERT=$t/creds/tls-cert\$" "$t/rsout" && grep -q "^OPENHEX_TLS_KEY=$t/creds/tls-key\$" "$t/rsout" ||
+	fail "run.sh did not use the certificate credentials"
 echo "ok: run.sh"
 
 # --- refuses a file that is not a program -------------------------------------------

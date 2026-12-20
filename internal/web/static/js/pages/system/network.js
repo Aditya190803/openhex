@@ -3,7 +3,7 @@
 // back by itself unless OpenHex confirms within a minute that it can still
 // reach the NAS.
 import { h, mount, get, put, post, field, formData, modal, toast, action, badge, confirmDialog, card, kvList, list, notice, icon } from '../../ui.js';
-import { page } from './common.js';
+import { page, staticRow } from './common.js';
 
 const masks = [
   [24, '255.255.255.0 (/24, most home networks)'],
@@ -30,7 +30,44 @@ export async function renderNetwork(el, ctx) {
       kvList([
         ['Router (gateway)', h('span.mono', n.gateway || 'None')],
         ['DNS servers', h('span.mono', n.dns.length ? n.dns.join(', ') : 'None')],
-      ]))));
+      ])),
+    n.vm_bridge ? vmCard(n, refresh) : null));
+}
+
+// Virtual machines plugged straight into a port reach the home network but
+// not the NAS itself. A bridge over the main port lets them reach both.
+function vmCard(n, refresh) {
+  const b = n.vm_bridge;
+  let row;
+  if (b.name) {
+    row = staticRow({ media: 'network', title: 'Virtual machines can reach the NAS',
+      sub: `Through bridge ${b.name}. Pick it when you create one.`, side: badge('ok', 'Set up') });
+  } else {
+    row = staticRow({ media: 'network', title: 'Let virtual machines reach the NAS',
+      sub: b.problem || `Adds a bridge over port ${b.port}. Takes about a minute.`,
+      side: b.problem || n.pending ? null : h('button.sm', { type: 'button', onclick: () => bridgeDialog(n, refresh) }, 'Set up') });
+  }
+  return card({ title: 'Virtual machines', id: 'vm-bridge',
+    sub: b.name ? null : 'A virtual machine plugged into a port reaches your home network, but not the NAS\'s own shared folders and apps.' }, list([row]));
+}
+
+function bridgeDialog(n, refresh) {
+  const b = n.vm_bridge;
+  const body = [
+    notice('warn', [h('strong', 'The NAS\'s network restarts for a moment.'),
+      h('p', 'Copies to shared folders, apps and virtual machines can lose their connection for a few seconds. Do this when nobody is busy on the NAS.')]),
+    h('ol.sys-steps',
+      h('li', h('strong', `The NAS's address moves from port ${b.port} to a new bridge.`), ' The cable and port stay the same.'),
+      h('li', h('strong', 'TrueNAS tries it first.'), ` OpenHex then checks it can still reach the NAS and keeps the change.`),
+      h('li', h('strong', 'If it cannot, nothing is lost.'), ` TrueNAS puts the old settings back by itself within ${n.checkin_seconds} seconds.`)),
+    b.dhcp ? notice('info', `Port ${b.port} gets its address from your router. The router may hand the bridge a different address. If it does, OpenHex loses contact and the change is undone. To avoid that, reserve the NAS's address in your router first, or give ${b.port} a fixed address.`) : null,
+    h('p.hint', 'Virtual machines already plugged straight into this port must be switched to the bridge first; TrueNAS says so if one is.'),
+  ];
+  modal({ title: 'Let virtual machines reach the NAS?', body, actions: [{ label: 'Set up the bridge', primary: true, onclick: async () => {
+    const r = await post('/api/system/network/bridge', { port: b.port });
+    testing(r.seconds, refresh);
+    return true;
+  } }] });
 }
 
 const kinds = { PHYSICAL: 'Network port', BRIDGE: 'Bridge', VLAN: 'Virtual network (VLAN)', LINK_AGGREGATION: 'Combined ports' };
@@ -38,7 +75,8 @@ const kindIcons = { PHYSICAL: 'ethernet-port', BRIDGE: 'network', VLAN: 'layers'
 
 // One port as a kit list row, with up to two secondary lines.
 function portRow(p, n, refresh) {
-  const mode = p.dhcp ? 'Automatic address (DHCP)' : p.fixed.length ? 'Fixed address' : 'Not set up';
+  let mode = p.dhcp ? 'Automatic address (DHCP)' : p.fixed.length ? 'Fixed address' : 'Not set up';
+  if (p.bridge) mode = `Carries bridge ${p.bridge}, which holds the address`;
   const kind = p.description || kinds[p.type] || 'Network port';
   return h('li.list-row.sys-port',
     h('span.list-media', icon(kindIcons[p.type] || 'ethernet-port')),
@@ -49,7 +87,7 @@ function portRow(p, n, refresh) {
         p.openhex ? (p.mac ? '. OpenHex reaches the NAS through this port.' : 'OpenHex reaches the NAS through this port.') : null) : null),
     h('span.list-side',
       p.link ? badge('ok', p.speed ? `Connected, ${p.speed}` : 'Connected') : badge('neutral', 'Not connected'),
-      h('button.sm', { type: 'button', onclick: () => changeDialog(p, n, refresh) }, 'Change')));
+      p.bridge ? null : h('button.sm', { type: 'button', onclick: () => changeDialog(p, n, refresh) }, 'Change')));
 }
 
 function changeDialog(p, n, refresh) {

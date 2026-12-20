@@ -105,6 +105,11 @@ type Form struct {
 	// Defaults holds the schema defaults of settings that are not form
 	// fields (lists of dicts, for example) but that show_if conditions use.
 	Defaults map[string]any `json:"defaults,omitempty"`
+	// GPUs is the path of the app's graphics card setting (TrueNAS's
+	// definitions/gpu_configuration dict, "resources.gpus"), if it has one.
+	// It is not a field: the form offers one "Use the graphics card" choice
+	// for it (see gpu.go).
+	GPUs string `json:"gpus,omitempty"`
 }
 
 // FieldGroup is a titled set of advanced fields.
@@ -138,6 +143,12 @@ type Field struct {
 	// Filled: Default is a value OpenHex filled in for this NAS (an address,
 	// a user name), not the app's own default.
 	Filled bool `json:"filled,omitempty"`
+	// Immutable: TrueNAS takes it at install time only; after that it
+	// cannot be changed (the change settings form shows it read only).
+	Immutable bool `json:"immutable,omitempty"`
+	// Set: in the change settings form, a secret that has a value. The
+	// value is not sent to the browser; leaving the field empty keeps it.
+	Set bool `json:"set,omitempty"`
 
 	schemaDefault any
 	itemKind      string
@@ -368,6 +379,12 @@ func (b *builder) walk(qs []Question, prefix, group, parentLabel string, conds [
 			if q.Schema.hasRef("normalize/acl") {
 				continue
 			}
+			if q.Schema.hasRef("definitions/gpu_configuration") || q.Schema.hasRef("normalize/gpu_configuration") {
+				if b.form.GPUs == "" {
+					b.form.GPUs = p
+				}
+				continue
+			}
 			pl := parentLabel
 			if label != "" {
 				pl = label
@@ -447,7 +464,7 @@ func (b *builder) field(q Question, p, parentLabel string, conds []Cond) Field {
 	fl := Field{Path: p, Label: label, Help: plainText(q.Description), Required: s.Required,
 		Default: s.defaultValue(), schemaDefault: s.defaultValue(), Min: s.Min, Max: s.Max,
 		MinLen: s.MinLength, MaxLen: s.MaxLength, Pattern: strings.TrimSpace(s.ValidChars),
-		PatErr: plainText(s.ValidCharsError), ShowIf: conds, Nullable: s.Null, keep: keepAfter(q, p)}
+		PatErr: plainText(s.ValidCharsError), ShowIf: conds, Nullable: s.Null, keep: keepAfter(q, p), Immutable: s.Immutable}
 	for _, r := range s.Ref {
 		if strings.HasPrefix(r, "definitions/") {
 			fl.Ref = strings.TrimPrefix(r, "definitions/")
@@ -999,28 +1016,9 @@ func PlanStorage(f Form, values map[string]any, pool, app string, choices map[st
 		if f.ExtraStorage == "" {
 			errs = append(errs, FieldError{Path: "extra_storage", Message: "This app cannot be given extra folders."})
 		} else {
-			list := []any{}
-			seen := map[string]bool{}
-			for _, e := range extras {
-				p := path.Clean(e.Path)
-				mp := path.Clean(strings.TrimSpace(e.MountPath))
-				if !ok[p] {
-					errs = append(errs, FieldError{Path: "extra_storage", Message: fmt.Sprintf("%s is not one of your shared folders.", e.Path)})
-					continue
-				}
-				if mp == "." || mp == "/" || !mountPathRE.MatchString(mp) {
-					errs = append(errs, FieldError{Path: "extra_storage", Message: fmt.Sprintf("Where %s appears inside the app must be a path like /media/%s.", path.Base(p), path.Base(p))})
-					continue
-				}
-				if seen[mp] {
-					errs = append(errs, FieldError{Path: "extra_storage", Message: fmt.Sprintf("Two folders would appear at %s inside the app. Give each its own place.", mp)})
-					continue
-				}
-				seen[mp] = true
-				list = append(list, map[string]any{"type": "host_path", "read_only": e.ReadOnly, "mount_path": mp,
-					"host_path_config": map[string]any{"acl_enable": false, "path": p}})
-				plan.Folders = append(plan.Folders, PlannedFolder{Label: "Shared folder at " + mp, Path: p})
-			}
+			list, planned, eerrs := extraEntries(extras, ok, nil)
+			errs = append(errs, eerrs...)
+			plan.Folders = append(plan.Folders, planned...)
 			setPath(values, f.ExtraStorage, list)
 		}
 	}

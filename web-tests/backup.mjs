@@ -256,6 +256,17 @@ await until(() => toastText().includes('tank/openhex-backups'), 'receiving folde
 await render('/backup/host');
 if (!el.textContent.includes('Done')) fail('step 1 should show done');
 ok('be someone’s buddy: room made, SSH on');
+if (!el.textContent.includes('runs storage commands here as an administrator')) fail('the buddy sign-in should say what it can do');
+set(el, 'input[name=name]', 'Sam');
+set(el, 'input[name=username]', 'sam_backup');
+set(el, 'textarea[name=public_key]', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq sam@laptop');
+button(el, 'Make sign-in').click();
+await until(() => toastText().includes('trust your buddy'), 'trust needed');
+set(el, 'input[name=trusted]', true);
+button(el, 'Make sign-in').click();
+await until(() => toastText().includes('Made sam_backup'), 'buddy sign-in made');
+await until(() => el.textContent.includes('Buddy sign-ins'), 'buddy sign-ins listed');
+ok('be someone’s buddy: key sign-in needs the trust tick, then is made');
 
 // ---- bring over ----
 await render('/backup/import');

@@ -386,8 +386,79 @@ dialog.modal.apps-sheet > .apps-sheet-form > .actions { position: sticky; bottom
 
 /* an installed app's details: a value with its Change button */
 .apps-kv-act { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-.apps-kv-act > .ghost.sm { margin: -4px -8px -4px 0; color: var(--accent); flex: none; }
+.apps-kv-val { min-width: 0; overflow-wrap: anywhere; }
+.apps-kv-btns { display: inline-flex; gap: 2px; flex: none; margin: -4px -8px -4px 0; }
+.apps-kv-btns:empty { display: none; }
+.apps-kv-btns > .ghost.sm { color: var(--accent); }
 .apps-dialog-text { margin: 0 0 16px; font-size: 14px; line-height: 20px; color: var(--text-2); }
+.apps-dialog-text.last { margin: 16px 0 0; }
+
+/* ---------- an installed app: tabs, files, logs, change settings ---------- */
+.apps-page > .apps-tabs { margin: -12px 0 0; }
+.apps-files-sec { padding: 16px 20px 0; border-top: 1px solid var(--line); }
+.apps-files-sec:first-child { border-top: 0; }
+.apps-files-sec > h3 { margin: 0 0 4px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text); }
+.apps-files-sec > .apps-quiet { padding-bottom: 16px; }
+.apps-files .list + .apps-files-sec { margin-top: 0; }
+.apps-files .list.apps-extra-list { border-top: 0; }
+.apps-files .list-side .icon-btn { margin-right: -8px; }
+.apps-files-note {
+  display: flex; gap: 10px; align-items: flex-start; margin-top: auto; padding: 12px 20px;
+  border-top: 1px solid var(--line); background: var(--panel-2);
+  font-size: 12px; line-height: 16px; color: var(--muted); border-radius: 0 0 12px 12px;
+}
+.apps-files-note > .ico { width: 14px; height: 14px; flex: none; margin-top: 1px; }
+
+/* the live log */
+.apps-logs .card-head { align-items: center; }
+.apps-logs .card-head-actions { display: flex; align-items: center; gap: 12px; }
+.apps-logs .card-head-actions > .field { margin: 0; display: flex; align-items: center; gap: 8px; }
+.apps-logs .card-head-actions > .field select { height: 32px; width: auto; min-width: 9rem; font-size: 13px; }
+.apps-logs-follow { margin: 0; align-items: center; font-size: 13px; font-weight: 500; color: var(--text-2); }
+.apps-logs-follow input { margin: 0; }
+.apps-logview {
+  height: min(62vh, 560px); overflow: auto; padding: 12px 0; background: var(--panel-2);
+  border-top: 1px solid var(--line); font-family: var(--mono); font-size: 12px; line-height: 20px; color: var(--text);
+  font-variant-numeric: tabular-nums; border-radius: 0 0 12px 12px;
+}
+.apps-logview:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.apps-logline { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 16px; padding: 0 20px; }
+.apps-logline:hover { background: var(--hover); }
+.apps-logtime { color: var(--muted); user-select: none; white-space: nowrap; }
+.apps-logtext { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.apps-logline.warn .apps-logtext { color: var(--warn); }
+.apps-logline.bad .apps-logtext { color: var(--bad); }
+.apps-logs-wait, .apps-logs-empty { display: flex; align-items: center; gap: 8px; padding: 8px 20px; color: var(--muted); font-family: var(--font, inherit); font-size: 13px; }
+.apps-logs-status:empty { display: none; }
+.apps-logs-status { padding: 12px 20px; border-top: 1px solid var(--line); }
+.apps-logs-status > .notice { margin: 0; }
+@media (max-width: 640px) {
+  .apps-logs .card-head { flex-wrap: wrap; }
+  .apps-logs .card-head-actions { width: 100%; justify-content: space-between; }
+  .apps-logline { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 2px 16px; }
+  .apps-logtime { font-size: 11px; line-height: 16px; }
+}
+
+/* change settings: the install sheet, a little wider for two columns */
+dialog.modal.apps-sheet.apps-edit-sheet { width: min(600px, calc(100vw - 32px)); }
+.apps-all { border-top: 1px solid var(--line); padding-top: 16px; }
+.apps-all > summary { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text); cursor: pointer; }
+.apps-all > .apps-sheet-hint { margin: 4px 0 0; }
+.apps-all .apps-adv-group { margin-top: 20px; }
+.apps-port-warn { display: block; margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--warn); }
+.apps-port-warn:empty { display: none; }
+.apps-field input:disabled, .apps-field select:disabled { background: var(--panel-2); color: var(--text-2); cursor: not-allowed; }
+.apps-choice-ctl > input[type=checkbox] { margin: 0; width: 16px; height: 16px; }
+.apps-choice-more > .notice { margin: 0; }
+.apps-gpu-field { display: grid; gap: 8px; justify-items: start; }
+.apps-gpu-field > .apps-toggle { margin: 0; }
+
+/* release notes in the update dialog */
+.apps-relnotes { margin: 0 0 4px; padding: 12px 14px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; }
+.apps-relnotes > h3 { margin: 0 0 6px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text); }
+.apps-relnotes-text { max-height: 14rem; overflow: auto; font-size: 13px; line-height: 18px; color: var(--text-2); }
+.apps-relnotes-text > p { margin: 0 0 6px; }
+.apps-relnotes-text > p:last-child { margin: 0; }
 
 /* where apps live, and moving them */
 .apps-where .list-sub { white-space: normal; }
@@ -397,3 +468,11 @@ dialog.modal.apps-sheet > .apps-sheet-form > .actions { position: sticky; bottom
 dialog.modal .modal-body label.list-row.apps-pool { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 400; }
 dialog.modal .modal-body .apps-move-pools > li + li { border-top: 1px solid var(--line); }
 .apps-slot-existing > select.apps-slot-pool { min-width: 8rem; width: auto; }
+@media (max-width: 640px) {
+  .apps-files .apps-extra-list .apps-mount { display: none; }
+}
+
+/* a quiet line with one action under a choice (the NVIDIA driver) */
+.apps-choice-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 8px; font-size: 12px; line-height: 16px; color: var(--muted); }
+.apps-choice-note > .ghost.sm { color: var(--accent); flex: none; margin-right: -8px; }
+dialog.modal.apps-sheet:focus { outline: none; }

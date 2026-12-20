@@ -35,6 +35,9 @@ type storageState struct {
 	Exported []*exportedPool // pools that were disconnected and can be imported again
 	Dirty    map[string]bool // disks with old pool labels on them
 	ScrubGen map[string]int  // bumped when a scrub is stopped
+	// NotUpgraded are pools (by name) that do not use every ZFS feature
+	// yet, as after a TrueNAS update; pool.upgrade clears them.
+	NotUpgraded map[string]bool
 }
 
 // storage returns the storage feature's fake state. Call with Mu held.
@@ -42,7 +45,7 @@ func (s *Server) storage() *storageState {
 	if st, ok := s.Ext["storage.state"].(*storageState); ok {
 		return st
 	}
-	st := &storageState{Seen: map[int]bool{}, Dirty: map[string]bool{}, ScrubGen: map[string]int{}}
+	st := &storageState{Seen: map[int]bool{}, Dirty: map[string]bool{}, ScrubGen: map[string]int{}, NotUpgraded: map[string]bool{}}
 	s.Ext["storage.state"] = st
 	return st
 }
@@ -171,6 +174,55 @@ func (s *Server) stopScrub(p *Pool, method string) (any, error) {
 }
 
 func init() {
+	// ---- pool feature upgrade ----
+
+	// After a TrueNAS update the pools may not use every feature
+	// (bootEnvStarted in apifix.go marks them).
+	Seed(func(s *Server) {
+		// pool.query (pools.go) says every pool is upgraded; answer
+		// extra.is_upgraded from the state here, as TrueNAS does.
+		wrapMethod("storage.is_upgraded", "pool.query", func(base Method) Method {
+			return func(s *Server, sess *Session, p []json.RawMessage) (any, error) {
+				res, err := base(s, sess, p)
+				var opts struct {
+					Extra struct {
+						IsUpgraded bool `json:"is_upgraded"`
+					} `json:"extra"`
+				}
+				_ = Arg(p, 1, &opts)
+				if err != nil || !opts.Extra.IsUpgraded {
+					return res, err
+				}
+				mark := func(row map[string]any) {
+					if n, ok := row["name"].(string); ok {
+						row["is_upgraded"] = !s.storage().NotUpgraded[n]
+					}
+				}
+				switch v := res.(type) {
+				case []map[string]any:
+					for _, r := range v {
+						mark(r)
+					}
+				case map[string]any:
+					mark(v)
+				}
+				return res, nil
+			}
+		})
+	})
+	Register("pool.upgrade", func(s *Server, _ *Session, p []json.RawMessage) (any, error) {
+		var id int
+		if err := Arg(p, 0, &id); err != nil {
+			return nil, err
+		}
+		pl := s.poolByID(id)
+		if pl == nil {
+			return nil, Errorf("[ENOENT] pool.upgrade: pool with database id %d does not exist", id)
+		}
+		delete(s.storage().NotUpgraded, pl.Name)
+		return true, nil
+	})
+
 	// ---- integrity checks ----
 
 	Register("pool.scrub", func(s *Server, _ *Session, p []json.RawMessage) (any, error) {
@@ -809,4 +861,14 @@ func (s *Server) ExportedPoolOf(name string) *string {
 		}
 	}
 	return nil
+}
+
+// SetPoolUpgraded says whether a pool uses every ZFS feature (tests).
+// Call with Mu held.
+func (s *Server) SetPoolUpgraded(name string, upgraded bool) {
+	if upgraded {
+		delete(s.storage().NotUpgraded, name)
+	} else {
+		s.storage().NotUpgraded[name] = true
+	}
 }

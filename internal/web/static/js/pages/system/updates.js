@@ -1,11 +1,11 @@
 // /system/updates: see the TrueNAS version, check for an update, install it.
-import { h, mount, get, post, action, confirmDialog, followJob, toast, badge, link, card, kvList, notice, icon } from '../../ui.js';
-import { page, outside } from './common.js';
+import { h, mount, get, post, del, action, confirmDialog, followJob, toast, badge, link, card, kvList, list, notice, icon, bytes, ago, dateTime } from '../../ui.js';
+import { page, outside, staticRow } from './common.js';
 
 const channels = { GENERAL: 'General releases', MISSION_CRITICAL: 'Mission critical releases', DEVELOPER: 'Early releases' };
 
 export async function renderUpdates(el, ctx) {
-  const u = await get('/api/system/update');
+  const [u, older] = await Promise.all([get('/api/system/update'), get('/api/system/update/versions').catch(() => null)]);
   const result = h('div.sys-update-result');
   const state = h('span.sys-state', badge('neutral', 'Not checked yet'));
   const check = h('button.primary', { type: 'button', onclick: action(async () => {
@@ -23,7 +23,42 @@ export async function renderUpdates(el, ctx) {
         : 'Off. TrueNAS only checks when you press Check for updates.'],
       ['Versions offered', u.profile ? channels[u.profile] || u.profile : null],
     ])),
-    result));
+    result,
+    older && older.supported ? olderCard(older, () => renderUpdates(el, ctx)) : null));
+}
+
+// Older TrueNAS versions (boot environments): every update keeps the version
+// it replaced on the boot drive. Removing ones nobody needs frees space there.
+function olderCard(o, refresh) {
+  const rows = o.versions.map((v) => {
+    const tags = [
+      v.active ? badge('ok', 'Running now') : null,
+      v.next && !v.active ? badge('info', 'Starts next time') : null,
+      v.keep && !v.active && !v.next ? badge('neutral', 'Kept') : null,
+    ];
+    const when = v.created ? new Date(v.created) : null;
+    const sub = [when ? `Installed ${ago(when)}` : null, v.size ? `${bytes(v.size)} on the boot drive` : null].filter(Boolean).join(', ');
+    const remove = v.can_delete ? h('button.sm.danger', { type: 'button', 'aria-label': `Remove TrueNAS ${v.id}`, onclick: action(async () => {
+      const ok = await confirmDialog({
+        title: `Remove TrueNAS ${v.id}?`,
+        text: `Frees ${bytes(v.size)} on the boot drive. The NAS can no longer go back to this version. Your files, pools and settings are not touched.`,
+        confirm: 'Remove version', danger: true, typeToConfirm: v.id,
+      });
+      if (!ok) return;
+      await del(`/api/system/update/versions/${encodeURIComponent(v.id)}`, { confirm: v.id });
+      toast(`TrueNAS ${v.id} removed from the boot drive.`);
+      refresh();
+    }) }, 'Remove') : null;
+    const row = staticRow({ media: v.active ? 'server' : 'history', title: `TrueNAS ${v.id}`, sub, side: [...tags, remove] });
+    if (when) row.title = dateTime(when);
+    return row;
+  });
+  const removable = o.versions.filter((v) => v.can_delete).length;
+  return card({
+    title: 'Older TrueNAS versions', id: 'older-versions',
+    sub: 'Each update keeps the version it replaced on the boot drive, so the NAS can go back to it if something goes wrong. Remove ones you no longer need when the boot drive gets full.',
+    foot: removable ? h('span.grow', `${removable} older ${removable === 1 ? 'version takes' : 'versions take'} ${bytes(o.removable_bytes)} in total.`) : h('span.grow', 'Nothing to remove: the boot drive only holds the version in use.'),
+  }, list(rows));
 }
 
 function showResult(box, state, check, r, refresh) {

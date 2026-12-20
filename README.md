@@ -67,7 +67,9 @@ go run ./cmd/openhex --demo
 
 Open <http://localhost:8080> and sign in as **truenas_admin** / **demo**.
 The demo runs a stand-in TrueNAS in memory with a few disks; nothing you do
-touches real hardware, and everything resets when you stop it.
+touches real hardware, and everything resets when you stop it. (The demo
+serves plain HTTP because it only runs on your own computer; add `--https`
+to try HTTPS.)
 
 To point it at a real TrueNAS box:
 
@@ -77,18 +79,42 @@ go build -o openhex ./cmd/openhex
 ./openhex --truenas 192.168.1.10 --fingerprint <sha256 from above>
 ```
 
+Then open `https://<this computer>:8080`. OpenHex serves HTTPS with its own
+self-signed certificate, so the browser warns once: compare the fingerprint
+it shows with the one OpenHex prints when it starts.
+
 ## Install
 
-See **[docs/install.md](docs/install.md)** for the full instructions. There are
-three ways:
+See **[docs/install.md](docs/install.md)** for the full instructions. Nothing
+needs configuring; OpenHex finds TrueNAS, its certificate and its settings by
+itself. There are three ways:
 
-- **Installer ISO**: put OpenHex and TrueNAS on a new box in one go.
-- **One command on TrueNAS**: add OpenHex to a TrueNAS box you already have.
-- **Docker**: run OpenHex on any computer on the same network. A
-  [`docker-compose.yml`](deploy/docker/docker-compose.yml) and a TrueNAS
-  ["Install via YAML" custom app](deploy/docker/truenas-custom-app.yaml) are in
-  [`deploy/docker`](deploy/docker). No image is published yet, so build it
-  from this repository with `docker build .` or `make docker`.
+- **One command on TrueNAS** (recommended): in TrueNAS's shell, run
+
+  ```sh
+  curl -fsSL https://github.com/Aditya190803/openhex/releases/latest/download/install.sh | sh
+  ```
+
+  then open `https://<your TrueNAS address>:8080`.
+- **TrueNAS app**: paste
+  [`truenas-custom-app.yaml`](deploy/docker/truenas-custom-app.yaml) into
+  *Apps > Custom App > Install via YAML*; nothing to fill in.
+- **Docker** on any computer on the same network, with
+  [`docker-compose.yml`](deploy/docker/docker-compose.yml) and the image
+  `ghcr.io/aditya190803/openhex`.
+
+Binaries (`linux/amd64`, `linux/arm64`), checksums, the scripts and the image
+are published with each [release](https://github.com/Aditya190803/openhex/releases).
+
+### HTTPS and ports
+
+OpenHex always serves **HTTPS** (port 8080 by default; `http://` on the same
+port redirects to `https://`). On TrueNAS it uses TrueNAS's own web
+certificate; elsewhere it makes a self-signed one and keeps it. The browser
+warns about a self-signed certificate once: compare the SHA-256 fingerprint
+it shows with the one in OpenHex's log or the install's output (also in
+*Settings > About*). TrueNAS's own web interface keeps ports 80 and 443. Use
+`--http` only behind a reverse proxy that serves HTTPS.
 
 ## Configuration
 
@@ -97,31 +123,47 @@ environment variable (handy for Docker). Flags win over variables.
 
 | Flag | Environment variable | Default | What it does |
 |---|---|---|---|
-| `--listen` | `OPENHEX_LISTEN` | `:8080` | Address and port to serve the web interface on. |
+| `--listen` | `OPENHEX_LISTEN` | `:8080` | Address and port to serve the web interface on (HTTPS; `http://` on it redirects). |
+| `--cert`, `--key` | `OPENHEX_TLS_CERT`, `OPENHEX_TLS_KEY` | (none) | HTTPS certificate and key (PEM files). Without them OpenHex makes its own self-signed certificate. |
+| `--state-dir` | `OPENHEX_STATE_DIR` | systemd's state folder, else `~/.config/openhex` | Where the self-signed certificate is kept. |
+| `--redirect-listen` | `OPENHEX_REDIRECT_LISTEN` | (none) | An extra plain-HTTP address that only redirects to HTTPS, such as `:80`. |
+| `--http` | `OPENHEX_HTTP=1` | off | Serve plain HTTP. Only behind a reverse proxy that serves HTTPS. |
+| `--trusted-proxies` | `OPENHEX_TRUSTED_PROXIES` | (none) | Reverse proxies (addresses or networks, comma-separated) whose `X-Forwarded-For` and `X-Forwarded-Proto` OpenHex believes. |
+| `--truenas-allowlist` | `OPENHEX_TRUENAS_ALLOWLIST` | (none) | TrueNAS's *Allowed IP addresses* as read at start (the host install sets it); OpenHex re-reads the list at each sign-in. |
 | `--truenas` | `OPENHEX_TRUENAS_URL` | (none) | TrueNAS address: an IP or host name such as `192.168.1.10`, or a full `wss://host/api/current` URL. `https://` and `http://` are turned into `wss://` and `ws://`. Required unless `--demo`. |
-| `--fingerprint` | `OPENHEX_TRUENAS_FINGERPRINT` | (none) | SHA-256 fingerprint of TrueNAS's certificate (hex, colons optional). This is how OpenHex safely trusts TrueNAS's self-signed certificate. |
+| `--fingerprint` | `OPENHEX_TRUENAS_FINGERPRINT` | (none) | SHA-256 fingerprint of TrueNAS's certificate (hex, colons optional). This is how OpenHex safely trusts TrueNAS's self-signed certificate. `auto` pins the certificate TrueNAS presents when OpenHex starts (only for a TrueNAS on the same machine, as the custom app does). |
 | `--insecure` | `OPENHEX_TRUENAS_INSECURE=1` | off | Accept any TrueNAS certificate. Not recommended; use `--fingerprint` instead. |
 | `--name` | `OPENHEX_NAME` | `This NAS` | Name shown for the TrueNAS box when OpenHex manages more than one. |
 | `--more` | `OPENHEX_MORE_SERVERS` | (none) | More TrueNAS boxes to manage from the same OpenHex, as `Name=address` or `Name=address#fingerprint`, separated by `;`. People pick the box when they sign in. |
-| `--secure-cookies` | `OPENHEX_SECURE_COOKIES=1` | off | Mark the sign-in cookie HTTPS-only. Turn on when OpenHex is served over HTTPS (for example behind a reverse proxy). |
-| `--demo` | `OPENHEX_DEMO=1` | off | Run against a built-in stand-in TrueNAS. Two stand-in boxes (Home NAS and Office NAS) are started. Sign in as `truenas_admin` / `demo`. |
+| `--secure-cookies` | `OPENHEX_SECURE_COOKIES=1` | off | Mark the sign-in cookie HTTPS-only even on plain HTTP. For `--http` behind a reverse proxy that serves HTTPS (over HTTPS it always is). |
+| `--demo` | `OPENHEX_DEMO=1` | off | Run against a built-in stand-in TrueNAS. Two stand-in boxes (Home NAS and Office NAS) are started. Sign in as `truenas_admin` / `demo`. Serves plain HTTP unless `--https` is given. |
+| `--demo-big` | `OPENHEX_DEMO_BIG=1` | off | Like `--demo`, but the first box is a big, well-used one (many pools, disks, folders, people, apps and alerts). |
+| `--https` | `OPENHEX_HTTPS=1` | off | Serve HTTPS in demo mode too. |
+| `--make-cert` | | | Make (or keep) the self-signed certificate in a folder, print its fingerprint and exit. |
 | `--show-fingerprint` | | | Print the certificate fingerprint of the `--truenas` address and exit. |
 | `--version` | | | Print the version and exit. |
 
 ## Security model
 
 - **No OpenHex account and no cloud.** You sign in with your TrueNAS account.
-  OpenHex never contacts any service outside your network.
+  The only outside service OpenHex itself contacts is TrueNAS's app-icon
+  server (`media.sys.truenas.net`, as TrueNAS's own interface does), for
+  catalogue app icons it does not bundle.
+- **HTTPS by default**, with TrueNAS's certificate or OpenHex's own; its
+  fingerprint is printed at start and shown in *Settings > About*.
 - **One TrueNAS session per browser sign-in.** Each signed-in browser gets its
   own authenticated connection to TrueNAS, so TrueNAS's own permissions apply
   to everything you do. Two-step sign-in codes work.
 - **No stored passwords.** Your password is passed to TrueNAS once at sign-in
-  and not kept. Sessions live in memory and end after 12 hours idle, on
-  sign-out, or when OpenHex restarts.
-- **Hardened web layer.** Random `HttpOnly`, `SameSite=Strict` session cookie
-  (`Secure` with `--secure-cookies`); a strict Content-Security-Policy with no
-  inline scripts or third-party hosts; every change request must carry an
-  `X-OpenHex: 1` header; sign-in attempts are rate limited per address.
+  and not kept. Sessions live in memory and end after 12 hours idle, 7 days
+  after sign-in, on sign-out, or when OpenHex restarts.
+- **Hardened web layer.** Random `HttpOnly`, `SameSite=Strict`, `Secure`
+  `__Host-` session cookie; a strict Content-Security-Policy with no inline
+  scripts or third-party hosts; every change request (and sign-out) must
+  carry an `X-OpenHex: 1` header; sign-in and two-step attempts are rate
+  limited per address and per account, with a growing wait.
+- **TrueNAS's *Allowed IP addresses* still apply**: OpenHex enforces the
+  list for browsers, since TrueNAS only sees OpenHex's own address.
 - **Certificate pinning.** TrueNAS's self-signed certificate is trusted by its
   SHA-256 fingerprint rather than by turning checks off.
 

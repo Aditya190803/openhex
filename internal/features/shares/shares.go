@@ -401,9 +401,14 @@ func listShares(c *web.Ctx) (any, error) {
 		svc = map[string]any{"running": s.State == "RUNNING", "enabled": s.Enable}
 	}
 	_, canRead := openFile(c)
+	full := fullAdmin(c)
 	return map[string]any{
 		"shares": views, "unshared": w.unshared(), "pools": poolOut, "people": peopleOut,
-		"host": w.host, "service": svc, "previews": canRead,
+		"host": w.host, "service": svc, "previews": canRead && full,
+		// full_admin: the account has TrueNAS's FULL_ADMIN role, which
+		// opening, downloading and uploading files (and settings backups)
+		// need. See access.go.
+		"full_admin": full,
 	}, nil
 }
 
@@ -422,7 +427,8 @@ func getShare(c *web.Ctx) (any, error) {
 		w.aclErr[s.ID] = err
 	}
 	_, canRead := openFile(c)
-	return map[string]any{"share": w.view(s), "host": w.host, "previews": canRead}, nil
+	full := fullAdmin(c)
+	return map[string]any{"share": w.view(s), "host": w.host, "previews": canRead && full, "full_admin": full}, nil
 }
 
 type createReq struct {

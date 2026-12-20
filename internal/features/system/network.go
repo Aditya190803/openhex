@@ -36,6 +36,8 @@ type PortView struct {
 	Addresses   []string `json:"addresses"` // what it has now, a.b.c.d/nn
 	Fixed       []string `json:"fixed"`     // fixed addresses set in TrueNAS
 	OpenHex     bool     `json:"openhex"`   // OpenHex reaches TrueNAS through this port
+	Bridge      string   `json:"bridge"`    // the bridge this port carries, if any
+	Members     []string `json:"members"`   // a bridge's ports
 }
 
 func waitingSeconds(c *web.Ctx) (int, error) {
@@ -91,9 +93,20 @@ func getNetwork(c *web.Ctx) (any, error) {
 		return nil, web.Fail(http.StatusBadGateway, "TrueNAS did not send its network settings. Try again.")
 	}
 	ports := []PortView{}
+	carries := map[string]string{}
+	for _, i := range ifaces {
+		if i.Type == "BRIDGE" {
+			for _, m := range i.Bridge {
+				carries[m] = i.Name
+			}
+		}
+	}
 	for _, i := range ifaces {
 		p := PortView{Name: i.Name, Type: i.Type, Description: i.Desc, Link: i.up(), Speed: speedWords(i.State.Media),
-			MAC: i.State.MAC, DHCP: i.DHCP, Addresses: i.ipv4(), Fixed: []string{}}
+			MAC: i.State.MAC, DHCP: i.DHCP, Addresses: i.ipv4(), Fixed: []string{}, Bridge: carries[i.Name], Members: []string{}}
+		if i.Type == "BRIDGE" {
+			p.Members = append(p.Members, i.Bridge...)
+		}
 		for _, a := range i.Aliases {
 			if a.Type == "INET" || a.Type == "" {
 				p.Fixed = append(p.Fixed, fmt.Sprintf("%s/%d", a.Address, netmaskBits(a.Netmask)))
@@ -117,7 +130,7 @@ func getNetwork(c *web.Ctx) (any, error) {
 		pending = map[string]any{"seconds": left}
 	}
 	return map[string]any{"ports": ports, "gateway": cfg.State.Gateway, "dns": dns, "openhex_ip": ip,
-		"pending": pending, "checkin_seconds": CheckinSeconds}, nil
+		"pending": pending, "checkin_seconds": CheckinSeconds, "vm_bridge": vmBridge(ifaces, ip)}, nil
 }
 
 // FixedAddress is a validated fixed-address request.

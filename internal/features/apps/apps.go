@@ -70,7 +70,12 @@ type tnApp struct {
 	ActionRequired   bool              `json:"action_required"`
 	Portals          map[string]string `json:"portals"`
 	Config           map[string]any    `json:"config"`
-	Workloads        struct {
+	// VersionDetails is the installed version's catalog entry, with its
+	// question schema (app.query with extra.include_app_schema).
+	VersionDetails *struct {
+		Schema Schema `json:"schema"`
+	} `json:"version_details"`
+	Workloads struct {
 		Containers int            `json:"containers"`
 		UsedPorts  []tnPortConfig `json:"used_ports"`
 		Details    []struct {
@@ -106,6 +111,7 @@ type Portal struct {
 
 // Container is one part of an app.
 type Container struct {
+	ID      string `json:"id"`
 	Service string `json:"service"`
 	Image   string `json:"image"`
 	State   string `json:"state"`
@@ -210,7 +216,7 @@ func viewOf(a tnApp) AppView {
 	}
 	for _, d := range a.Workloads.Details {
 		t, tone := containerStatus(d.State)
-		v.Containers = append(v.Containers, Container{Service: d.ServiceName, Image: d.Image, State: d.State, Text: t, Tone: tone})
+		v.Containers = append(v.Containers, Container{ID: d.ID, Service: d.ServiceName, Image: d.Image, State: d.State, Text: t, Tone: tone})
 	}
 	seen := map[string]bool{}
 	for _, p := range a.Workloads.UsedPorts {
@@ -295,7 +301,16 @@ func fixPortals(portals map[string]string, host string) {
 }
 
 func queryApps(c *web.Ctx, filters []any, withConfig bool) ([]tnApp, error) {
+	return queryAppsWith(c, filters, withConfig, false)
+}
+
+// queryAppsWith is queryApps that can also ask for each app's question
+// schema (withSchema).
+func queryAppsWith(c *web.Ctx, filters []any, withConfig, withSchema bool) ([]tnApp, error) {
 	extra := map[string]any{}
+	if withSchema {
+		extra["include_app_schema"] = true
+	}
 	host := NASHost(c.R, c.TN)
 	if host != "" {
 		extra["host_ip"] = host
@@ -553,6 +568,14 @@ type Folder struct {
 	Kind      string `json:"kind"` // folder, managed, temporary, memory, network
 	MountPath string `json:"mount_path,omitempty"`
 	ReadOnly  bool   `json:"read_only,omitempty"`
+	// Key is the storage setting it comes from ("config", "data"); Extra
+	// marks a shared folder handed to the app (additional storage), which
+	// can be taken away again. Bulk and What say the folder holds the
+	// person's own files and what they are ("photos").
+	Key   string `json:"key,omitempty"`
+	Extra bool   `json:"extra,omitempty"`
+	Bulk  bool   `json:"bulk,omitempty"`
+	What  string `json:"what,omitempty"`
 }
 
 // Problem is a recent failure TrueNAS recorded for an app.
@@ -577,6 +600,7 @@ func FoldersOf(config map[string]any, volumes []tnVolume) []Folder {
 		switch v := st[k].(type) {
 		case map[string]any:
 			if f, ok := folderOf(humanize(k), v); ok {
+				f.Key = k
 				out = append(out, f)
 			}
 		case []any:
@@ -589,6 +613,7 @@ func FoldersOf(config map[string]any, volumes []tnVolume) []Folder {
 				if f, ok := folderOf("Extra folder", m); ok {
 					f.MountPath = mp
 					f.ReadOnly, _ = m["read_only"].(bool)
+					f.Key, f.Extra = k, true
 					out = append(out, f)
 				}
 			}
@@ -747,24 +772,43 @@ func getApp(c *web.Ctx) (any, error) {
 	if ds.Pool == "" {
 		return nil, web.Fail(http.StatusNotFound, "Apps are not set up yet.")
 	}
-	a, err := findApp(c, name, true)
+	a, form, err := appWithForm(c, name)
 	if err != nil {
 		return nil, err
 	}
 	v := viewOf(*a)
 	folders := FoldersOf(a.Config, a.Workloads.Volumes)
+	if form != nil {
+		DescribeFolders(folders, *form)
+	}
 	own := ownFolders(c, ds.Pool, name)
 	var res any
 	if r := appResources(a.Config); r != nil && !a.CustomApp {
 		nas := loadNASSize(c)
 		res = map[string]any{"cpus": r.CPUs, "memory": r.Memory, "nas_cores": nas.Cores, "nas_memory": nas.Memory}
 	}
-	return map[string]any{
+	out := map[string]any{
 		"app": v, "folders": folders, "own_folders": joinWords(own), "own_folder_list": own,
 		"resources": res,
 		"problems":  recentProblems(c, name), "pool": ds.Pool,
-		"logs_note": "TrueNAS only offers an app's live log as a stream. OpenHex shows the last error TrueNAS recorded instead.",
-	}, nil
+		// What can be changed after install (see edit.go).
+		"can_edit": form != nil, "can_add_folders": form != nil && form.ExtraStorage != "",
+	}
+	if form != nil && form.ExtraStorage != "" {
+		shared, err := sharedFolders(c)
+		if err != nil {
+			shared = []SharedFolder{}
+		}
+		out["shared_folders"] = shared
+		out["read_only_default"] = !writeApps[a.meta("name")]
+	}
+	if form != nil && form.GPUs != "" {
+		if st := loadGPUs(c); len(st.Cards) > 0 || st.NVIDIA {
+			cur, _ := GetPath(a.Config, form.GPUs).(map[string]any)
+			out["gpu"] = map[string]any{"on": GPUOn(cur), "text": st.Text, "nvidia": st.NVIDIA, "driver_on": st.DriverOn}
+		}
+	}
+	return out, nil
 }
 
 func appAction(c *web.Ctx) (any, error) {
@@ -787,6 +831,8 @@ func appAction(c *web.Ctx) (any, error) {
 		return c.StartJob("app.upgrade", name, map[string]any{"app_version": "latest", "snapshot_hostpaths": false})
 	case "resources":
 		return setResources(c, a)
+	case "rollback":
+		return rollbackApp(c, a)
 	}
 	return nil, web.Fail(http.StatusNotFound, "Unknown app action.")
 }

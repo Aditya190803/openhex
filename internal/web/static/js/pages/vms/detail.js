@@ -2,7 +2,7 @@
 // hardware (disks, network, USB, graphics card) and deleting it.
 import { h, mount, get, post, put, del, toast, action, confirmDialog, modal, field, formData, go, bytes, loading, errorBox, followJob, pageHead, notFound, card, list, kvList, empty, notice, icon } from '../../ui.js';
 import { statePill, powerButtons, memText, coresText, sizeText, pickISO, enc, osLabel, osIcon, deviceIcon, menu, staticRow } from './common.js';
-import { sizeControls } from './size.js';
+import { sizeControls, diskText } from './size.js';
 
 export async function renderDetail(el, ctx, id) {
   let data; let screen;
@@ -100,7 +100,8 @@ export async function renderDetail(el, ctx, id) {
     actions: [menu('Add hardware', [add('disk', 'hard-drive'), add('nic', 'network'), add('usb', 'usb'), 'sep', add('gpu', 'monitor-cog'), add('pci', 'microchip')], { small: true, icon: 'plus' })],
   }, others.length
     ? list(others.map((d) => staticRow({ media: deviceIcon(d.kind), title: d.title, sub: d.detail,
-      side: [d.size ? h('span.vm-meta', bytes(d.size)) : null,
+      side: [d.size ? h('span.vm-meta', d.zvol ? diskSize(d.size) : bytes(d.size)) : null,
+        d.kind === 'disk' && d.zvol && d.size ? h('button.sm', { type: 'button', onclick: () => growDialog(v, d, refresh) }, 'Make bigger') : null,
         h('button.sm', { type: 'button', onclick: () => removeDevice(v, d, refresh) }, 'Remove')] })))
     : empty({ icon: 'hard-drive', title: 'No hardware yet' }, 'Add a disk to install a system on.'));
 
@@ -123,8 +124,8 @@ function editDialog(v, data, refresh) {
   const ctl = sizeControls({ host: data.host, use: data.memory_use, st, disk: false });
   const disks = data.devices.filter((d) => d.kind === 'disk' && d.size);
   const diskNote = h('p.vm-size-note',
-    disks.length ? `${disks.length === 1 ? 'Its disk is' : 'Its disks are'} ${disks.map((d) => bytes(d.size)).join(' and ')}. ` : '',
-    'A disk cannot be made smaller or larger here. For more room, add another disk under Hardware.');
+    disks.length ? `${disks.length === 1 ? 'Its disk is' : 'Its disks are'} ${disks.map((d) => diskSize(d.size)).join(' and ')}. ` : '',
+    'A disk cannot be made smaller. To make one bigger, turn the virtual machine off and choose Make bigger next to the disk under Hardware.');
   const form = h('form.vm-edit',
     h('fieldset.vm-group', h('legend', 'Processor and memory'),
       v.running || v.paused ? h('p.vm-size-note', 'Changes take effect the next time it starts.') : null,
@@ -141,6 +142,46 @@ function editDialog(v, data, refresh) {
     refresh();
   } }] });
   dlg.el.classList.add('vm-dialog', 'vm-size-dialog');
+}
+
+// Grow a virtual disk (a zvol) while the virtual machine is off. TrueNAS
+// never shrinks one; the system inside extends its own partition afterwards.
+const GB = 1024 ** 3;
+// Virtual disks are sized in whole GB (GiB), as the wizard makes them.
+const diskSize = (b) => (b % GB === 0 ? diskText(b / GB) : `${(b / GB).toFixed(1)} GB`);
+function growDialog(v, d, refresh) {
+  const cur = Math.round(d.size / GB);
+  const max = Math.floor((d.grow_max || 0) / GB);
+  const steps = [16, 32, 64, 128, 256].map((n) => cur + n).filter((n) => n <= max);
+  const off = !v.running && !v.paused;
+  let pick = steps.length ? steps[0] : null;
+  const other = h('input', { type: 'number', name: 'size', min: cur + 1, max: max || undefined, step: 1, value: pick || cur + 1, 'aria-label': 'New size in GB' });
+  const choices = steps.map((n, i) => option('grow', String(n), i === 0, () => { pick = n; other.value = n; }, diskText(n), `${n - cur} GB more`));
+  const chooser = steps.length ? h('div.vm-pass', choices) : null;
+  const body = [
+    h('p', h('code', d.zvol), ` is ${diskSize(d.size)} now.`, max > cur ? ` It can grow to ${diskText(max)}; that keeps some of the pool free.` : ''),
+    !off ? notice('warn', `Turn ${v.name} off first. A disk can only be made bigger while the virtual machine is off.`) : null,
+    max <= cur ? notice('warn', 'There is not enough free space in the pool to make this disk bigger.') : null,
+    chooser,
+    max > cur ? field('New size (GB)', other, 'Or type any size up to the most it can grow to.') : null,
+    h('p.vm-size-note', 'Afterwards, the system inside still has to stretch its own partition into the new space, for example with Disk Management on Windows or growpart on Linux. Some systems, like Home Assistant OS, do that by themselves when they start. A disk cannot be made smaller again.'),
+  ];
+  other.addEventListener('input', () => {
+    pick = Number(other.value);
+    for (const r of chooser ? chooser.querySelectorAll('input[type=radio]') : []) r.checked = Number(r.value) === pick;
+  });
+  const dlg = modal({ title: 'Make this disk bigger?', body, actions: [{ label: 'Make bigger', primary: true, onclick: async () => {
+    if (!off) { toast(`Turn ${v.name} off first.`, 'error'); return false; }
+    const n = Math.floor(Number(pick));
+    if (!n || n <= cur) { toast(`Choose a size bigger than ${cur} GB.`, 'error'); return false; }
+    if (max && n > max) { toast(`This disk can grow to ${max} GB at most.`, 'error'); return false; }
+    await post(`/api/vms/${v.id}/devices/${d.id}/grow`, { size_gib: n });
+    toast(`Disk is now ${n} GB. Extend the partition inside the virtual machine to use the space.`);
+    refresh();
+  } }] });
+  dlg.el.classList.add('vm-dialog');
+  if (!off || max <= cur) dlg.el.querySelector('.actions button.primary').disabled = true;
+  return dlg;
 }
 
 async function removeDevice(v, d, refresh) {

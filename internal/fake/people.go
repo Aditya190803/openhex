@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -29,6 +30,11 @@ type peopleExtra struct {
 	Secret   string
 	Digits   int
 	Interval int
+	// Set by user.create when given (backup buddy sign-ins).
+	Shell        string
+	SudoNoPasswd []string
+	PwDisabled   bool
+	HomeMode     string
 }
 
 const peopleDefaultHome = "/var/empty"
@@ -131,8 +137,11 @@ func (s *Server) peopleEntry(u *User) map[string]any {
 	m["sshpubkey"] = x.SSHKey
 	m["twofactor_auth_configured"] = x.Secret != ""
 	m["immutable"] = peopleImmutable(u)
-	m["password_disabled"] = false
+	m["password_disabled"] = x.PwDisabled
 	m["shell"] = "/usr/bin/zsh"
+	if x.Shell != "" {
+		m["shell"] = x.Shell
+	}
 	m["sid"] = nil
 	m["api_keys"] = []any{}
 	m["unixhash"] = "********"
@@ -140,6 +149,9 @@ func (s *Server) peopleEntry(u *User) map[string]any {
 	m["password_change_required"] = false
 	m["sudo_commands"] = []any{}
 	m["sudo_commands_nopasswd"] = []any{}
+	if len(x.SudoNoPasswd) > 0 {
+		m["sudo_commands_nopasswd"] = x.SudoNoPasswd
+	}
 	m["userns_idmap"] = nil
 	if m["roles"] == nil {
 		m["roles"] = []any{}
@@ -343,22 +355,42 @@ func init() {
 
 	Register("user.create", func(s *Server, _ *Session, p []json.RawMessage) (any, error) {
 		var a struct {
-			Username       string  `json:"username"`
-			FullName       string  `json:"full_name"`
-			Email          *string `json:"email"`
-			Password       *string `json:"password"`
-			RandomPassword bool    `json:"random_password"`
-			PwDisabled     bool    `json:"password_disabled"`
-			GroupCreate    bool    `json:"group_create"`
-			Group          *int    `json:"group"`
-			Groups         []int   `json:"groups"`
-			SMB            *bool   `json:"smb"`
-			Home           string  `json:"home"`
-			Locked         bool    `json:"locked"`
-			SSHPubKey      *string `json:"sshpubkey"`
+			Username       string   `json:"username"`
+			FullName       string   `json:"full_name"`
+			Email          *string  `json:"email"`
+			Password       *string  `json:"password"`
+			RandomPassword bool     `json:"random_password"`
+			PwDisabled     bool     `json:"password_disabled"`
+			GroupCreate    bool     `json:"group_create"`
+			Group          *int     `json:"group"`
+			Groups         []int    `json:"groups"`
+			SMB            *bool    `json:"smb"`
+			Home           string   `json:"home"`
+			HomeCreate     bool     `json:"home_create"`
+			HomeMode       string   `json:"home_mode"`
+			Locked         bool     `json:"locked"`
+			SSHPubKey      *string  `json:"sshpubkey"`
+			Shell          string   `json:"shell"`
+			SudoNoPasswd   []string `json:"sudo_commands_nopasswd"`
 		}
 		if err := Arg(p, 0, &a); err != nil {
 			return nil, err
+		}
+		// user.shell_choices: /etc/shells entries under /usr/bin, and nologin.
+		switch a.Shell {
+		case "", "/usr/bin/bash", "/usr/bin/sh", "/usr/bin/zsh", "/usr/bin/dash", "/usr/bin/rbash", "/usr/sbin/nologin":
+		default:
+			return nil, Errorf("user_create.shell: Please select a valid shell.")
+		}
+		// validate_sudo_commands: ALL alone, or absolute, normalised executables.
+		for i, cmd := range a.SudoNoPasswd {
+			exe := strings.Fields(cmd)
+			if len(exe) == 0 || (exe[0] != "ALL" && (!strings.HasPrefix(exe[0], "/") || path.Clean(exe[0]) != exe[0])) {
+				return nil, Errorf("user_create.sudo_commands_nopasswd.%d: Executable must be an absolute path", i)
+			}
+			if exe[0] == "ALL" && len(a.SudoNoPasswd) != 1 {
+				return nil, Errorf("user_create.sudo_commands_nopasswd.%d: ALL cannot be used with other commands", i)
+			}
 		}
 		if a.Username == "" || len(a.Username) > 32 || !peopleUserRE.MatchString(a.Username) {
 			return nil, Errorf("user_create.username: Valid characters are: letters, digits, '_', '-', '.'; cannot start with '-' or '.'")
@@ -388,6 +420,9 @@ func init() {
 		}
 		if a.Home == "" {
 			a.Home = peopleDefaultHome
+		} else if a.HomeCreate && a.Home != peopleDefaultHome {
+			// setup_homedir makes <home>/<username>.
+			a.Home = path.Clean(a.Home) + "/" + a.Username
 		}
 		if a.SSHPubKey != nil && *a.SSHPubKey != "" && !strings.HasPrefix(a.Home, "/mnt") {
 			return nil, Errorf("user_create.sshpubkey: %s: the user home directory must be set to a writable path located within a data pool.", a.Home)
@@ -441,6 +476,8 @@ func init() {
 		if a.SSHPubKey != nil && *a.SSHPubKey != "" {
 			s.peopleExtra(u.ID).SSHKey = a.SSHPubKey
 		}
+		x := s.peopleExtra(u.ID)
+		x.Shell, x.SudoNoPasswd, x.PwDisabled, x.HomeMode = a.Shell, a.SudoNoPasswd, a.PwDisabled, a.HomeMode
 		e := s.peopleEntry(u)
 		e["password"] = nil
 		if a.RandomPassword {

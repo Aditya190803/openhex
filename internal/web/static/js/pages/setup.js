@@ -3,6 +3,7 @@
 import { h, mount, get, post, empty, link, toast, confirmDialog, followJob, pageHead, bytes, card, kvList, list, listRow, badge, icon } from '../ui.js';
 import { healthPill, diskLabel, tempText, tone, size, andList, layoutBar, layoutKey } from './storage/common.js';
 import { radioRows } from './storage/dialogs.js';
+import { encryptionChoice, checkEncryption, saveSecretDialog } from './storage/encryption.js';
 
 const stepNames = ['Disks', 'Layout', 'Name', 'Done'];
 const namePattern = /^[A-Za-z][A-Za-z0-9_.:-]*$/;
@@ -25,6 +26,8 @@ export default {
       hasPools: info.has_pools,
       appsPool: info.apps_pool,
       created: null,
+      // Encryption is off by default; see storage/encryption.js.
+      enc: { on: false, mode: 'passphrase', passphrase: '', again: '' },
     };
     const show = () => {
       mount(el, h('div.st-wizard', header(st), body(st, show)));
@@ -186,10 +189,22 @@ function stepName(st, show) {
     return '';
   };
   input.addEventListener('input', () => { msg.textContent = check(); });
+  const encEl = encryptionChoice(st.enc);
   const create = h('button.primary', { type: 'button', onclick: async () => {
     const problem = check();
     if (problem) { msg.textContent = problem; return; }
+    const encProblem = checkEncryption(st.enc);
+    if (encProblem) { encEl.showError(encProblem); return; }
     const disks = [...st.selected];
+    // An encrypted pool's key or passphrase is saved first: without it the files are gone.
+    let encryption = null;
+    if (st.enc.on) {
+      try {
+        encryption = await saveSecretDialog({ name: st.name, mode: st.enc.mode, passphrase: st.enc.passphrase });
+      } catch (e) { encEl.showError(e.message); return; }
+      if (!encryption) return;
+      encryption.saved = true;
+    }
     const ok = await confirmDialog({
       title: 'Erase these disks?',
       text: `Everything on ${disks.join(', ')} will be erased to make the pool "${st.name}". This cannot be undone.`,
@@ -198,9 +213,13 @@ function stepName(st, show) {
     if (!ok) return;
     create.disabled = true;
     try {
-      await followJob(await post('/api/storage/pools', { name: st.name, disks, layout: opt.id }), 'Creating your pool…');
+      const req = { name: st.name, disks, layout: opt.id };
+      if (encryption) req.encryption = encryption;
+      await followJob(await post('/api/storage/pools', req), 'Creating your pool…');
     } catch (e) { msg.textContent = e.message; create.disabled = false; return; }
     st.created = st.name;
+    st.createdEnc = encryption ? st.enc.mode : null;
+    st.enc.passphrase = st.enc.again = '';
     if (!st.appsPool) {
       try {
         await followJob(await post('/api/storage/apps-pool', { pool: st.name }), 'Getting apps ready…');
@@ -221,12 +240,20 @@ function stepName(st, show) {
     h('label.field', { for: 'st-pool-name' }, h('span.label', 'Pool name'), input,
       h('small.muted#pool-name-help', 'Short and simple, like "storage" or "tank". You will see it in folder paths.')),
     msg),
+  h('div.card-body.enc-wizard', encEl),
   kvList([
     ['Layout', opt.title],
     ['Space', h('span', 'About ', size(opt.usable))],
     ['Disks that can fail', opt.can_fail === 1 ? '1 disk' : opt.can_fail ? `${opt.can_fail} disks` : 'None'],
     ['Disks', `${andList(picked)}. Everything on them will be erased.`],
   ]));
+}
+
+// The Done step's line about the lock of an encrypted pool.
+function encDoneText(st) {
+  if (st.createdEnc === 'passphrase') return 'It is encrypted. After the NAS restarts, unlock it with your passphrase on the Storage page.';
+  if (st.createdEnc === 'key') return 'It is encrypted with the key file you saved. TrueNAS unlocks it by itself when it starts.';
+  return '';
 }
 
 // ---- 4. done ----
@@ -237,7 +264,8 @@ function stepDone(st) {
       h('span.st-done-icon', icon('circle-check')),
       h('div',
         h('h2', `Your pool "${st.created}" is ready`),
-        h('p', st.appsPool === st.created ? 'Apps will be stored on it too. Here is what you can do next.' : 'You can see it on the Storage page at any time. Here is what you can do next.'))),
+        h('p', st.appsPool === st.created ? 'Apps will be stored on it too. Here is what you can do next.' : 'You can see it on the Storage page at any time. Here is what you can do next.'),
+        encDoneText(st) ? h('p.enc-done', icon('lock'), h('span', encDoneText(st))) : null)),
     list([
       next('/shares', 'folder-plus', 'Make a shared folder', 'Let your computers and phones store files on the NAS.'),
       next('/backup', 'history', 'Set up backups', 'Keep a copy of your files somewhere else too.'),

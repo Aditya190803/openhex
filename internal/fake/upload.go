@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"path"
 	"strings"
@@ -116,8 +117,12 @@ func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The data part is not JSON", http.StatusBadRequest)
 		return
 	}
+	if data.Method == "config.upload" {
+		s.serveConfigUpload(w, mr)
+		return
+	}
 	if data.Method != "filesystem.put" {
-		http.Error(w, "Only filesystem.put takes uploads here", http.StatusBadRequest)
+		http.Error(w, "Only filesystem.put and config.upload take uploads here", http.StatusBadRequest)
 		return
 	}
 	var dest string
@@ -195,6 +200,25 @@ func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request) {
 			j.Arguments = []any{dest, map[string]any{"append": opts.Append}}
 		}
 	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"job_id": id})
+}
+
+// serveConfigUpload takes a settings file for config.upload (apifix.go).
+func (s *Server) serveConfigUpload(w http.ResponseWriter, mr *multipart.Reader) {
+	part, err := mr.NextPart()
+	if err != nil || part.FormName() != "file" {
+		http.Error(w, "No file part", http.StatusBadRequest)
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(part, 10<<20+1))
+	if err != nil {
+		http.Error(w, "The upload was cut off", http.StatusBadRequest)
+		return
+	}
+	s.Mu.Lock()
+	id := s.ConfigUpload(data)
+	s.Mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"job_id": id})
 }

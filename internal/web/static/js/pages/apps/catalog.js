@@ -7,6 +7,7 @@ import { h, mount, get, post, followJob, toast, action, empty, link, go, modal, 
 import { enc, avatar, outLink, catLabel, linkButton, catalogHref } from './common.js';
 import { fieldInput, readValues, applyShowIf, defaultsOf, withShowIf, sentence } from './form.js';
 import { limitControls, limitsText } from './limits.js';
+import { turnOnNvidia } from './edit.js';
 
 const PAGE = 48;
 const POPULAR = 8;
@@ -255,6 +256,7 @@ function installForm(data) {
   const advGroups = f.advanced.map((g) => ({ ...g, fields: limits ? g.fields.filter((x) => !limitPaths.has(x.path)) : g.fields }))
     .filter((g) => g.fields.length);
 
+  const gpuPart = plan.gpu ? gpuField(plan.gpu) : null;
   const main = f.main.map(fieldInput);
   const advanced = advGroups.length ? h('details.apps-advanced',
     h('summary', 'Show advanced settings'),
@@ -283,6 +285,7 @@ function installForm(data) {
   slots.length ? part('Where it keeps its files', 'OpenHex makes a folder for each of these, unless you pick one of your shared folders.', slots) : null,
   extras ? part('Your shared folders', `Tick the folders ${a.title} may use, like your Movies or Photos.`, extras.node) : null,
   limits ? part('Processor and memory', 'The most it may use. Most apps are fine as they are.', limits.node) : null,
+  gpuPart ? part('Graphics card', plan.gpu.why, gpuPart.node) : null,
   advanced ? part('Advanced', 'Change these only if you know you need to.', advanced) : null,
   status);
   formEl.setAttribute('aria-label', `Install ${a.title}`);
@@ -293,7 +296,7 @@ function installForm(data) {
     const appName = nameInput.value.trim();
     try {
       const body = { catalog_app: a.name, train: a.train, app_name: appName, pool: drive(), values: readValues(formEl),
-        storage: readStorage(formEl), extra_storage: extras ? extras.read() : [] };
+        storage: readStorage(formEl), extra_storage: extras ? extras.read() : [], gpu: gpuPart ? gpuPart.box.checked : null };
       const reply = await post('/api/apps/install', body);
       try {
         await followJob(reply, `Installing ${a.title}…`);
@@ -578,6 +581,9 @@ function sheet(dlg, id, data, close, onSettings) {
     limits.onChange((r) => { row._sub.textContent = limitsText(r.cpus, r.memory); });
   }
 
+  // The graphics card, for apps that can use one.
+  const gpuBox = plan.gpu ? gpuChoice(plan.gpu, choice) : null;
+
   if (plan.address) say('globe', ['Opens at ', h('span.apps-mono', plan.address)]);
   if ((plan.filled || []).length) say('check', `OpenHex fills in ${joinWords(plan.filled)}.`);
   const planList = rows.length ? h('ul.apps-plan', rows) : null;
@@ -676,7 +682,7 @@ function sheet(dlg, id, data, close, onSettings) {
       }
       working('Downloading and starting it');
       const reply = await post('/api/apps/install', { catalog_app: a.name, train: a.train, app_name: appName,
-        pool, values, storage, extra_storage: extra });
+        pool, values, storage, extra_storage: extra, gpu: gpuBox ? gpuBox.checked : null });
       let done = false;
       const watch = (async () => {
         while (!done && dlg.isConnected) {
@@ -746,4 +752,57 @@ function poolFacts(p) {
 function bulkIcon(what) {
   return { photos: 'image', music: 'music', documents: 'file-text', downloads: 'download', backups: 'archive', models: 'boxes',
     recordings: 'film', videos: 'film', movies: 'film', books: 'book-open', audiobooks: 'book-open', games: 'disc-3' }[what] || 'folder';
+}
+
+// ---- the graphics card ----
+
+// What the card choice says under it.
+function gpuWords(g) {
+  if (g.text) return `${g.text}. ${g.why}`;
+  return 'This NAS has an NVIDIA card. Apps can use it once its driver is on.';
+}
+
+// After the NVIDIA driver is turned on: the cards apps can use now.
+async function gpuAfterDriver(g, box, sub) {
+  if (!await turnOnNvidia()) return false;
+  try {
+    const st = await get('/api/apps/gpus');
+    Object.assign(g, { text: st.text, driver_on: st.driver_on });
+  } catch { /* keep what we had */ }
+  box.disabled = !g.text;
+  box.checked = !!g.text;
+  sub.textContent = gpuWords(g);
+  return true;
+}
+
+// The sheet's row: a box to tick, on when a card can be used right away.
+function gpuChoice(g, choice) {
+  const id = `apps-gpu-${sheetSeq}`;
+  const box = h('input', { id, type: 'checkbox', checked: !!g.on, disabled: !g.text });
+  const row = choice('microchip', h('label.apps-choice-title', { for: id }, 'Use the graphics card'), gpuWords(g), box);
+  if (g.nvidia && !g.driver_on && g.text) {
+    const note = h('div.apps-choice-more.apps-choice-note',
+      h('span', 'This NAS also has an NVIDIA card. Apps can use it once its driver is on.'),
+      h('button.ghost.sm', { type: 'button', onclick: action(async () => {
+        if (await gpuAfterDriver(g, box, row._sub)) note.remove();
+      }) }, 'Turn on the driver'));
+    row.append(note);
+  } else if (g.nvidia && !g.driver_on) {
+    const note = h('div.apps-choice-more.apps-choice-note', h('span', ''),
+      h('button.ghost.sm', { type: 'button', onclick: action(async () => {
+        if (await gpuAfterDriver(g, box, row._sub)) note.remove();
+      }) }, 'Turn on the driver'));
+    row.append(note);
+  }
+  return box;
+}
+
+// The full form's part: the same box with its words.
+function gpuField(g) {
+  const box = h('input', { type: 'checkbox', checked: !!g.on, disabled: !g.text });
+  const sub = h('small.muted.apps-help', g.text || 'No card apps can use yet.');
+  const btn = g.nvidia && !g.driver_on ? h('button.sm', { type: 'button', onclick: action(async () => {
+    if (await gpuAfterDriver(g, box, sub)) btn.remove();
+  }) }, 'Turn on the NVIDIA driver') : null;
+  return { box, node: h('div.apps-gpu-field', h('label.check.apps-toggle', box, h('span', h('strong', 'Use the graphics card'), sub)), btn) };
 }

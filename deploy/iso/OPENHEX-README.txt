@@ -22,7 +22,7 @@ The TrueNAS system that gets installed (TrueNAS-SCALE.update / TrueNAS.update)
 is byte-for-byte the official one. The TrueNAS installer copies the live
 system's /data into the new system, which is how OpenHex gets there.
 
-After installing, open http://<the address shown on the console>:8080 and
+After installing, open https://<the address shown on the console>:8080 and
 sign in as truenas_admin. TrueNAS's own web interface stays on ports 80/443.
 
 Licences

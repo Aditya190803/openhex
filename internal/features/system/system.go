@@ -40,10 +40,13 @@ func init() {
 	web.Handle("PUT /api/system/network/interfaces/{name}", putInterface)
 	web.Handle("POST /api/system/network/keep", keepNetwork)
 	web.Handle("POST /api/system/network/undo", undoNetwork)
+	web.Handle("POST /api/system/network/bridge", createBridge)
 
 	web.Handle("GET /api/system/update", getUpdate)
 	web.Handle("POST /api/system/update/check", checkUpdate)
 	web.Handle("POST /api/system/update/install", installUpdate)
+	web.Handle("GET /api/system/update/versions", listBootEnvs)
+	web.Handle("DELETE /api/system/update/versions/{id}", deleteBootEnv)
 
 	web.Handle("GET /api/system/services", listServices)
 	web.Handle("PUT /api/system/services/{name}", putService)
@@ -61,6 +64,7 @@ func init() {
 
 	web.Handle("GET /api/system/config-backup", backupInfo)
 	web.Handle("POST /api/system/config-backup", downloadBackup)
+	web.Handle("POST /api/system/config-backup/restore", restoreBackup)
 }
 
 // methodMissing reports whether TrueNAS said the method does not exist

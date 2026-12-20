@@ -1,5 +1,5 @@
 // /people/me: my own account: password and two-step sign-in.
-import { h, mount, get, post, put, del, modal, confirmDialog, toast, field, action, badge, link, pageHead, card, list, icon } from '../../ui.js';
+import { h, mount, get, post, put, del, modal, toast, field, action, badge, link, pageHead, card, list, icon } from '../../ui.js';
 import { tabs, avatar, passwordField, settingRow, switchBox, personPath, roleBadge } from './common.js';
 
 export async function renderMe(el, ctx) {
@@ -36,12 +36,15 @@ export async function renderMe(el, ctx) {
 
   const setup = h('button.sm' + (tf.configured ? '' : '.primary'), { type: 'button', onclick: () => setupDialog(me, refresh) },
     tf.configured ? 'Set up on a new phone' : 'Set up two-step sign-in');
-  const turnOff = tf.configured && tf.can_turn_off ? h('button.sm.ghost.danger', { type: 'button', onclick: action(async () => {
-    const ok = await confirmDialog({ title: 'Turn off two-step sign-in?', text: 'You will sign in with only your password. You can set it up again at any time.', confirm: 'Turn off', danger: true });
-    if (!ok) return;
-    await del('/api/people/me/twofactor');
-    toast('Two-step sign-in turned off for your account.');
-    refresh();
+  const turnOff = tf.configured && tf.can_turn_off ? h('button.sm.ghost.danger', { type: 'button', onclick: () => proveItsYou({
+    title: 'Turn off two-step sign-in?',
+    text: 'You will sign in with only your password. You can set it up again at any time.',
+    needCode: asksForCode(tf), confirm: 'Turn off', danger: true,
+    run: async (proof) => {
+      await del('/api/people/me/twofactor', proof);
+      toast('Two-step sign-in turned off for your account.');
+      refresh();
+    },
   }) }, 'Turn off') : null;
 
   const rows = [settingRow({ title: 'Code from your phone', text: status.text, control: status.badge })];
@@ -83,16 +86,46 @@ async function copyText(text, what) {
   try { await navigator.clipboard.writeText(text); toast(`${what} copied.`); } catch { toast(`Copying is blocked here. Select the ${what.toLowerCase()} and copy it by hand.`, 'error'); }
 }
 
-async function setupDialog(me, onDone) {
+// Signing in asks this account for a code when it has two-step sign-in and
+// the NAS asks for codes.
+function asksForCode(tf) { return !!tf.configured && tf.nas_requires !== false; }
+
+// proveItsYou asks for the current password (and code) before a change to
+// how this account signs in, then runs it. Wrong answers keep the dialog open.
+function proveItsYou({ title, text, needCode, confirm, danger = false, run }) {
+  const pw = h('input', { type: 'password', name: 'current-password', autocomplete: 'current-password' });
+  const code = needCode ? h('input.pp-code', { name: 'current-code', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]*', maxlength: '8', placeholder: '000000' }) : null;
+  const go = async () => {
+    if (!pw.value) { toast('Enter your current password.', 'error'); pw.focus(); return false; }
+    if (code && !code.value.trim()) { toast('Enter the code from your authenticator app.', 'error'); code.focus(); return false; }
+    await run({ password: pw.value, code: code ? code.value.trim() : '' });
+    return true;
+  };
+  const d = modal({ title, body: [
+    h('p', text),
+    h('div.pp-prove', field('Current password', pw), code ? field('Code from your app', code, 'The one you use to sign in now.') : null),
+  ], actions: [{ label: confirm, primary: !danger, danger, onclick: go }] });
+  for (const input of [pw, code].filter(Boolean)) {
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); d.el.querySelector('.actions button:last-child').click(); } });
+  }
+  pw.focus();
+}
+
+function setupDialog(me, onDone) {
   const tf = me.twofactor || {};
-  const ok = await confirmDialog({
+  proveItsYou({
     title: 'Set up two-step sign-in',
     text: (tf.configured ? 'Your current codes will stop working as soon as you continue. ' : '') +
-      'Have your phone ready with an authenticator app, such as Aegis, Google Authenticator, Microsoft Authenticator or a password manager. Then press Continue.',
-    confirm: 'Continue',
+      'Have your phone ready with an authenticator app, such as Aegis, Google Authenticator, Microsoft Authenticator or a password manager. To continue, enter your current password.',
+    needCode: asksForCode(tf), confirm: 'Continue',
+    run: async (proof) => {
+      const st = await post('/api/people/me/twofactor/start', proof);
+      setTimeout(() => showSecret(tf, st, onDone), 0);
+    },
   });
-  if (!ok) return;
-  const st = await post('/api/people/me/twofactor/start');
+}
+
+function showSecret(tf, st, onDone) {
   const code = h('input.pp-code', { name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]*', maxlength: String(st.digits || 6), placeholder: '000000' });
   const require = h('input', { type: 'checkbox', checked: true });
   const askRequire = tf.can_change_policy && tf.nas_requires === false;
@@ -116,18 +149,16 @@ async function setupDialog(me, onDone) {
   ], actions: [
     { label: 'Cancel', cancel: true, onclick: async () => {
       if (finished) return true;
-      if (tf.can_turn_off) {
-        await del('/api/people/me/twofactor').catch(() => {});
-        toast('Setup was cancelled. Two-step sign-in is off for your account.');
-      } else {
-        toast('Setup was not finished. Ask an administrator to check your two-step sign-in if signing in asks for a code you don\'t have.', 'error');
-      }
+      const r = await post('/api/people/me/twofactor/cancel').catch(() => ({}));
+      if (r.off) toast('Setup was cancelled. Two-step sign-in is off for your account.');
+      else if (r.had) toast('Setup was cancelled. Your old codes no longer work: set up two-step sign-in again before you sign out.', 'error');
+      else toast('Setup was not finished. Ask an administrator to check your two-step sign-in if signing in asks for a code you don\'t have.', 'error');
       onDone && onDone();
       return true;
     } },
     { label: 'Check code and finish', primary: true, onclick: async () => {
       if (!code.value.trim()) { toast('Enter the code from your app.', 'error'); return false; }
-      const r = await post('/api/people/me/twofactor/verify', { secret: st.secret, code: code.value.trim(), digits: st.digits, interval: st.interval, require: askRequire && require.checked });
+      const r = await post('/api/people/me/twofactor/verify', { code: code.value.trim(), require: askRequire && require.checked });
       finished = true;
       toast(r.nas_requires === false ? 'Your app is set up. This NAS will ask for codes once an administrator turns that on.' : 'Two-step sign-in is on. You will be asked for a code next time you sign in.');
       onDone && onDone();

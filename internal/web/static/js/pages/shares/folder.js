@@ -7,10 +7,12 @@ import { h, mount, get, put, go, action, toast, bytes, pageHead, notFound, card,
 import { enc, folderPath, problemPills, spaceDetail, accessText, connectPanel, copyField, plainRow } from './common.js';
 import { renderFiles } from './files.js';
 import { editDialog, stopDialog, deleteDialog, nfsDialog } from './dialogs.js';
+import { folderLockNotice, lockRow, encryptionRoots } from './encryption.js';
 
 export async function renderFolder(el, ctx, name, rest) {
   const rel = rest.join('/');
   let info;
+  const roots = encryptionRoots();
   try {
     info = await get(`/api/shares/${enc(name)}`);
   } catch (err) {
@@ -35,7 +37,7 @@ export async function renderFolder(el, ctx, name, rest) {
 
   // A problem gets a message with its fix.
   const problem = s.locked
-    ? notice('bad', [h('strong', `${s.name} is locked. `), 'Its files cannot be read or changed until it is unlocked in TrueNAS.'])
+    ? folderLockNotice(s, reload)
     : !s.enabled
       ? notice('warn', [h('strong', `${s.name} is turned off. `), 'Computers and phones cannot see it until you turn sharing back on.'],
         h('button.sm', { type: 'button', onclick: action(async () => {
@@ -68,8 +70,10 @@ export async function renderFolder(el, ctx, name, rest) {
 
   const files = h('section.card.sh-browser', { 'aria-label': 'Files' });
 
+  const lock = lockRow(s, await roots, reload);
   const more = card({ title: 'Sharing', cls: 'sh-more-card' },
     list([
+      lock,
       plainRow({
         media: 'square-terminal',
         title: 'Linux computers (NFS)',

@@ -152,6 +152,7 @@ type tnIface struct {
 	Name    string   `json:"name"`
 	Type    string   `json:"type"`
 	DHCP    bool     `json:"ipv4_dhcp"`
+	IPv6    bool     `json:"ipv6_auto"`
 	Desc    string   `json:"description"`
 	Lag     []string `json:"lag_ports"`
 	Bridge  []string `json:"bridge_members"`

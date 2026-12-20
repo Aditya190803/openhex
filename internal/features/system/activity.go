@@ -137,7 +137,7 @@ var jobWords = map[string]jobWord{
 	"pool.remove":             {"storage", "A disk was taken out of pool %s", "Taking a disk out of pool %s failed", "/storage/pools/%s", "a storage pool"},
 	"pool.expand":             {"storage", "Pool %s grew to use its bigger disks", "Growing pool %s failed", "/storage/pools/%s", "a storage pool"},
 	"pool.scrub.scrub":        {"storage", "Pool %s finished its health check", "The health check of pool %s failed", "/storage/pools/%s", "a storage pool"},
-	"pool.scrub.run":          {"storage", "Pool %s finished its health check", "The health check of pool %s failed", "/storage/pools/%s", "a storage pool"},
+	"pool.scrub":              {"storage", "Pool %s finished its health check", "The health check of pool %s failed", "/storage/pools/%s", "a storage pool"},
 	"zpool.scrub.run":         {"storage", "Pool %s finished its health check", "The health check of pool %s failed", "/storage/pools/%s", "a storage pool"},
 	"disk.wipe":               {"storage", "Disk %s was wiped", "Wiping disk %s failed", "/storage/disks/%s", "a disk"},
 	"app.create":              {"app", "App %s was installed", "Installing app %s failed", "/apps/installed/%s", "an app"},
@@ -215,6 +215,10 @@ func JobItem(j tnJob, names map[string]string) (ActivityItem, bool) {
 	if !isName && name != "" {
 		name = names[j.Method+":"+name]
 	}
+	if scrubStopped(j) {
+		// A STOP or PAUSE job ends as soon as the check is stopped.
+		w.ok, w.fail = "The health check of pool %s was stopped", "Stopping the health check of pool %s failed"
+	}
 	pattern := w.ok
 	tone := "ok"
 	if j.State == "FAILED" {
@@ -229,7 +233,7 @@ func JobItem(j tnJob, names map[string]string) (ActivityItem, bool) {
 		}
 	}
 	if strings.Contains(link, "%s") {
-		if name != "" && isName {
+		if name != "" {
 			link = fmt.Sprintf(link, name)
 		} else {
 			link = link[:strings.Index(link, "%s")]
@@ -249,6 +253,30 @@ func JobItem(j tnJob, names map[string]string) (ActivityItem, bool) {
 		}
 	}
 	return it, true
+}
+
+// scrubStopped says whether an integrity-check job stopped or paused a
+// check instead of running one: pool.scrub (25.10) takes [pool id, action],
+// pool.scrub.scrub [pool name, action], zpool.scrub.run (27) {action}.
+func scrubStopped(j tnJob) bool {
+	var action string
+	switch j.Method {
+	case "pool.scrub", "pool.scrub.scrub":
+		if len(j.Arguments) > 1 {
+			action, _ = j.Arguments[1].(string)
+		}
+	case "zpool.scrub.run":
+		if len(j.Arguments) > 0 {
+			if m, ok := j.Arguments[0].(map[string]any); ok {
+				action, _ = m["action"].(string)
+			}
+		}
+	}
+	switch strings.ToUpper(action) {
+	case "STOP", "PAUSE", "CANCEL":
+		return true
+	}
+	return false
 }
 
 // generic fills a sentence for an unnamed thing: "App %s was installed"
@@ -309,6 +337,31 @@ func readJobs(c *web.Ctx) ([]ActivityItem, error) {
 				if s, ok := r[k].(string); ok && s != "" {
 					names[method+":"+strconv.FormatInt(int64(id), 10)] = s
 					break
+				}
+			}
+		}
+	}
+	// Name pools that pool jobs only know by id (pool.scrub, pool.update, ...).
+	poolIDs := false
+	for _, j := range jobs {
+		if _, known := jobWords[j.Method]; known && strings.HasPrefix(j.Method, "pool.") {
+			if n, isName := jobName(j.Arguments); !isName && n != "" {
+				poolIDs = true
+			}
+		}
+	}
+	if poolIDs {
+		var pools []struct {
+			ID   int64  `json:"id"`
+			Name string `json:"name"`
+		}
+		if c.Call("pool.query", &pools) == nil {
+			for _, j := range jobs {
+				if !strings.HasPrefix(j.Method, "pool.") {
+					continue
+				}
+				for _, p := range pools {
+					names[j.Method+":"+strconv.FormatInt(p.ID, 10)] = p.Name
 				}
 			}
 		}

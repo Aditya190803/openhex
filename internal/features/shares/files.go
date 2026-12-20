@@ -92,11 +92,12 @@ type Entry struct {
 
 // place is a resolved path inside a shared folder.
 type place struct {
-	share tnShare
-	root  string // the share's path
-	rel   string // clean relative path ("" for the top)
-	full  string
-	st    tnStat
+	share    tnShare
+	root     string // the share's path
+	rootReal string // the share's real path (after links)
+	rel      string // clean relative path ("" for the top)
+	full     string
+	st       tnStat
 }
 
 // resolve checks a path inside a shared folder and that it really is inside.
@@ -136,7 +137,7 @@ func resolve(c *web.Ctx, name, rel string) (*place, error) {
 	if st.Realpath != "" && !within(st.Realpath, rootReal) {
 		return nil, web.Fail(http.StatusForbidden, "That path is outside this shared folder.")
 	}
-	return &place{share: s, root: root, rel: clean, full: full, st: st}, nil
+	return &place{share: s, root: root, rootReal: rootReal, rel: clean, full: full, st: st}, nil
 }
 
 func listFiles(c *web.Ctx) (any, error) {
@@ -162,6 +163,9 @@ func listFiles(c *web.Ctx) (any, error) {
 		rootReal = path.Clean(rs.Realpath)
 	}
 	_, canRead := openFile(c)
+	full := fullAdmin(c)
+	canRead = canRead && full
+	readOnly := whyReadOnly(c, pl.share)
 	hidden := 0
 	entries := []Entry{}
 	keep := []tnEntry{}
@@ -249,40 +253,12 @@ func listFiles(c *web.Ctx) (any, error) {
 	return map[string]any{
 		"share": pl.share.Name, "path": pl.rel, "parent": parent, "crumbs": crumbs, "entries": entries,
 		"hidden": hidden, "truncated": truncated, "previews": canRead, "readonly": pl.share.Readonly,
-		"root": pl.root, "uploads": true, "upload_limit": uploadLimit,
+		"root": pl.root, "uploads": full && readOnly == "", "upload_limit": uploadLimit,
+		// full_admin: TrueNAS lets only FULL_ADMIN open, download and upload
+		// files. writable / readonly_reason: whether new folders and uploads
+		// may go here at all, and why not.
+		"full_admin": full, "writable": readOnly == "", "readonly_reason": readOnly,
 	}, nil
-}
-
-func makeFolder(c *web.Ctx) (any, error) {
-	var in struct {
-		Path string `json:"path"`
-		Name string `json:"name"`
-	}
-	if err := c.Decode(&in); err != nil {
-		return nil, err
-	}
-	if msg := validFolderName(in.Name); msg != "" {
-		return nil, web.Fail(http.StatusBadRequest, msg)
-	}
-	pl, err := resolve(c, c.Path("name"), in.Path)
-	if err != nil {
-		return nil, err
-	}
-	if pl.st.Type != "DIRECTORY" {
-		return nil, web.Fail(http.StatusBadRequest, "New folders go inside a folder.")
-	}
-	full := pl.full + "/" + in.Name
-	if err := c.Call("filesystem.mkdir", nil, map[string]any{"path": full, "options": map[string]any{"mode": "775", "raise_chmod_error": false}}); err != nil {
-		if strings.Contains(err.Error(), "exists") {
-			return nil, fail(http.StatusConflict, "There is already something called %s here.", in.Name)
-		}
-		return nil, err
-	}
-	rel := in.Name
-	if pl.rel != "" {
-		rel = pl.rel + "/" + in.Name
-	}
-	return map[string]any{"ok": true, "path": rel}, nil
 }
 
 // getFile hands one file to the browser as a data: URL (the page's security
@@ -295,6 +271,9 @@ func getFile(c *web.Ctx) (any, error) {
 	}
 	if pl.st.Type != "FILE" {
 		return nil, web.Fail(http.StatusBadRequest, "Only files can be opened.")
+	}
+	if !fullAdmin(c) {
+		return nil, web.Fail(http.StatusForbidden, onlyFullAdmin)
 	}
 	open, ok := openFile(c)
 	if !ok {

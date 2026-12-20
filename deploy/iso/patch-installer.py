@@ -50,7 +50,7 @@ OPENHEX_SQL = (
 )
 
 OPENHEX_FINISH = (
-    "After it restarts, open http://<this system's address>:{PORT} in a web browser on your "
+    "After it restarts, open https://<this system's address>:{PORT} in a web browser on your "
     "network to finish setting up in OpenHex (the console shows this system's address). "
     "Sign in as truenas_admin with the password you just chose."
 )

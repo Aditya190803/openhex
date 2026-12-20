@@ -31,6 +31,8 @@ type Plan struct {
 	// Resources are the app's processor and memory limits and what the NAS
 	// has, or nil when the app has none.
 	Resources *PlanResources `json:"resources,omitempty"`
+	// GPU offers the NAS's graphics card, for apps that can use one, or nil.
+	GPU *PlanGPU `json:"gpu,omitempty"`
 	// Address is where the app opens, http://nas:port.
 	Address string `json:"address,omitempty"`
 	// Media: the app wants the person's own files; Shared lists their shared
@@ -71,6 +73,40 @@ type PlanResources struct {
 	Memory    int `json:"memory"` // MB
 	NASCores  int `json:"nas_cores,omitempty"`
 	NASMemory int `json:"nas_memory,omitempty"` // MB
+}
+
+// PlanGPU is the "Use the graphics card" choice.
+type PlanGPU struct {
+	// Text names the cards apps can use now ("" when only an NVIDIA card
+	// with its driver off is there).
+	Text     string `json:"text"`
+	NVIDIA   bool   `json:"nvidia"`
+	DriverOn bool   `json:"driver_on"`
+	// On is the choice the sheet starts with: on when a card can be used
+	// right away.
+	On bool `json:"on"`
+	// Why says what the card is good for in this app.
+	Why string `json:"why"`
+}
+
+// MakePlanGPU is the graphics card choice for an app, or nil when the app
+// cannot use one or the NAS has none.
+func MakePlanGPU(f Form, st GPUState, categories []string) *PlanGPU {
+	if f.GPUs == "" || len(st.Cards) == 0 && !st.NVIDIA {
+		return nil
+	}
+	why := "Lets it do heavy work, like converting video, much faster."
+	for _, c := range categories {
+		switch strings.ToLower(c) {
+		case "media", "multimedia":
+			why = "Lets it convert video for your devices much faster, with less load on the processor."
+		case "photos":
+			why = "Lets it recognise faces and objects and convert videos much faster."
+		case "ai":
+			why = "Lets it run AI models much faster than on the processor."
+		}
+	}
+	return &PlanGPU{Text: st.Text, NVIDIA: st.NVIDIA, DriverOn: st.DriverOn, On: st.Usable(), Why: why}
 }
 
 // PlanFolder is a shared folder the app may see.
