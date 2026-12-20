@@ -156,6 +156,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.serveDownload(w, r)
 		return
 	}
+	if r.URL.Path == "/_upload" || strings.HasPrefix(r.URL.Path, "/_upload/") {
+		s.serveUpload(w, r)
+		return
+	}
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return

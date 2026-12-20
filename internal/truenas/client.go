@@ -165,7 +165,8 @@ func (c *Client) readLoop() {
 		}
 		var r response
 		if json.Unmarshal(data, &r) != nil || r.ID == nil {
-			continue // notifications (events) are ignored for now
+			c.handleNotification(data) // events from subscriptions (events.go)
+			continue
 		}
 		c.mu.Lock()
 		ch, ok := c.pending[*r.ID]
