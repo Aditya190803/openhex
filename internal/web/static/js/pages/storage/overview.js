@@ -1,8 +1,8 @@
 // /storage: every pool at a glance, free disks and the boot drive.
-import { h, mount, get, post, meter, empty, link, toast, action, bytes, icon } from '../../ui.js';
+import { h, mount, get, post, meter, empty, link, toast, action, percent, icon } from '../../ui.js';
 import {
   healthPill, reasons, diskChip, checkText, checkTone, scheduleText, diskLabel, tempTag, diskIcon,
-  ring, stat, layoutBar, canFailText, tone, goLink,
+  ring, stat, layoutBar, layoutKey, parityOf, canFailText, tone, goLink, size, addUp, spaceSum,
 } from './common.js';
 import { importDialog, scheduleDialog } from './dialogs.js';
 
@@ -19,7 +19,8 @@ export async function renderOverview(el, ctx) {
     h('div.actions',
       link('/storage/disks', h('span.button', icon('hard-drive'), 'All disks')),
       h('button', { type: 'button', onclick: action(() => importDialog(refresh)) }, icon('hard-drive-download'), 'Bring back a pool'),
-      unused.length ? link('/setup', h('span.button.primary', icon('plus'), pools.length ? 'New pool' : 'Set up storage')) : null));
+      // One way to make a pool: here when there are pools, in the empty state when there are none.
+      pools.length && unused.length ? link('/setup', h('span.button.primary', icon('plus'), 'New pool')) : null));
 
   const body = [];
   if (!pools.length) {
@@ -38,18 +39,19 @@ export async function renderOverview(el, ctx) {
 
 // Four numbers across the top: space, free, disks, health.
 function summary(pools, disks) {
-  const size = pools.reduce((a, p) => a + (p.size || 0), 0);
+  const total = pools.reduce((a, p) => a + (p.size || 0), 0);
   const free = pools.reduce((a, p) => a + (p.free || 0), 0);
   const used = pools.reduce((a, p) => a + (p.used || 0), 0);
+  const [u, f] = addUp([used, free], total);
   const look = disks.filter((d) => !d.boot && d.verdict.level !== 'good').length;
   const inPools = disks.filter((d) => d.pool && !d.boot).length;
   const tile = (ic, t, value, label, note) => h('div.card.st-sum',
-    h('span.tone-tile.' + t, icon(ic)),
+    h('span.tone-tile' + (t ? '.' + t : ''), icon(ic)),
     h('div', h('div.st-sum-num', value), h('div.st-sum-label', label), note ? h('div.st-sum-note', note) : null));
   return h('div.st-sums',
-    tile('database', 'accent', bytes(size), pools.length === 1 ? 'Total space' : `Total space in ${pools.length} pools`, `${bytes(used)} used`),
-    tile('chart-pie', 'violet', bytes(free), 'Free space', size ? `${Math.round((free / size) * 100)}% of the total` : null),
-    tile('hard-drive', 'teal', String(disks.filter((d) => !d.boot).length), 'Disks', `${inPools} in pools, ${disks.filter((d) => d.unused).length} free`),
+    tile('database', '', size(total), pools.length === 1 ? 'Total space' : `Total space in ${pools.length} pools`, [size(used, u), ' used']),
+    tile('chart-pie', '', size(free, f), 'Free space', total ? `${percent(free, total)}% of the total` : null),
+    tile('hard-drive', '', String(disks.filter((d) => !d.boot).length), 'Disks', `${inPools} in pools, ${disks.filter((d) => d.unused).length} free`),
     tile(look ? 'triangle-alert' : 'shield-check', look ? 'warn' : 'ok', look ? String(look) : 'All good',
       look ? (look === 1 ? 'disk needs a look' : 'disks need a look') : 'Disk health',
       look ? link('/storage/disks', 'See which', icon('chevron-right')) : 'Every disk looks healthy'));
@@ -67,9 +69,11 @@ function layout(p) {
     groups.push(h('div.st-vdev.spare',
       h('div.st-vdev-head', h('span.st-vdev-kind', p.spares.length === 1 ? 'Spare' : 'Spares', h('small', 'takes over when a disk fails')),
         h('span.st-vdev-fail', icon('life-buoy'), 'Ready')),
-      h('div.st-chips', p.spares.map(diskChip))));
+      h('div.st-chips', p.spares.map(diskChip)),
+      layoutBar('SPARE', 0, p.spares.length)));
   }
-  return h('div.st-vdevs', groups);
+  const prot = p.groups.some((g) => parityOf(g.type, g.disks.length) > 0);
+  return h('div.st-vdevs', groups, layoutKey({ prot, spare: p.spares.length > 0 }));
 }
 
 export function poolCard(p, refresh) {
@@ -82,19 +86,18 @@ export function poolCard(p, refresh) {
   const ct = checkTone(p);
   return h('section.card.st-pool',
     h('div.card-head',
-      h('div.card-title', h('span.tone-tile.' + (tone(p.health) === 'ok' ? 'accent' : tone(p.health)), icon('database')),
+      h('div.card-title', h('span.tone-tile' + (['warn', 'bad'].includes(tone(p.health)) ? '.' + tone(p.health) : ''), icon('database')),
         h('h2', p.name), healthPill(p.health), p.apps_pool ? h('span.pill.info', 'Apps live here') : null),
       link(`/storage/pools/${enc(p.name)}`, h('span.button.small', 'Details', icon('chevron-right')))),
-    reasons(p.health),
+    // A healthy pool's notes (such as "not checked yet") are already in the check line below.
+    p.health.level !== 'good' ? reasons(p.health) : null,
     h('div.st-pool-body',
       h('div.st-usage',
         ring(p.used, p.size),
-        h('div.st-stats',
-          stat(bytes(p.free), 'free', '.lead'),
-          stat(bytes(p.used), 'used'),
-          stat(bytes(p.size), 'total'),
-          stat(h('span.st-stat-prot.' + (p.can_lose ? 'ok' : 'warn'), icon(p.can_lose ? 'shield-check' : 'shield-alert'), String(p.can_lose)),
-            p.can_lose === 1 ? 'disk can fail' : 'disks can fail'))),
+        h('div.st-usage-side',
+          spaceSum(p.used, p.free, p.size),
+          h('div.st-protect.' + (p.can_lose ? 'ok' : 'warn'), icon(p.can_lose ? 'shield-check' : 'shield-alert'),
+            h('span', h('strong', String(p.can_lose)), p.can_lose === 1 ? ' more disk can fail' : ' more disks can fail')))),
       layout(p)),
     p.expanding !== null && p.expanding !== undefined ? h('div.notice', icon('refresh-cw'), h('p', `A disk group is being widened: ${Math.round(p.expanding)}% done.`)) : null,
     h('div.st-check',
@@ -109,9 +112,8 @@ export function poolCard(p, refresh) {
 function freeCard(unused) {
   return h('section.card.st-section.st-free',
     h('div.card-head',
-      h('div.card-title', h('span.tone-tile.teal', icon('hard-drive')), h('h2', 'Free disks'), h('span.count-badge', String(unused.length))),
-      link('/setup', h('span.button.small', icon('plus'), 'Make a new pool'))),
-    h('p.st-lead', 'Connected but not used yet. Make a new pool with them, or open a pool to grow it, replace a disk, or add a spare.'),
+      h('div.card-title', h('span.tone-tile', icon('hard-drive')), h('h2', 'Free disks'), h('span.count-badge', String(unused.length)))),
+    h('p.st-lead', 'Connected but not used yet. Use them for a new pool, or open a pool to add space, replace a disk or add a spare.'),
     h('ul.st-rows', unused.map((d) => h('li.st-row',
       diskIcon(d),
       h('div.st-row-main',
@@ -125,13 +127,13 @@ function bootCard(b) {
   const disks = b.groups.flatMap((g) => g.disks);
   return h('section.card.st-section.st-boot',
     h('div.card-head',
-      h('div.card-title', h('span.tone-tile.violet', icon('server')), h('h2', 'Boot drive'), healthPill(b.health)),
+      h('div.card-title', h('span.tone-tile', icon('server')), h('h2', 'Boot drive'), healthPill(b.health)),
       h('span.hint', b.groups.length === 1 && b.groups[0].type === 'STRIPE' ? 'Single disk' : (b.groups[0] || {}).kind || '')),
     h('p.st-lead', 'TrueNAS itself lives here. It is separate from your pools and needs no care from you.'),
     reasons(b.health),
     h('div.st-boot-body',
       h('div.st-boot-space',
-        h('div.st-boot-nums', h('strong', bytes(b.used)), h('span.muted', ` used of ${bytes(b.size)}`)),
+        h('div.st-boot-nums', h('strong', size(b.used)), h('span.muted', ' used of ', size(b.size), ', ', size(b.free, addUp([b.used, b.free], b.size)[1]), ' free')),
         meter(b.used, b.size)),
       h('div.st-chips', disks.map(diskChip))),
     h('p.hint.st-boot-check', icon('shield-check'), checkText(b)));

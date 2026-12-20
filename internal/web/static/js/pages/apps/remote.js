@@ -19,10 +19,10 @@ export async function renderRemote(el, ctx) {
   pollWhile(el, isBusy(data.tailscale.state) || isBusy(data.wireguard.state), refresh);
 }
 
-// The top of an option card: a big icon, the name, a tag and one line.
-function optionHead(ic, tone, title, tag, line) {
+// The top of an option card: the app's picture, the name, a tag and one line.
+function optionHead(app, appTitle, title, tag, line) {
   return h('div.apps-opt-head',
-    h('span.tone-tile.big.' + tone, icon(ic)),
+    avatar(app, appTitle, 'lg'),
     h('div', h('h2', title, tag), h('p.apps-opt-line', line)));
 }
 
@@ -40,7 +40,7 @@ function statusRow(st, name) {
 function tailscaleCard(data, ready, refresh) {
   const ts = data.tailscale;
   const intro = [
-    optionHead('network', 'teal', 'Tailscale ', h('span.pill.ok', 'Easiest'),
+    optionHead('tailscale', 'Tailscale', 'Tailscale ', h('span.pill.ok', 'Easiest'),
       'Your devices join a private network that only you can see. No router changes needed, and it works behind any internet connection.'),
     needs(
       ['user-round', 'A free Tailscale account.'],
@@ -59,7 +59,7 @@ function tailscaleCard(data, ready, refresh) {
         h('li', 'Install the Tailscale app on your phone or laptop and sign in with the same account.'),
         h('li', 'Turn Tailscale on. Then open your apps with these addresses, from anywhere:')),
       data.links.length ? h('ul.list.apps-rows.apps-links', data.links.map((l) => h('li',
-        avatar(l.app), h('strong.grow', l.app),
+        avatar(l.catalog_app || l.app, l.title || l.app, 'sm'), h('strong.grow', l.title || l.app),
         h('a.apps-addr', { href: l.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external-link'), h('span', l.url)))))
         : h('p.muted', `Your apps will show up here. Their address is ${where} with the app's port.`),
       ts.addresses && ts.addresses.length ? null
@@ -94,7 +94,7 @@ function tailscaleCard(data, ready, refresh) {
 function wireguardCard(data, ready, refresh) {
   const wg = data.wireguard;
   const intro = [
-    optionHead('lock-keyhole', 'violet', 'WireGuard ', h('span.pill', 'More setup'),
+    optionHead('wg-easy', 'WireGuard', 'WireGuard ', h('span.pill', 'More setup'),
       'A private tunnel straight to your home, with no outside service involved at all.'),
     needs(
       ['router', 'Your router must forward a port to this NAS.'],

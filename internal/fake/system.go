@@ -255,6 +255,15 @@ func init() {
 		st.AlertServices = []map[string]any{}
 		s.AddAlert("NTPHealthCheck", "WARNING", "NTP health check failed - No Active NTP peers: [{'pool.ntp.org': 'No route to host'}]")
 		s.AddAlert("HasUpdate", "INFO", "A system update is available. Go to System → Update to download and apply the update.")
+		// They were raised a while ago, not when the demo started.
+		for _, a := range s.Alerts {
+			switch a.Klass {
+			case "NTPHealthCheck":
+				a.Time = time.Now().Add(-5*time.Hour - 12*time.Minute)
+			case "HasUpdate":
+				a.Time = time.Now().Add(-26 * time.Hour)
+			}
+		}
 	})
 
 	// ---- general ----
@@ -875,9 +884,12 @@ func init() {
 		if q.Start != nil {
 			start = *q.Start
 		}
-		if end-start > 120 {
-			start = end - 120
+		// Netdata keeps per-second points and returns at most a few thousand;
+		// the stand-in spaces its points so a long span stays small.
+		if end-start > 24*3600 {
+			start = end - 24*3600
 		}
+		step := math.Max(2, math.Floor((end-start)/300))
 		upsOn := false
 		if svc := s.FindService("ups"); svc != nil && svc.State == "RUNNING" {
 			upsOn = true
@@ -893,11 +905,15 @@ func init() {
 			switch g.Name {
 			case "cpu":
 				legend = []string{"time", "cpu"}
-				val = func(t float64) []any { return []any{math.Round((9+7*math.Sin(t/9)+3*math.Sin(t/2.3))*10) / 10} }
+				// A calm base with slow swells and the odd busy spell.
+				val = func(t float64) []any {
+					v := 11 + 4*math.Sin(t/9) + 2*math.Sin(t/2.3) + 5*math.Sin(t/610) + 22*math.Pow(math.Max(0, math.Sin(t/377)), 12)
+					return []any{math.Round(v*10) / 10}
+				}
 			case "memory":
 				legend = []string{"time", "available"}
 				val = func(t float64) []any {
-					return []any{float64(int64(float64(int64(32)<<30) * (0.58 + 0.04*math.Sin(t/40))))}
+					return []any{float64(int64(float64(int64(32)<<30) * (0.57 + 0.025*math.Sin(t/40) + 0.04*math.Sin(t/900))))}
 				}
 			case "interface":
 				i := s.Sys().iface(ident)
@@ -910,7 +926,8 @@ func init() {
 					if !link {
 						return []any{0.0, 0.0}
 					}
-					return []any{math.Round(2400 + 1800*math.Sin(t/5) + 900*math.Sin(t/1.7)), math.Round(800 + 600*math.Sin(t/7+1))}
+					burst := 14000 * math.Pow(math.Max(0, math.Sin(t/523)), 10)
+					return []any{math.Round(2600 + 1500*math.Sin(t/5) + 700*math.Sin(t/1.7) + burst), math.Round(800 + 500*math.Sin(t/7+1) + burst/6)}
 				}
 			case "upscharge", "upsruntime":
 				legend = []string{"time", g.Name}
@@ -931,7 +948,7 @@ func init() {
 				return nil, Errorf("[ENOENT] '%s' is not a valid graph plugin.", g.Name)
 			}
 			data := [][]any{}
-			for t := math.Floor(start); t <= end; t += 2 {
+			for t := math.Floor(start); t <= end; t += step {
 				data = append(data, append([]any{int64(t)}, val(t)...))
 			}
 			out = append(out, map[string]any{"name": g.Name, "identifier": g.Identifier, "data": data, "legend": legend,

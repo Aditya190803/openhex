@@ -156,6 +156,13 @@ go run ./cmd/openhex --demo --listen 127.0.0.1:8090 &
 node scripts/screenshots.mjs http://127.0.0.1:8090 docs/screenshots
 ```
 
+## Credits
+
+- Font: [Inter](https://rsms.me/inter/) (SIL Open Font License).
+- Interface icons: [Lucide](https://lucide.dev) (ISC licence).
+- App icons: brand marks from [Simple Icons](https://simpleicons.org) (CC0); brand
+  names and marks belong to their owners.
+
 ## License
 
 [MIT](LICENSE). Copyright (c) 2026 Aditya.

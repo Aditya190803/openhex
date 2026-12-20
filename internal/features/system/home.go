@@ -25,6 +25,7 @@ type Home struct {
 	SetupNeeded bool           `json:"setup_needed"`
 	Disks       *DiskSummary   `json:"disks"`
 	Alerts      []AlertView    `json:"alerts"`
+	Notes       []AlertView    `json:"notes"` // open alerts not already under Attention
 	Apps        *Count         `json:"apps"`
 	VMs         *Count         `json:"vms"`
 	Network     []IfaceSummary `json:"network"`
@@ -36,9 +37,12 @@ type Home struct {
 
 // Attention is one thing that needs the owner's attention.
 type Attention struct {
-	Text string `json:"text"`
-	Tone string `json:"tone"` // warn | bad
-	Link string `json:"link"`
+	Text    string `json:"text"`
+	Tone    string `json:"tone"` // warn | bad
+	Link    string `json:"link"`
+	Hint    string `json:"hint,omitempty"`
+	Details string `json:"details,omitempty"` // TrueNAS's own words, for alerts
+	AlertID string `json:"alert_id,omitempty"`
 }
 
 // Facts are quick facts about the NAS.
@@ -452,9 +456,13 @@ type AlertView struct {
 	ID        string    `json:"id"`
 	Klass     string    `json:"klass"`
 	Level     string    `json:"level"`
-	Tone      string    `json:"tone"`  // info | warn | bad
-	Label     string    `json:"label"` // plain word for the level
-	Text      string    `json:"text"`
+	Tone      string    `json:"tone"`    // info | warn | bad
+	Label     string    `json:"label"`   // plain word for the level
+	Text      string    `json:"text"`    // the alert in plain words
+	Details   string    `json:"details"` // TrueNAS's own text, for a "Details" disclosure
+	Hint      string    `json:"hint,omitempty"`
+	Link      string    `json:"link"` // where in OpenHex to act on it
+	Kind      string    `json:"kind"` // alert | storage | backup | update | app
 	When      time.Time `json:"when"`
 	Dismissed bool      `json:"dismissed"`
 }
@@ -496,7 +504,12 @@ func readAlerts(c *web.Ctx) ([]AlertView, error) {
 		if a.Formatted != nil && *a.Formatted != "" {
 			text = *a.Formatted
 		}
-		v.Text = plainText(text)
+		v.Details = plainText(text)
+		w := PlainAlert(a.Klass, text)
+		v.Text, v.Hint, v.Link, v.Kind = w.Title, w.Hint, w.Link, w.Kind
+		if v.Text == "" || v.Text == "." {
+			v.Text = v.Details
+		}
 		v.Tone, v.Label = levelWords(v.Level)
 		if t := parseTime(a.Datetime); t != nil {
 			v.When = *t
@@ -521,7 +534,7 @@ var poolAlertClasses = map[string]bool{"VolumeStatus": true, "ZpoolCapacityNotic
 // ---- GET /api/home ----
 
 func getHome(c *web.Ctx) (any, error) {
-	h := &Home{Pools: []PoolSummary{}, Alerts: []AlertView{}, Network: []IfaceSummary{}, Attention: []Attention{}, Updated: time.Now().UTC()}
+	h := &Home{Pools: []PoolSummary{}, Alerts: []AlertView{}, Notes: []AlertView{}, Network: []IfaceSummary{}, Attention: []Attention{}, Updated: time.Now().UTC()}
 	var g group
 	var info tnInfo
 	infoOK, poolsOK := false, false
@@ -650,14 +663,31 @@ func getHome(c *web.Ctx) (any, error) {
 			h.Attention = append(h.Attention, Attention{Text: fmt.Sprintf("Disk %s is running hot (%.0f °C).", name, temps[name]), Tone: tone, Link: "/storage/disks/" + name})
 		}
 	}
+	// Each problem shows once: alerts about a pool or disk already listed
+	// above are left out, and quieter alerts go to Notes instead.
+	shown := map[string]bool{}
+	for _, at := range h.Attention {
+		shown[at.Link] = true
+	}
 	for _, a := range h.Alerts {
-		if a.Dismissed || levelRank[a.Level] < levelRank["WARNING"] {
+		if a.Dismissed {
 			continue
 		}
-		if poolIssue && poolAlertClasses[a.Klass] {
+		if levelRank[a.Level] < levelRank["WARNING"] {
+			if SameWords(a.Text, a.Details) {
+				a.Details = a.Text
+			}
+			h.Notes = append(h.Notes, a)
 			continue
 		}
-		h.Attention = append(h.Attention, Attention{Text: a.Text, Tone: a.Tone, Link: "/system/alerts"})
+		if (poolIssue && poolAlertClasses[a.Klass]) || (shown[a.Link] && strings.Contains(a.Link, "/storage/")) {
+			continue
+		}
+		details := a.Details
+		if SameWords(details, a.Text) {
+			details = ""
+		}
+		h.Attention = append(h.Attention, Attention{Text: a.Text, Tone: a.Tone, Link: a.Link, Hint: a.Hint, Details: details, AlertID: a.ID})
 	}
 	switch n := len(h.Attention); {
 	case n == 0 && len(h.Problems) > 0:
@@ -805,4 +835,209 @@ func readStats(c *web.Ctx) (*Stats, error) {
 
 func getStats(c *web.Ctx) (any, error) {
 	return readStats(c)
+}
+
+// ---- chart history ----
+
+// History is the last stretch of the home charts, so they start full.
+// Each series is [unix seconds, value] pairs, oldest first.
+type History struct {
+	CPU      [][2]float64 `json:"cpu"`     // percent
+	Mem      [][2]float64 `json:"mem"`     // bytes in use
+	NetIn    [][2]float64 `json:"net_in"`  // bytes per second, all ports
+	NetOut   [][2]float64 `json:"net_out"` // bytes per second, all ports
+	MemTotal int64        `json:"mem_total"`
+	Minutes  int          `json:"minutes"`
+	Source   string       `json:"source"` // live | unavailable
+}
+
+// historyPoints is how many points each series has at most.
+const historyPoints = 120
+
+func init() {
+	web.Handle("GET /api/home/history", getHistory)
+}
+
+func getHistory(c *web.Ctx) (any, error) {
+	minutes := 60
+	if v, err := strconv.Atoi(c.R.URL.Query().Get("minutes")); err == nil && v >= 5 && v <= 24*60 {
+		minutes = v
+	}
+	return readHistory(c, minutes), nil
+}
+
+// bucketed averages a graph column into fixed time buckets.
+type bucketed struct {
+	start, step float64
+	sum         []float64
+	n           []int
+}
+
+func newBuckets(start, end float64) *bucketed {
+	step := math.Max(1, (end-start)/historyPoints)
+	return &bucketed{start: start, step: step, sum: make([]float64, historyPoints+1), n: make([]int, historyPoints+1)}
+}
+
+func (b *bucketed) add(t, v float64) {
+	i := int((t - b.start) / b.step)
+	if i < 0 || i >= len(b.sum) || math.IsNaN(v) || math.IsInf(v, 0) {
+		return
+	}
+	b.sum[i] += v
+	b.n[i]++
+}
+
+func (b *bucketed) series(scale func(float64) float64) [][2]float64 {
+	out := [][2]float64{}
+	for i := range b.sum {
+		if b.n[i] == 0 {
+			continue
+		}
+		v := b.sum[i] / float64(b.n[i])
+		if scale != nil {
+			v = scale(v)
+		}
+		out = append(out, [2]float64{math.Round(b.start + (float64(i)+.5)*b.step), math.Round(v*10) / 10})
+	}
+	return out
+}
+
+// column finds a value column of a graph by its legend name; a graph with one
+// value column answers for any name.
+func (gr tnGraph) column(name string) int {
+	for i, l := range gr.Legend {
+		if l == name {
+			return i
+		}
+	}
+	if len(gr.Legend) == 2 {
+		return 1
+	}
+	return -1
+}
+
+func num(v any) (float64, bool) {
+	f, ok := v.(float64)
+	return f, ok && !math.IsNaN(f)
+}
+
+// readHistory reads the last minutes of CPU, memory and network from
+// reporting.netdata_get_data. Network ports' numbers are added up per
+// bucket. When reporting does not answer, the series are empty.
+func readHistory(c *web.Ctx, minutes int) *History {
+	h := &History{CPU: [][2]float64{}, Mem: [][2]float64{}, NetIn: [][2]float64{}, NetOut: [][2]float64{}, Minutes: minutes, Source: "unavailable"}
+	var info tnInfo
+	var ifaces []tnIface
+	var g group
+	g.run("info", func() error { return c.Call("system.info", &info) })
+	g.run("ifaces", func() error {
+		var err error
+		ifaces, err = physicalIfaces(c)
+		return err
+	})
+	g.wait()
+	h.MemTotal = info.Physmem
+	graphs := []map[string]any{{"name": "cpu"}, {"name": "memory"}}
+	member := map[string]bool{}
+	for _, i := range ifaces {
+		for _, m := range append(append([]string{}, i.Lag...), i.Bridge...) {
+			member[m] = true
+		}
+	}
+	for _, i := range ifaces {
+		if i.up() && !member[i.Name] {
+			graphs = append(graphs, map[string]any{"name": "interface", "identifier": i.Name})
+		}
+	}
+	end := float64(time.Now().Unix())
+	start := end - float64(minutes*60)
+	var res []tnGraph
+	if err := c.Call("reporting.netdata_get_data", &res, graphs, map[string]any{"start": int64(start), "end": int64(end), "aggregate": false}); err != nil {
+		return h
+	}
+	cpu, mem, in, out := newBuckets(start, end), newBuckets(start, end), newBuckets(start, end), newBuckets(start, end)
+	// Network ports are summed: average each port per bucket, then add.
+	ports := map[string][2]*bucketed{}
+	for _, gr := range res {
+		switch gr.Name {
+		case "cpu":
+			col := gr.column("cpu")
+			for _, row := range gr.Data {
+				if col < 0 || col >= len(row) {
+					continue
+				}
+				t, ok1 := num(row[0])
+				v, ok2 := num(row[col])
+				if ok1 && ok2 {
+					cpu.add(t, math.Min(100, math.Max(0, v)))
+				}
+			}
+		case "memory":
+			col := gr.column("available")
+			for _, row := range gr.Data {
+				if col < 0 || col >= len(row) || h.MemTotal == 0 {
+					continue
+				}
+				t, ok1 := num(row[0])
+				v, ok2 := num(row[col])
+				if ok1 && ok2 {
+					mem.add(t, math.Max(0, float64(h.MemTotal)-v))
+				}
+			}
+		case "interface":
+			key := ""
+			if gr.Identifier != nil {
+				key = *gr.Identifier
+			}
+			b, ok := ports[key]
+			if !ok {
+				b = [2]*bucketed{newBuckets(start, end), newBuckets(start, end)}
+				ports[key] = b
+			}
+			rc, sc := gr.column("received"), gr.column("sent")
+			for _, row := range gr.Data {
+				t, ok := num(row[0])
+				if !ok {
+					continue
+				}
+				// Kilobits per second -> bytes per second.
+				if rc > 0 && rc < len(row) {
+					if v, ok := num(row[rc]); ok {
+						b[0].add(t, math.Abs(v)*1000/8)
+					}
+				}
+				if sc > 0 && sc < len(row) && sc != rc {
+					if v, ok := num(row[sc]); ok {
+						b[1].add(t, math.Abs(v)*1000/8)
+					}
+				}
+			}
+		}
+	}
+	for _, b := range ports {
+		for i := range b[0].sum {
+			if b[0].n[i] > 0 {
+				in.add(in.start+(float64(i)+.5)*in.step, b[0].sum[i]/float64(b[0].n[i]))
+			}
+			if b[1].n[i] > 0 {
+				out.add(out.start+(float64(i)+.5)*out.step, b[1].sum[i]/float64(b[1].n[i]))
+			}
+		}
+	}
+	// Ports were averaged per bucket; sum them by multiplying back the count.
+	sumPorts := func(b *bucketed) [][2]float64 {
+		s := [][2]float64{}
+		for i := range b.sum {
+			if b.n[i] > 0 {
+				s = append(s, [2]float64{math.Round(b.start + (float64(i)+.5)*b.step), math.Round(b.sum[i])})
+			}
+		}
+		return s
+	}
+	h.CPU, h.Mem = cpu.series(nil), mem.series(math.Round)
+	h.NetIn, h.NetOut = sumPorts(in), sumPorts(out)
+	if len(h.CPU) > 0 || len(h.Mem) > 0 || len(h.NetIn) > 0 {
+		h.Source = "live"
+	}
+	return h
 }

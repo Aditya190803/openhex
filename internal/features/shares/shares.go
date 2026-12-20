@@ -1,6 +1,7 @@
 // Package shares holds OpenHex's shared-folder API routes: list, create,
 // change and remove shared folders (SMB shares, each on its own dataset), a
-// read-only file browser with picture previews, the Linux (NFS) export of a
+// file browser (listing, new folders, uploads, picture and text previews,
+// downloads; TrueNAS's API cannot rename, move or delete files), the Linux (NFS) export of a
 // folder and the file-sharing server settings.
 // Routes register in init() with web.Handle; see ARCHITECTURE.md.
 package shares
@@ -31,6 +32,7 @@ func init() {
 	web.Handle("GET /api/shares/{name}/files", listFiles)
 	web.Handle("POST /api/shares/{name}/files/folder", makeFolder)
 	web.Handle("GET /api/shares/{name}/file", getFile)
+	web.Handle("POST /api/shares/{name}/files/upload", uploadFile)
 }
 
 // ---- helpers ----

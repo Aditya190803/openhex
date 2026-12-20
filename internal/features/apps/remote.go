@@ -31,8 +31,10 @@ type RemoteApp struct {
 
 // RemoteLink is how to open one of your apps when away.
 type RemoteLink struct {
-	App string `json:"app"`
-	URL string `json:"url"`
+	App        string `json:"app"`
+	Title      string `json:"title"`
+	CatalogApp string `json:"catalog_app"`
+	URL        string `json:"url"`
 }
 
 var tailnetNet = &net.IPNet{IP: net.IPv4(100, 64, 0, 0), Mask: net.CIDRMask(10, 32)}
@@ -105,9 +107,10 @@ func remoteStatus(c *web.Ctx) (any, error) {
 				if a.meta("name") == "tailscale" || a.meta("name") == "wg-easy" {
 					continue
 				}
-				for _, p := range viewOf(a).Portals {
+				v := viewOf(a)
+				for _, p := range v.Portals {
 					if u := remoteURL(p.URL, host); u != "" {
-						links = append(links, RemoteLink{App: a.Name, URL: u})
+						links = append(links, RemoteLink{App: a.Name, Title: v.Title, CatalogApp: v.CatalogApp, URL: u})
 					}
 				}
 			}

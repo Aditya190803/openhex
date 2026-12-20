@@ -1,7 +1,7 @@
 // Set up storage: a step-by-step wizard that turns free disks into a pool.
 // Owned by the storage feature.
-import { h, mount, get, post, empty, link, toast, confirmDialog, followJob, bytes, icon } from '../ui.js';
-import { healthPill, diskLabel, tempTag, diskIcon, layoutBar, tone } from './storage/common.js';
+import { h, mount, get, post, empty, link, toast, confirmDialog, followJob, icon } from '../ui.js';
+import { healthPill, diskLabel, tempTag, diskIcon, layoutBar, layoutKey, parityOf, tone, size, backLink } from './storage/common.js';
 
 const stepNames = ['Disks', 'Layout', 'Name', 'Done'];
 const namePattern = /^[A-Za-z][A-Za-z0-9_.:-]*$/;
@@ -38,6 +38,7 @@ export default {
 
 function header(st, steps = true) {
   return [
+    backLink('/storage', 'Storage'),
     h('div.st-wizard-head',
       h('span.st-wizard-ico', icon('sparkles')),
       h('div',
@@ -51,12 +52,20 @@ function body(st, show) {
   return [stepDisks, stepLayout, stepName, stepDone][st.step](st, show);
 }
 
+// The footer of every step: Cancel on the left as a quiet button, then Back
+// and the step's main button on the right. On phones it sticks to the bottom.
 function nav(back, next) {
-  return h('div.actions.st-wizard-nav', back, next);
+  return h('div.actions.st-wizard-nav',
+    link('/storage', h('span.button.st-cancel', 'Cancel')),
+    h('div.st-wizard-nav-end', back, next));
+}
+
+function backButton(st, show, step) {
+  return h('button', { type: 'button', onclick: () => { st.step = step; show(); } }, icon('arrow-left'), 'Back');
 }
 
 function stepHead(ic, title, text) {
-  return h('div.st-step-head', h('span.tone-tile.accent', icon(ic)), h('div', h('h2', title), text ? h('p.muted', text) : null));
+  return h('div.st-step-head', h('span.tone-tile', icon(ic)), h('div', h('h2', title), text ? h('p.muted', text) : null));
 }
 
 // ---- 1. disks ----
@@ -76,7 +85,8 @@ function stepDisks(st, show) {
   });
   const summary = () => {
     const picked = st.disks.filter((d) => st.selected.has(d.name));
-    return picked.length ? `${picked.length} disk${picked.length === 1 ? '' : 's'} picked, ${bytes(picked.reduce((a, d) => a + d.size, 0))} in total.` : 'No disk picked.';
+    if (!picked.length) return 'No disk picked.';
+    return h('span', `${picked.length} disk${picked.length === 1 ? '' : 's'} picked, `, size(picked.reduce((a, d) => a + d.size, 0)), ' in total.');
   };
   const count = h('p.st-count');
   const paint = () => {
@@ -100,17 +110,26 @@ function stepDisks(st, show) {
       stepHead('hard-drive', 'Which disks should the pool use?', 'We picked every free disk of the same kind.'),
       h('div.st-disk-list', rows),
       h('div.st-step-foot', count, h('p.st-erase', icon('triangle-alert'), 'Everything on the disks you pick will be erased.')),
-      msg),
-    nav(link('/storage', h('span.button.ghost', 'Cancel')), next),
+      msg,
+      nav(null, next)),
   ];
 }
 
 // ---- 2. layout ----
 function vdevPreview(o) {
+  const spares = (o.spares || []).length;
   return h('div.st-preview', (o.vdevs || []).map((v) => h('div.st-preview-group',
     h('span.st-preview-kind', v.type === 'STRIPE' ? 'No protection' : v.type),
     layoutBar(v.type, v.disks.length))),
-  o.spares && o.spares.length ? h('span.st-preview-kind', `+ ${o.spares.length} spare${o.spares.length === 1 ? '' : 's'}`) : null);
+  spares ? h('div.st-preview-group', h('span.st-preview-kind', spares === 1 ? 'Spare' : 'Spares'), layoutBar('SPARE', 0, spares)) : null);
+}
+
+// Which kinds of block an option's strip shows, for its key.
+function keyOf(opts) {
+  return {
+    prot: opts.some((o) => (o.vdevs || []).some((v) => parityOf(v.type, v.disks.length) > 0)),
+    spare: opts.some((o) => (o.spares || []).length > 0),
+  };
 }
 
 function stepLayout(st, show) {
@@ -120,7 +139,7 @@ function stepLayout(st, show) {
     o.recommended ? h('span.st-rec', icon('star'), 'Recommended') : null,
     h('div.st-layout-head', h('strong', o.title)),
     h('div.st-layout-facts',
-      h('div.st-fact', h('span.big-number', bytes(o.usable)), h('span.st-fact-label', icon('database'), 'of space')),
+      h('div.st-fact', h('span.big-number', size(o.usable)), h('span.st-fact-label', icon('database'), 'of space')),
       h('div.st-fact.' + (o.can_fail ? 'ok' : 'warn'), h('span.big-number', String(o.can_fail)),
         h('span.st-fact-label', icon(o.can_fail ? 'shield-check' : 'shield-off'), o.can_fail === 1 ? 'disk can fail' : 'disks can fail'))),
     vdevPreview(o),
@@ -132,9 +151,9 @@ function stepLayout(st, show) {
       stepHead('layers', 'How should the disks work together?', 'Protection uses some space so the pool survives a broken disk. Space is shown before the small amount TrueNAS keeps for itself.'),
       st.advice.warnings.map((w) => h('div.notice.warn', icon('triangle-alert'), h('p', w))),
       h('div.st-layouts', choices),
-      h('p.hint.st-legend-line', h('span.st-legend', h('span', h('span.st-key'), 'one disk of space for files'), h('span', h('span.st-key.prot'), 'one disk of protection')))),
-    nav(h('button.ghost', { type: 'button', onclick: () => { st.step = 0; show(); } }, icon('arrow-left'), 'Back'),
-      h('button.primary', { type: 'button', onclick: () => { st.step = 2; show(); } }, 'Next', icon('arrow-right'))),
+      h('div.st-legend-line', h('span.hint', 'Each block is one disk:'), layoutKey(keyOf(opts))),
+      nav(backButton(st, show, 0),
+        h('button.primary', { type: 'button', onclick: () => { st.step = 2; show(); } }, 'Next', icon('arrow-right')))),
   ];
 }
 
@@ -177,36 +196,38 @@ function stepName(st, show) {
   } }, icon('check'), 'Create pool');
   const picked = [...st.selected];
   return [
-    h('div.st-name-grid',
-      h('section.card.st-section',
-        stepHead('pencil', 'Name your pool'),
-        h('label.field', h('span.label', 'Pool name'), input,
-          h('small.muted#pool-name-help', 'Short and simple, like "storage" or "tank". You will see it in folder paths.')),
-        msg),
-      h('section.card.st-section.st-summary',
-        h('h3', 'Summary'),
-        h('dl.kv.st-kv',
-          h('dt', 'Layout'), h('dd', opt.title),
-          h('dt', 'Space'), h('dd', `about ${bytes(opt.usable)}`),
-          h('dt', 'Can fail'), h('dd', opt.can_fail === 1 ? '1 disk' : `${opt.can_fail} disks`),
-          h('dt', 'Disks'), h('dd', h('span.st-tags', picked.map((n) => h('span.st-tag', icon('hard-drive'), n))))),
-        vdevPreview(opt),
-        h('p.st-erase', icon('triangle-alert'), 'These disks will be erased.'))),
-    nav(h('button.ghost', { type: 'button', onclick: () => { st.step = 1; show(); } }, icon('arrow-left'), 'Back'), create),
+    h('section.card.st-section',
+      stepHead('pencil', 'Name your pool', 'Check the summary, then create the pool.'),
+      h('div.st-name-grid',
+        h('div',
+          h('label.field', h('span.label', 'Pool name'), input,
+            h('small.muted#pool-name-help', 'Short and simple, like "storage" or "tank". You will see it in folder paths.')),
+          msg),
+        h('div.st-summary',
+          h('h3', 'Summary'),
+          h('dl.kv.st-kv',
+            h('dt', 'Layout'), h('dd', opt.title),
+            h('dt', 'Space'), h('dd', 'about ', size(opt.usable)),
+            h('dt', 'Can fail'), h('dd', opt.can_fail === 1 ? '1 disk' : `${opt.can_fail} disks`),
+            h('dt', 'Disks'), h('dd', h('span.st-tags', picked.map((n) => h('span.st-tag', icon('hard-drive'), n))))),
+          vdevPreview(opt),
+          layoutKey(keyOf([opt])),
+          h('p.st-erase', icon('triangle-alert'), 'These disks will be erased.'))),
+      nav(backButton(st, show, 1), create)),
   ];
 }
 
 // ---- 4. done ----
 function stepDone(st) {
   const next = (path, ic, t, title, text) => link(path, h('span.st-next-card',
-    h('span.tone-tile.' + t, icon(ic)), h('span.st-next-text', h('strong', title), h('span.muted', text)), icon('chevron-right')));
+    h('span.tone-tile' + (t ? '.' + t : ''), icon(ic)), h('span.st-next-text', h('strong', title), h('span.muted', text)), icon('chevron-right')));
   return h('section.card.st-section.st-done',
     h('div.st-done-badge', icon('circle-check-big')),
     h('h2', `Your pool "${st.created}" is ready`),
     st.appsPool === st.created ? h('p.muted', 'Apps will be stored on it too.') : null,
     h('h3.st-next-title', 'What next?'),
     h('div.st-next',
-      next('/shares', 'folder-plus', 'accent', 'Make a shared folder', 'Let your computers and phones store files on the NAS.'),
-      next('/backup', 'history', 'violet', 'Set up backups', 'Keep a copy of your files somewhere else too.'),
-      next('/storage', 'hard-drive', 'teal', 'See your storage', 'Check its health at any time.')));
+      next('/shares', 'folder-plus', '', 'Make a shared folder', 'Let your computers and phones store files on the NAS.'),
+      next('/backup', 'history', '', 'Set up backups', 'Keep a copy of your files somewhere else too.'),
+      next('/storage', 'hard-drive', '', 'See your storage', 'Check its health at any time.')));
 }

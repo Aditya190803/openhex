@@ -1,6 +1,7 @@
 // /apps/installed/<name>: one installed app, its parts, folders and problems.
 import { h, mount, get, go, action, pill, icon, link } from '../../ui.js';
-import { enc, statusPill, avatar, portalLink, portalAddress, actionButtons, removeApp, pollWhile, isBusy, tint, backLink, catLabel } from './common.js';
+import { enc, statusPill, avatar, portalLink, portalAddress, actionButtons, removeApp, pollWhile, isBusy, backLink, catLabel } from './common.js';
+import { watchUsage, usagePanel } from './usage.js';
 
 const kinds = {
   managed: 'Kept by TrueNAS in its hidden apps folder',
@@ -17,8 +18,8 @@ export async function renderInstalled(el, ctx, name) {
   const cat = (a.categories || [])[0];
   const running = a.state === 'RUNNING';
 
-  const hero = tint(h('section.apps-hero',
-    avatar(a.title, 'big', cat),
+  const hero = h('section.apps-hero',
+    avatar(a.catalog_app || a.name, a.title, 'big'),
     h('div.apps-hero-text',
       h('h1', a.title),
       a.description ? h('p.apps-hero-desc', a.description) : null,
@@ -29,7 +30,7 @@ export async function renderInstalled(el, ctx, name) {
         a.title !== a.name ? h('span.hint', `Installed as ${a.name}`) : null)),
     h('div.apps-hero-actions',
       running ? a.portals.map((p) => portalLink(p, null, '.button.primary')) : null,
-      actionButtons(a, refresh, false))), a.title);
+      actionButtons(a, refresh, false)));
 
   const notices = [];
   if (a.status.help) {
@@ -50,8 +51,18 @@ export async function renderInstalled(el, ctx, name) {
       p.log ? h('details.apps-log-box', h('summary', 'Last lines of the log'), h('pre.apps-log', p.log)) : null));
   }
 
+  const usage = running ? usagePanel(a.name) : null;
+  const liveDot = h('span.dot');
+  const liveText = h('span', 'Connecting');
+  if (usage) {
+    main.push(h('section.card.apps-live-card',
+      h('div.card-head', h('div.card-title', h('span.tone-tile', icon('activity')), h('h2', 'Live usage')),
+        h('span.apps-live-dot', liveDot, liveText)),
+      usage.el));
+  }
+
   main.push(h('section.card',
-    h('div.card-head', h('div.card-title', h('span.tone-tile.accent', icon('boxes')), h('h2', 'Parts')),
+    h('div.card-head', h('div.card-title', h('span.tone-tile', icon('boxes')), h('h2', 'Parts')),
       a.containers.length ? h('span.count-badge', String(a.containers.length)) : null),
     a.containers.length ? h('ul.list.apps-rows', a.containers.map((c) => h('li',
       h('span.apps-row-ico', icon('container')),
@@ -61,7 +72,7 @@ export async function renderInstalled(el, ctx, name) {
     h('p.hint.apps-note', icon('file-text'), h('span', data.logs_note))));
 
   main.push(h('section.card',
-    h('div.card-head', h('div.card-title', h('span.tone-tile.teal', icon('folder')), h('h2', 'Where it keeps its files'))),
+    h('div.card-head', h('div.card-title', h('span.tone-tile', icon('folder')), h('h2', 'Where it keeps its files'))),
     data.folders.length ? h('ul.list.apps-rows', data.folders.map((f) => h('li',
       h('span.apps-row-ico', icon(f.path ? 'folder' : kindIcons[f.kind] || 'folder')),
       h('div.apps-row-text', h('strong', f.label),
@@ -73,12 +84,12 @@ export async function renderInstalled(el, ctx, name) {
 
   if (a.notes) {
     main.push(h('section.card',
-      h('div.card-head', h('div.card-title', h('span.tone-tile.violet', icon('file-text')), h('h2', 'Notes from the app'))),
+      h('div.card-head', h('div.card-title', h('span.tone-tile', icon('file-text')), h('h2', 'Notes from the app'))),
       h('div.apps-notes', a.notes)));
   }
 
   const side = h('aside.card.apps-about',
-    h('div.card-head', h('div.card-title', h('span.tone-tile.violet', icon('info')), h('h2', 'At a glance'))),
+    h('div.card-head', h('div.card-title', h('span.tone-tile', icon('info')), h('h2', 'At a glance'))),
     h('dl.kv.apps-facts',
       h('dt', 'Status'), h('dd', statusPill(a.status)),
       a.version ? [h('dt', 'Version'), h('dd', a.version)] : null,
@@ -100,8 +111,15 @@ export async function renderInstalled(el, ctx, name) {
           : 'Deletes its settings and the data TrueNAS keeps for it. Your own shared folders are not touched.')),
       h('button.danger', { type: 'button', onclick: action(async () => { if (await removeApp(a, true)) go('/apps'); }) }, 'Remove and delete')));
 
-  mount(el, backLink('/apps', 'Apps'), hero, notices,
-    h('div.apps-detail', h('div.apps-detail-main', main), side),
-    danger);
+  const detail = h('div.apps-detail', h('div.apps-detail-main', main), side);
+  mount(el, backLink('/apps', 'Apps'), hero, notices, detail, danger);
+  if (usage) {
+    watchUsage(detail, (r) => {
+      usage.update(r);
+      const live = r.source === 'live';
+      liveDot.className = 'dot ' + (live ? 'ok' : 'warn');
+      liveText.textContent = live ? 'Live' : 'Not available';
+    }, { app: a.name });
+  }
   pollWhile(el, isBusy(a.state), refresh);
 }

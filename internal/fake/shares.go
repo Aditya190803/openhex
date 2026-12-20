@@ -65,6 +65,10 @@ type fsNode struct {
 	Size   int64
 	Mtime  time.Time
 	Target string // realpath of a symlink
+	// Data is an uploaded file's contents (Stored); nil when it was too
+	// big to keep, so it reads back as demo text.
+	Data   []byte
+	Stored bool
 }
 
 // sharesState is kept in s.Ext["shares.state"].
@@ -305,6 +309,9 @@ func (s *Server) DemoFile(p string) ([]byte, bool) {
 	if n == nil || n.Type != "FILE" {
 		return nil, false
 	}
+	if n.Stored && n.Data != nil {
+		return append([]byte{}, n.Data...), true
+	}
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(path.Base(p)))
 	seed := h.Sum32()
@@ -322,6 +329,8 @@ func (s *Server) DemoFile(p string) ([]byte, bool) {
 		_ = gif.Encode(&buf, img, nil)
 	case ".png", ".webp", ".bmp":
 		_ = png.Encode(&buf, img)
+	case ".txt", ".md", ".log", ".csv":
+		buf.WriteString(demoText(path.Base(p)))
 	default:
 		buf.WriteString("This is a demo file from OpenHex's stand-in TrueNAS: " + path.Base(p) + "\n")
 	}
@@ -884,4 +893,14 @@ func init() {
 		}
 		return nil, nil
 	})
+}
+
+// demoText is the made-up contents of a text file in the demo.
+func demoText(name string) string {
+	return "This is " + name + ", a demo file from OpenHex's stand-in TrueNAS.\n\n" +
+		"Shopping list\n" +
+		"- bread\n- apples\n- coffee <the good one> & milk\n\n" +
+		"Things to remember\n" +
+		"1. Back up the photos before the trip.\n" +
+		"2. Renew the car insurance in March.\n"
 }

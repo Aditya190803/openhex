@@ -14,10 +14,21 @@ export async function renderAlerts(el, ctx) {
     h('span.tone-tile' + (a.dismissed ? '' : '.' + (a.tone || 'info')), icon(alertIcon[a.tone] || 'bell')),
     h('div.sys-alert-text',
       h('p.sys-alert-msg', a.text),
-      h('div.sys-alert-meta', pill(a.label, a.dismissed ? 'muted' : a.tone), a.when ? h('span.muted.sys-small', icon('clock-3'), ago(a.when)) : null)),
+      a.hint && !a.dismissed ? h('p.muted.sys-small', a.hint) : null,
+      h('div.sys-alert-meta', pill(a.label, a.dismissed ? 'muted' : a.tone), a.when ? h('span.muted.sys-small', icon('clock-3'), ago(a.when)) : null,
+        a.link && a.link !== '/system/alerts' ? link(a.link, 'Look', icon('chevron-right')) : null),
+      // TrueNAS's own words, kept for anyone who wants them.
+      a.details && a.details !== a.text ? h('details.act-details', h('summary', 'Details'), h('p', a.details)) : null),
     h('button.small' + (a.dismissed ? '' : '.ghost'), { type: 'button', onclick: action(async () => {
-      await post(`/api/system/alerts/${encodeURIComponent(a.id)}/${a.dismissed ? 'restore' : 'dismiss'}`);
-      toast(a.dismissed ? 'Alert brought back.' : 'Alert dismissed.');
+      const verb = a.dismissed ? 'restore' : 'dismiss';
+      await post(`/api/system/alerts/${encodeURIComponent(a.id)}/${verb}`);
+      if (a.dismissed) toast('Alert brought back.');
+      else {
+        toast('Alert dismissed.', 'ok', { action: { label: 'Undo', run: async () => {
+          await post(`/api/system/alerts/${encodeURIComponent(a.id)}/restore`);
+          refresh();
+        } } });
+      }
       refresh();
     }) }, icon(a.dismissed ? 'undo-2' : 'check'), a.dismissed ? 'Bring back' : 'Dismiss'));
 

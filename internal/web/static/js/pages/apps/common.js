@@ -1,26 +1,12 @@
 // Small helpers shared by the apps pages.
 import { h, pill, post, del, followJob, toast, confirmDialog, action, icon, link } from '../../ui.js';
+import { appIcon } from './icons.js';
 
 export const enc = encodeURIComponent;
 
 // A coloured pill for an app status ({text, tone}).
 export function statusPill(st) {
   return pill((st && st.text) || 'Unknown', (st && st.tone) || 'muted');
-}
-
-// Each app gets its own colour, worked out from its name, so the same app
-// always looks the same and neighbours rarely match.
-export function hueOf(title) {
-  let hash = 0;
-  for (const c of String(title || '?').trim()) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
-  return (hash * 47) % 360;
-}
-
-// Give an element (and everything inside it) the app's colour, through a CSS
-// custom property set with CSSOM (allowed by the CSP, unlike style attributes).
-export function tint(el, title) {
-  el.style.setProperty('--apps-h', String(hueOf(title)));
-  return el;
 }
 
 // An icon for each catalog category, used on tiles and filter chips.
@@ -37,19 +23,14 @@ export function catLabel(c) {
   return String(c).split('-').map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w)).join(' ');
 }
 
-// A letter tile standing in for an app icon (icons live on the internet;
-// OpenHex loads nothing from outside your network). size: '' | 'lg' | 'big'.
-// With a category, larger tiles carry a small badge with its icon.
-export function avatar(title, size = '', category = null) {
-  const t = String(title || '?').trim();
-  const letter = (t.match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase();
-  const tile = h('span.apps-avatar' + (size ? '.' + size : ''), letter);
-  const badge = category && size ? h('span.apps-avatar-cat', icon(catIcon(category))) : null;
-  return tint(h('span.apps-ico' + (size ? '.' + size : ''), { 'aria-hidden': 'true' }, tile, badge), t);
+// The picture of an app: its brand mark where OpenHex bundles one, else a
+// letter tile (see icons.js). size: 'xs' | 'sm' | '' | 'lg' | 'big'.
+export function avatar(name, title, size = '') {
+  return appIcon(name, title, { size });
 }
 
-// TrueNAS reports portals on 0.0.0.0 when an app listens everywhere; open
-// them on the host the browser used instead.
+// OpenHex asks TrueNAS for portals on the NAS's own address; if one still
+// says 0.0.0.0 (the app listens everywhere), open it on this page's host.
 export function fixPortal(url) {
   let host = location.hostname || 'localhost';
   if (host.includes(':') && !host.startsWith('[')) host = `[${host}]`;

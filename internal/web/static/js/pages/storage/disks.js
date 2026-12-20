@@ -1,6 +1,6 @@
 // /storage/disks and /storage/disks/<name>.
 import { h, mount, get, post, link, toast, action, confirmDialog, followJob, bytes, ApiError, empty, icon } from '../../ui.js';
-import { healthPill, reasons, temp, tempTag, tempTone, diskKind, diskIcon, backLink, tone, stat } from './common.js';
+import { healthPill, reasons, temp, tempTag, tempTone, diskKind, diskIcon, backLink, tone, stat, size } from './common.js';
 import { replaceDialog } from './dialogs.js';
 
 const enc = encodeURIComponent;
@@ -18,17 +18,19 @@ export async function renderDisks(el) {
   const bad = disks.filter((d) => d.verdict.level !== 'good').length;
   const inPools = disks.filter((d) => d.pool && !d.boot).length;
   const total = disks.reduce((a, d) => a + (d.size || 0), 0);
+  const free = disks.filter((d) => d.unused).length;
   mount(el,
     backLink('/storage', 'Storage'),
     h('div.page-head', h('div', h('h1', 'Disks'),
       h('p.muted', bad ? `${bad} of ${disks.length} disks need a look.` : `All ${disks.length} disks look healthy.`)),
-    h('div.actions', link('/setup', h('span.button', icon('plus'), 'New pool')))),
+    // Only offered when there is something to make a pool from.
+    free ? h('div.actions', link('/setup', h('span.button', icon('plus'), 'New pool'))) : null),
     disks.length ? h('div.st-page',
       h('div.card.st-strip',
         stat(String(disks.length), disks.length === 1 ? 'disk connected' : 'disks connected'),
-        stat(bytes(total), 'raw space'),
+        stat(size(total), 'raw space'),
         stat(String(inPools), 'in pools'),
-        stat(String(disks.filter((d) => d.unused).length), 'free'),
+        stat(String(free), 'free'),
         stat(h('span.st-stat-prot.' + (bad ? 'warn' : 'ok'), icon(bad ? 'triangle-alert' : 'shield-check'), String(bad)), bad === 1 ? 'needs a look' : 'need a look')),
       h('div.card.st-section.st-tablecard', h('table.table.st-disks',
         h('thead', h('tr', h('th', 'Disk'), h('th', 'Health'), h('th', 'Size'), h('th', 'Temperature'), h('th', 'Used by'), h('th', h('span.sr-only', 'Open')))),
@@ -37,7 +39,7 @@ export async function renderDisks(el) {
             link(`/storage/disks/${enc(d.name)}`, h('strong', d.name)),
             h('div.st-row-sub', [d.model, d.serial].filter(Boolean).join(' · '))))),
           h('td', { 'data-label': 'Health' }, healthPill(d.verdict), d.verdict.reasons.length ? h('div.st-why.' + tone(d.verdict), d.verdict.reasons[0]) : null),
-          h('td', { 'data-label': 'Size' }, h('strong.st-num', bytes(d.size)), h('div.st-row-sub', diskKind(d.type))),
+          h('td', { 'data-label': 'Size' }, h('strong.st-num', size(d.size)), h('div.st-row-sub', diskKind(d.type))),
           h('td', { 'data-label': 'Temperature' }, tempTag(d.temp, d.type)),
           h('td', { 'data-label': 'Used by' }, usedBy(d)),
           h('td.st-go', link(`/storage/disks/${enc(d.name)}`, h('span.button.small.ghost', 'Open', icon('chevron-right'))))))))))
@@ -50,7 +52,7 @@ export async function renderDisk(el, ctx, name) {
   const refresh = () => renderDisk(el, ctx, name);
   const errs = (d.read_errors || 0) + (d.write_errors || 0) + (d.checksum_errors || 0);
   const facts = [
-    ['Model', d.model || '–'], ['Serial number', d.serial || '–'], ['Size', bytes(d.size)],
+    ['Model', d.model || '–'], ['Serial number', d.serial || '–'], ['Size', size(d.size)],
     ['Kind', d.type === 'SSD' ? 'SSD' : `Hard drive${d.rotation ? `, ${d.rotation} rpm` : ''}`],
     ['Connected by', d.bus || '–'], ['Temperature', temp(d.temp)], ['Used by', usedBy(d)],
   ];
@@ -62,17 +64,17 @@ export async function renderDisk(el, ctx, name) {
 
   const actions = [];
   const row = (ic, t, title, text, btn) => h('div.st-action-row',
-    h('span.tone-tile.' + t, icon(ic)), h('div', h('strong', title), h('p.muted', text)), btn);
+    h('span.tone-tile' + (t ? '.' + t : ''), icon(ic)), h('div', h('strong', title), h('p.muted', text)), btn);
   if (data.member && data.pool) {
-    actions.push(row('refresh-cw', d.verdict.replace ? 'bad' : 'accent', 'Replace this disk', 'Swap it for a new disk. Your files stay available while the new disk is filled in.',
+    actions.push(row('refresh-cw', d.verdict.replace ? 'bad' : '', 'Replace this disk', 'Swap it for a new disk. Your files stay available while the new disk is filled in.',
       h('button' + (d.verdict.replace ? '.primary' : ''), { type: 'button', onclick: action(() => replaceDialog(data.pool, data.member, refresh)) }, icon('refresh-cw'), 'Replace')));
   }
   if (d.old_pool) {
-    actions.push(row('hard-drive-download', 'violet', 'Bring back its pool', `This disk holds pool "${d.old_pool}", which is not connected. Bring it back to use its files again.`,
+    actions.push(row('hard-drive-download', '', 'Bring back its pool', `This disk holds pool "${d.old_pool}", which is not connected. Bring it back to use its files again.`,
       link('/storage', h('span.button', 'Go to Storage', icon('arrow-right')))));
   }
   if (d.unused) {
-    actions.push(row('plus', 'teal', 'Put it to use', 'Make a new pool with it, or open a pool to add it as space or a spare.',
+    actions.push(row('plus', '', 'Put it to use', 'Make a new pool with it, or open a pool to add it as space or a spare.',
       link('/setup', h('span.button', icon('plus'), 'New pool'))));
   }
   const wipe = d.unused || d.old_pool ? h('section.card.danger-zone.st-danger',
@@ -97,7 +99,7 @@ export async function renderDisk(el, ctx, name) {
         h('div', h('div.st-head-title', h('h1', `Disk ${d.name}`), healthPill(d.verdict)), h('p.muted', sub)))),
     h('div.st-page',
       h('div.card.st-strip',
-        stat(bytes(d.size), 'size'),
+        stat(size(d.size), 'size'),
         stat(h('span.st-temp-num.' + tempTone(d.temp, d.type), temp(d.temp)), 'temperature'),
         d.pool && !d.boot ? stat(String(errs), errs === 1 ? 'error' : 'errors') : stat(diskKind(d.type), d.rotation ? `${d.rotation} rpm` : 'kind'),
         d.boot ? stat('Boot', 'TrueNAS lives here')
@@ -105,20 +107,20 @@ export async function renderDisk(el, ctx, name) {
             : d.old_pool ? stat(d.old_pool, 'disconnected pool') : stat('Free', 'not in a pool')),
       h('div.st-pair.wide-left',
         h('section.card.st-section',
-          h('div.card-head', h('div.card-title', h('span.tone-tile.' + (vt === 'muted' ? 'accent' : vt), icon(vt === 'ok' ? 'shield-check' : 'shield-alert')), h('h2', 'Health'))),
+          h('div.card-head', h('div.card-title', h('span.tone-tile' + (vt === 'muted' ? '' : '.' + vt), icon(vt === 'ok' ? 'shield-check' : 'shield-alert')), h('h2', 'Health'))),
           d.verdict.reasons.length ? reasons(d.verdict)
             : h('p.st-fine', icon('circle-check'), d.unused ? 'Nothing wrong is known about this disk. It is not in use.' : 'Nothing wrong found.'),
           h('dl.kv.st-kv', facts.map(([k, v]) => [h('dt', k), h('dd', v)]))),
         h('div.stack',
           selfTest(d, data.smart, refresh),
           actions.length ? h('section.card.st-section.st-actions',
-            h('div.card-head', h('div.card-title', h('span.tone-tile.violet', icon('wrench')), h('h2', 'Actions'))), actions) : null)),
+            h('div.card-head', h('div.card-title', h('span.tone-tile', icon('wrench')), h('h2', 'Actions'))), actions) : null)),
       wipe));
 }
 
 function selfTest(d, smart, refresh) {
   if (d.boot) return null;
-  const head = h('div.card-head', h('div.card-title', h('span.tone-tile.teal', icon('activity')), h('h2', 'Self-test')));
+  const head = h('div.card-head', h('div.card-title', h('span.tone-tile', icon('activity')), h('h2', 'Self-test')));
   if (!smart || !smart.supported) {
     return h('section.card.st-section', head,
       h('p.muted.st-small', 'This TrueNAS version does not run disk self-tests (S.M.A.R.T.) on request. It still watches every disk for errors and temperature, and OpenHex shows that here.'));

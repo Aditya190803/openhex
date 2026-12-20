@@ -1,6 +1,7 @@
 package shares
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Aditya190803/openhex/internal/web"
 )
@@ -24,8 +26,9 @@ import (
 const (
 	maxEntries    = 2000
 	maxStat       = 300
-	previewLimit  = 10 << 20 // pictures shown in the browser
-	downloadLimit = 25 << 20 // files handed to the browser as one reply
+	previewLimit  = 10 << 20  // pictures shown in the browser
+	textLimit     = 512 << 10 // the start of a text file shown in the browser
+	downloadLimit = 25 << 20  // files handed to the browser as one reply
 )
 
 // downloader is what a TrueNAS client needs to fetch the bytes of a
@@ -83,7 +86,8 @@ type Entry struct {
 	Kind     string     `json:"kind"`
 	Size     int64      `json:"size"`
 	Modified *time.Time `json:"modified"`
-	Preview  bool       `json:"preview"`
+	Preview  bool       `json:"preview"` // a picture the browser can show
+	Text     bool       `json:"text"`    // a text file the browser can show
 }
 
 // place is a resolved path inside a shared folder.
@@ -209,6 +213,7 @@ func listFiles(c *web.Ctx) (any, error) {
 		} else {
 			en.Kind = kindOf(e.Name)
 			en.Preview = canRead && en.Kind == "image" && e.Size <= previewLimit
+			en.Text = canRead && en.Kind == "text"
 		}
 		if mtimes[i] > 0 {
 			t := time.UnixMilli(int64(mtimes[i] * 1000)).UTC()
@@ -244,6 +249,7 @@ func listFiles(c *web.Ctx) (any, error) {
 	return map[string]any{
 		"share": pl.share.Name, "path": pl.rel, "parent": parent, "crumbs": crumbs, "entries": entries,
 		"hidden": hidden, "truncated": truncated, "previews": canRead, "readonly": pl.share.Readonly,
+		"root": pl.root, "uploads": true, "upload_limit": uploadLimit,
 	}, nil
 }
 
@@ -295,6 +301,9 @@ func getFile(c *web.Ctx) (any, error) {
 		return nil, web.Fail(http.StatusNotImplemented, "Opening files from the browser is not available with this TrueNAS connection. Open the shared folder from your computer instead.")
 	}
 	name := path.Base(pl.full)
+	if q.Get("mode") == "text" {
+		return textFile(c, open, pl, name)
+	}
 	preview := q.Get("mode") != "download"
 	limit := int64(downloadLimit)
 	if preview {
@@ -326,4 +335,33 @@ func getFile(c *web.Ctx) (any, error) {
 		"name": name, "size": len(data), "mime": mime,
 		"data": "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data),
 	}, nil
+}
+
+// textFile hands the start of a text file to the browser as a string, which
+// the page shows as plain text (never as HTML).
+func textFile(c *web.Ctx, open func(full, name string) (io.ReadCloser, error), pl *place, name string) (any, error) {
+	if kindOf(name) != "text" {
+		return nil, web.Fail(http.StatusBadRequest, "Only text files can be shown as text. Download the file to open it.")
+	}
+	r, err := open(pl.full, name)
+	if err != nil {
+		return nil, fail(http.StatusBadGateway, "TrueNAS did not hand over the file: %s.", reason(err))
+	}
+	defer r.Close()
+	data, err := io.ReadAll(io.LimitReader(r, textLimit+1))
+	if err != nil {
+		return nil, fail(http.StatusBadGateway, "Reading the file failed: %s.", err.Error())
+	}
+	cut := len(data) > textLimit
+	if cut {
+		data = data[:textLimit]
+		// Do not end in the middle of a character.
+		for i := 0; i < utf8.UTFMax && len(data) > 0 && !utf8.Valid(data); i++ {
+			data = data[:len(data)-1]
+		}
+	}
+	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return nil, fail(http.StatusUnsupportedMediaType, "%s does not look like plain text. Download it to open it.", name)
+	}
+	return map[string]any{"name": name, "size": pl.st.Size, "text": string(data), "truncated": cut}, nil
 }

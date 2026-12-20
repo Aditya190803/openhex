@@ -471,6 +471,7 @@ var kinds = map[string]string{
 	"pdf": "document", "doc": "document", "docx": "document", "odt": "document", "xls": "document", "xlsx": "document",
 	"ods": "document", "ppt": "document", "pptx": "document", "odp": "document", "rtf": "document", "pages": "document",
 	"txt": "text", "md": "text", "csv": "text", "log": "text", "json": "text", "xml": "text", "yaml": "text", "yml": "text",
+	"ini": "text", "conf": "text", "cfg": "text", "toml": "text", "nfo": "text", "srt": "text", "tsv": "text", "sh": "text",
 	"zip": "archive", "7z": "archive", "rar": "archive", "tar": "archive", "gz": "archive", "xz": "archive", "bz2": "archive", "iso": "archive",
 }
 

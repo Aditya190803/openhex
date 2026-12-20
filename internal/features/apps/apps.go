@@ -231,18 +231,72 @@ func hostOf(r *http.Request) string {
 		h = hh
 	}
 	h = strings.Trim(h, "[]")
-	for _, c := range h {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-' || c == ':') {
-			return ""
+	if !safeHost(h) {
+		return ""
+	}
+	return h
+}
+
+// isLocalHost reports whether h only means "this machine" (loopback or
+// "listen everywhere"), which opens nothing useful from another computer.
+func isLocalHost(h string) bool {
+	h = strings.ToLower(strings.Trim(h, "[]"))
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
+}
+
+// NASHost is the address to show for apps on the NAS: the host the browser
+// used to reach OpenHex. When that is only this machine (OpenHex opened as
+// localhost, for example through a tunnel or on a desktop next to the NAS),
+// the address OpenHex uses for TrueNAS is the NAS's own address instead.
+// The demo, where both are local, keeps the browser's host.
+func NASHost(r *http.Request, tn *truenas.Client) string {
+	h := hostOf(r)
+	if h != "" && !isLocalHost(h) {
+		return h
+	}
+	if tn != nil {
+		if t := tn.Host(); t != "" && !isLocalHost(t) && safeHost(t) {
+			return t
 		}
 	}
 	return h
 }
 
+func safeHost(h string) bool {
+	for _, c := range h {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-' || c == ':') {
+			return false
+		}
+	}
+	return h != ""
+}
+
+// fixPortals points portal addresses on 0.0.0.0, 127.0.0.1 or localhost at
+// the NAS's own address.
+func fixPortals(portals map[string]string, host string) {
+	if host == "" {
+		return
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	for k, u := range portals {
+		m := portalHostRE.FindStringSubmatch(u)
+		if m != nil && isLocalHost(m[2]) {
+			portals[k] = m[1] + host + m[3]
+		}
+	}
+}
+
 func queryApps(c *web.Ctx, filters []any, withConfig bool) ([]tnApp, error) {
 	extra := map[string]any{}
-	if h := hostOf(c.R); h != "" {
-		extra["host_ip"] = h
+	host := NASHost(c.R, c.TN)
+	if host != "" {
+		extra["host_ip"] = host
 	}
 	if withConfig {
 		extra["retrieve_config"] = true
@@ -253,6 +307,9 @@ func queryApps(c *web.Ctx, filters []any, withConfig bool) ([]tnApp, error) {
 	var apps []tnApp
 	if err := c.Call("app.query", &apps, filters, map[string]any{"extra": extra}); err != nil {
 		return nil, err
+	}
+	for i := range apps {
+		fixPortals(apps[i].Portals, host)
 	}
 	return apps, nil
 }

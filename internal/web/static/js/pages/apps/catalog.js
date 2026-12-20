@@ -1,7 +1,7 @@
 // /apps/catalog: browse and search the TrueNAS app catalog.
 // /apps/catalog/<name>: one app, with a short install form.
 import { h, mount, get, post, followJob, toast, action, empty, link, go, modal, field, icon } from '../../ui.js';
-import { enc, avatar, outLink, tint, catIcon, catLabel, backLink } from './common.js';
+import { enc, avatar, outLink, catIcon, catLabel, backLink } from './common.js';
 import { fieldInput, readValues, applyShowIf, defaultsOf, withShowIf } from './form.js';
 
 const PAGE = 48;
@@ -91,22 +91,22 @@ const catalogHref = (a) => `/apps/catalog/${enc(a.name)}${a.train !== 'stable' &
 // A large card for the Popular row.
 function featured(a) {
   const c = a.categories[0];
-  return link(catalogHref(a), tint(h('span.apps-feat',
-    h('span.apps-feat-top', avatar(a.title, 'lg', c),
+  return link(catalogHref(a), h('span.apps-feat',
+    h('span.apps-feat-top', avatar(a.name, a.title, 'lg'),
       a.installed ? h('span.pill.ok', 'Installed') : h('span.apps-get', 'View')),
     h('strong.apps-feat-title', a.title),
     h('span.apps-desc', a.description),
-    h('span.apps-tile-meta', c ? h('span', catLabel(c)) : null, a.version ? h('span', `Version ${a.version}`) : null)), a.title));
+    h('span.apps-tile-meta', c ? h('span', catLabel(c)) : null, a.version ? h('span', `Version ${a.version}`) : null)));
 }
 
 function tile(a) {
   const c = a.categories[0];
-  return link(catalogHref(a), tint(h('span.apps-tile',
-    avatar(a.title, '', null),
+  return link(catalogHref(a), h('span.apps-tile',
+    avatar(a.name, a.title),
     h('span.apps-tile-text',
       h('span.apps-tile-title', h('strong', a.title), a.installed ? h('span.pill.ok', 'Installed') : null),
       h('span.apps-desc', a.description),
-      h('span.apps-tile-meta', c ? h('span', icon(catIcon(c)), catLabel(c)) : null, a.version ? h('span', `Version ${a.version}`) : null))), a.title));
+      h('span.apps-tile-meta', c ? h('span', icon(catIcon(c)), catLabel(c)) : null, a.version ? h('span', `Version ${a.version}`) : null))));
 }
 
 // ---- one app ----
@@ -125,8 +125,8 @@ export async function renderCatalogApp(el, ctx, name) {
     const first = form.querySelector('input[name=app_name]');
     if (first) setTimeout(() => first.focus({ preventScroll: true }), 300);
   };
-  const hero = tint(h('section.apps-hero',
-    avatar(a.title, 'big', a.categories[0]),
+  const hero = h('section.apps-hero',
+    avatar(a.name, a.title, 'big'),
     h('div.apps-hero-text',
       h('h1', a.title),
       h('p.apps-hero-desc', a.description),
@@ -136,7 +136,7 @@ export async function renderCatalogApp(el, ctx, name) {
         a.installed ? h('span.pill.ok', 'Already installed') : null)),
     h('div.apps-hero-actions',
       ready ? h('a.button.primary', { href: '#', onclick: toForm }, icon('download'), a.installed ? 'Install again' : 'Install') : null,
-      a.home ? outLink(a.home, [icon('external-link'), 'Project website'], '.button') : null)), a.title);
+      a.home ? outLink(a.home, [icon('external-link'), 'Project website'], '.button') : null));
 
   const facts = h('dl.kv.apps-facts',
     a.version ? [h('dt', 'Version'), h('dd', a.version)] : null,
@@ -154,7 +154,7 @@ export async function renderCatalogApp(el, ctx, name) {
     h('div.apps-readme-body', a.readme.split('\n\n').slice(0, 12).map((p) => h('p', p)))) : null;
 
   const about = h('aside.card.apps-about',
-    h('div.card-head', h('div.card-title', h('span.tone-tile.violet', icon('info')), h('h2', 'About this app'))),
+    h('div.card-head', h('div.card-title', h('span.tone-tile', icon('info')), h('h2', 'About this app'))),
     facts, can, readme);
 
   const similar = data.similar.length ? h('section.apps-similar',
@@ -214,7 +214,7 @@ function installForm(data) {
       mount(status, h('div.notice.warn', err.message));
     } finally { btn.disabled = false; }
   } },
-  h('div.card-head', h('div.card-title', h('span.tone-tile.accent', icon('download')),
+  h('div.card-head', h('div.card-title', avatar(a.name, a.title, 'sm'),
     h('div', h('h2', `Install ${a.title}`), h('p.apps-card-sub', `Installs on the ${pool} pool`)))),
   f.main.length ? null : h('div.apps-easy', icon('sparkles'),
     h('span', `${a.title} needs no answers. OpenHex picks sensible settings and makes its folders.`)),

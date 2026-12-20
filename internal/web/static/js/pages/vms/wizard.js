@@ -73,15 +73,19 @@ export async function renderWizard(el) {
   const refreshAside = () => { if (asideBody) { const n = aside(); asideBody.replaceWith(n); asideBody = n; } };
 
   const render = () => {
-    const steps = h('ol.steps.vm-steps', STEPS.map((s, i) => h('li' + (i === st.step ? '.current' : i < st.step ? '.done' : ''), s)));
+    const steps = h('ol.steps.vm-steps', STEPS.map((s, i) => h('li' + (i === st.step ? '.current' : i < st.step ? '.done' : ''), { 'aria-current': i === st.step ? 'step' : null }, s)));
     const msg = h('p.error', { role: 'alert' });
     const next = (check) => h('button.primary', { type: 'button', onclick: () => {
       const problem = check ? check() : '';
       if (problem) { msg.textContent = problem; return; }
       st.step++; render();
     } }, 'Next', icon('arrow-right'));
-    const prev = st.step > 0 ? h('button.ghost', { type: 'button', onclick: () => { st.step--; render(); } }, icon('arrow-left'), 'Back') : null;
-    const nav = (...right) => h('div.actions.vm-wizard-nav', prev || h('span'), h('div.row', ...right));
+    const prev = st.step > 0 ? h('button', { type: 'button', onclick: () => { st.step--; render(); } }, icon('arrow-left'), 'Back') : null;
+    // The footer of every step: Cancel on the left as a quiet button, then Back
+    // and the step's main button on the right. On phones it sticks to the bottom.
+    const nav = (...right) => h('div.actions.vm-wizard-nav',
+      link('/vms', h('span.button.vm-cancel', 'Cancel')),
+      h('div.vm-wizard-nav-end', prev, ...right));
     const last = st.step === STEPS.length - 1;
     const card = h('section.card.vm-step',
       cardHead(STEP_ICONS[st.step], 'accent', STEPS[st.step], h('span.vm-step-count', `Step ${st.step + 1} of ${STEPS.length}`)),

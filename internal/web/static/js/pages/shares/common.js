@@ -1,5 +1,5 @@
 // Small helpers shared by the shared-folder pages.
-import { h, pill, bytes, meter, toast, link, icon, percent } from '../../ui.js';
+import { h, pill, bytes, meter, toast, link, icon, percent, get } from '../../ui.js';
 
 export const enc = encodeURIComponent;
 
@@ -74,16 +74,33 @@ export function spaceBlock(s) {
     pool);
 }
 
-export async function copy(text, btn) {
+// Copy text to the clipboard. The clipboard API only works over https (or
+// on localhost), so fall back to a hidden text box and the copy command.
+export async function copyText(text) {
   try {
-    await navigator.clipboard.writeText(text);
-    toast('Copied.');
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
+  } catch { /* fall back */ }
+  const box = h('textarea.sh-copy-box', { readonly: true, 'aria-hidden': 'true', tabindex: '-1' });
+  box.value = text;
+  const back = document.activeElement;
+  document.body.append(box);
+  box.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { ok = false; }
+  box.remove();
+  if (back && back.focus) back.focus({ preventScroll: true });
+  return ok;
+}
+
+export async function copy(text, btn, what = 'Copied.') {
+  if (await copyText(text)) {
+    toast(what);
     if (btn) {
       btn.classList.add('sh-copied');
       setTimeout(() => btn.classList.remove('sh-copied'), 1600);
     }
-  } catch {
-    toast('Select the address and copy it by hand.', 'error');
+  } else {
+    toast('Copying did not work here. Select the text and copy it by hand: ' + text, 'error');
   }
 }
 
@@ -217,4 +234,49 @@ export function kindTone(kind) { return (kinds[kind] || kinds.file)[1]; }
 export function kindIcon(kind, big) {
   const [name, tone] = kinds[kind] || kinds.file;
   return h(`span.sh-icon.sh-k-${tone}${big ? '.sh-icon-big' : ''}`, { 'aria-hidden': 'true' }, icon(name));
+}
+
+// ---- files ----
+
+const kindWords = { folder: 'Folder', image: 'Picture', photo: 'Photo', video: 'Video', audio: 'Sound or music', document: 'Document', text: 'Text file', archive: 'Archive', link: 'Link', file: 'File' };
+
+// "JPG picture", "PDF document", "Folder".
+export function typeLabel(e) {
+  if (e.folder) return 'Folder';
+  const word = kindWords[e.kind] || 'File';
+  const dot = e.name.lastIndexOf('.');
+  const ext = dot > 0 ? e.name.slice(dot + 1).toUpperCase() : '';
+  if (!ext || ext.length > 6) return word;
+  return `${ext} ${word.toLowerCase()}`;
+}
+
+// A full local date and time, like "12 Mar 2026, 14:05".
+export function when(d) {
+  if (!d) return '';
+  try { return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(d)); } catch { return String(d); }
+}
+
+// The network addresses of a path inside a shared folder:
+// {windows: "\\\\TRUENAS\\Family\\Photos" (written \\TRUENAS\Family\Photos), other: "smb://truenas.local/Family/Photos"}.
+export function netAddress(s, rel = '') {
+  const way = (d) => (s.connect || []).find((w) => w.device === d);
+  const win = way('windows');
+  const mac = way('mac') || way('linux');
+  const parts = rel ? rel.split('/') : [];
+  return {
+    windows: win && win.address[0] ? [win.address[0], ...parts].join('\\') : '',
+    other: mac && mac.address[0] ? [mac.address[0], ...parts.map(enc)].join('/') : '',
+  };
+}
+
+// The path on the NAS itself, such as /mnt/tank/Family/Photos.
+export function nasPath(s, rel = '') { return rel ? `${s.path}/${rel}` : s.path; }
+
+// Hand a file to the browser as a download.
+export async function download(s, e) {
+  const f = await get(`/api/shares/${enc(s.name)}/file?mode=download&path=${enc(e.path)}`);
+  const a = h('a.sr-only', { href: f.data, download: f.name || e.name });
+  document.body.append(a);
+  a.click();
+  a.remove();
 }

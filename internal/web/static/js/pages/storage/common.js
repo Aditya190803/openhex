@@ -13,12 +13,63 @@ export function healthPill(v) {
   return pill((v && v.title) || 'Unknown', tone(v));
 }
 
-// Reasons as a short list with a status icon per line, or nothing.
+// Reasons as a short list with a status icon per line, or nothing. Reasons of a
+// healthy verdict are notes, not problems, so they read as quiet lines.
 export function reasons(v, cls = '') {
   if (!v || !v.reasons || !v.reasons.length) return null;
   const t = tone(v);
   const ic = t === 'bad' ? 'circle-alert' : t === 'warn' ? 'triangle-alert' : 'info';
-  return h('ul.st-reasons.' + (t === 'muted' ? 'ok' : t) + cls, v.reasons.map((r) => h('li', icon(ic), h('span', r))));
+  return h('ul.st-reasons.' + (t === 'ok' || t === 'muted' ? 'quiet' : t) + cls, v.reasons.map((r) => h('li', icon(ic), h('span', r))));
+}
+
+// A size as the shared formatter writes it, with the exact number of bytes on hover.
+// shown lets a caller display a value nudged by addUp while the hover keeps the truth.
+export function size(n, shown = n) {
+  if (n === null || n === undefined || isNaN(n)) return bytes(n);
+  return h('span.st-size', { title: `${Math.round(Number(n)).toLocaleString()} bytes` }, bytes(shown));
+}
+
+// The unit and display step the shared formatter uses for n, read from what it
+// writes (decimal units; 4.4 TB has a step of 0.1 TB, 707 GB a step of 1 GB).
+function stepOf(n) {
+  let i = 0; let v = Math.abs(n);
+  while (v >= 1000 && i < 5) { v /= 1000; i++; }
+  const unit = 1000 ** i;
+  const num = /^[^\d]*([\d.,\s\u00a0\u202f]+)/.exec(String(bytes(n))) || ['', ''];
+  const dec = /[.,](\d+)\s*$/.exec(num[1].trim());
+  return { unit, step: unit / 10 ** (dec ? dec[1].length : 0) };
+}
+
+// Values to show for parts of a total so that, once rounded for display, they
+// add up to the total shown next to them (used + free = total on one card).
+// Parts shown more finely than the total (707 GB next to 13.2 TB) are left as
+// they are; the rounding difference goes to the biggest part shown at the
+// total's precision. Only the shown values change, never by more than the
+// rounding of the total.
+export function addUp(parts, total) {
+  if (!total || parts.some((p) => !(p >= 0))) return parts;
+  const { step } = stepOf(total);
+  const coarse = parts.map((p) => stepOf(p).step === step);
+  const out = parts.map((p, i) => (coarse[i] ? Math.round(p / step) * step : p));
+  let big = -1;
+  parts.forEach((p, i) => { if (coarse[i] && (big < 0 || p > parts[big])) big = i; });
+  if (big < 0) return parts;
+  const rest = out.reduce((a, p, i) => (i === big ? a : a + p), 0);
+  const want = Math.round((Math.round(total / step) * step - rest) / step) * step;
+  if (want > 0 && stepOf(want).step === step) out[big] = want;
+  return out;
+}
+
+// Used, free and total of something as a small sum: two lines with a swatch
+// that matches the ring, a rule, then the total, so the parts visibly add up.
+export function spaceSum(used, free, total) {
+  const [u, f] = addUp([used, free], total);
+  const line = (cls, label, value, shown) => h('div.st-sum-line' + cls,
+    h('span.st-swatch' + cls, { 'aria-hidden': 'true' }), h('span.st-sum-k', label), h('strong.st-sum-v', size(value, shown)));
+  return h('div.st-space',
+    line('.used', 'Used', used, u),
+    line('.free', 'Free', free, f),
+    h('div.st-sum-line.total', h('span.st-sum-k', 'Total'), h('strong.st-sum-v', size(total))));
 }
 
 export function temp(t) {
@@ -78,30 +129,45 @@ export function parityOf(type, n) {
   return 0;
 }
 
-// A strip of n blocks, one per disk: space for files, then protection.
-export function layoutBar(type, n) {
+// A strip of blocks, one per disk: space for files, then protection, then spares.
+export function layoutBar(type, n, spares = 0) {
   const p = parityOf(type, n);
   const blocks = Array.from({ length: n }, (_, i) => h('span.st-seg' + (i >= n - p ? '.prot' : '')));
-  return h('div.st-segs', { role: 'img', 'aria-label': `${n - p} of ${n} disks hold files, ${p} hold protection` }, blocks);
+  for (let i = 0; i < spares; i++) blocks.push(h('span.st-seg.spare'));
+  const words = [`${n - p} of ${n} disks hold files`, `${p} hold protection`];
+  if (spares) words.push(`${spares} spare${spares === 1 ? '' : 's'}`);
+  return h('div.st-segs', { role: 'img', 'aria-label': words.join(', ') }, blocks);
+}
+
+// The key to the block strip: only the kinds of block that are shown.
+export function layoutKey({ prot = true, spare = false } = {}) {
+  const item = (cls, text) => h('span', h('span.st-key' + cls, { 'aria-hidden': 'true' }), text);
+  return h('div.st-legend', item('', 'Holds files'), prot ? item('.prot', 'Holds protection') : null, spare ? item('.spare', 'Spare') : null);
 }
 
 // A ring showing how full something is, with the percentage in the middle.
+// The arc has square ends and a small minimum length, so a nearly empty pool
+// shows a short clean sliver instead of a round blob.
 export function ring(used, total, size = 'md') {
+  const exact = total ? (used / total) * 100 : 0;
   const p = percent(used, total);
   const t = p >= 90 ? 'bad' : p >= 80 ? 'warn' : 'ok';
-  const R = 42; const C = 2 * Math.PI * R;
+  const R = 44; const C = 2 * Math.PI * R;
   const svg = (tag, attrs) => {
     const el = document.createElementNS(NS, tag);
     for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
     return el;
   };
+  const arc = exact > 0 ? Math.max((C * Math.min(exact, 100)) / 100, C * 0.012) : 0;
   const s = svg('svg', { viewBox: '0 0 100 100', 'aria-hidden': 'true' });
-  s.append(
-    svg('circle', { cx: '50', cy: '50', r: String(R), class: 'st-ring-track', fill: 'none', 'stroke-width': '10' }),
-    svg('circle', { cx: '50', cy: '50', r: String(R), class: 'st-ring-fill', fill: 'none', 'stroke-width': '10', 'stroke-linecap': 'round',
-      'stroke-dasharray': `${Math.max((C * Math.min(p, 100)) / 100, p > 0 ? 2 : 0)} ${C}`, transform: 'rotate(-90 50 50)' }));
-  return h('div.st-ring.' + size + '.' + t, { role: 'img', 'aria-label': `${p}% used` }, s,
-    h('span.st-ring-label', h('strong', `${p}%`), h('small', 'used')));
+  s.append(svg('circle', { cx: '50', cy: '50', r: String(R), class: 'st-ring-track', fill: 'none', 'stroke-width': '8' }));
+  if (arc) {
+    s.append(svg('circle', { cx: '50', cy: '50', r: String(R), class: 'st-ring-fill', fill: 'none', 'stroke-width': '8', 'stroke-linecap': 'butt',
+      'stroke-dasharray': `${arc.toFixed(2)} ${C.toFixed(2)}`, transform: 'rotate(-90 50 50)' }));
+  }
+  const label = exact > 0 && exact < 1 ? '<1%' : `${p}%`;
+  return h('div.st-ring.' + size + '.' + t, { role: 'img', 'aria-label': `${label} used` }, s,
+    h('span.st-ring-label', h('strong', label), h('small', 'used')));
 }
 
 // A stat block: big number, muted label.
@@ -140,10 +206,6 @@ export function checkTone(p) {
   if (s && s.running) return 'accent';
   if (p.last_check) return s && s.kind === 'check' && s.errors ? 'warn' : 'ok';
   return 'muted';
-}
-
-export function poolSpace(p) {
-  return `${bytes(p.used)} used of ${bytes(p.size)}, ${bytes(p.free)} free`;
 }
 
 // "1 more disk can fail" in plain words.

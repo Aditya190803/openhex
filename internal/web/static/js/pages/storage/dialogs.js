@@ -5,7 +5,8 @@ import { diskLabel, dayNames } from './common.js';
 
 // A short lead paragraph with an icon tile, at the top of a dialog.
 function intro(ic, t, ...text) {
-  return h('div.st-intro', h('span.tone-tile.' + t, icon(ic)), h('p', ...text));
+  // Only a warning colours the tile; otherwise it stays neutral.
+  return h('div.st-intro', h('span.tone-tile' + (t === 'warn' || t === 'bad' ? '.' + t : ''), icon(ic)), h('p', ...text));
 }
 
 // Disk names as small mono tags.

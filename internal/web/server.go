@@ -14,6 +14,7 @@ import (
 	"errors"
 	"io/fs"
 	"log"
+	"mime"
 	"net"
 	"net/http"
 	"strconv"
@@ -26,6 +27,11 @@ import (
 
 //go:embed static
 var staticFiles embed.FS
+
+func init() {
+	// Phones read the web app manifest to add OpenHex to the home screen.
+	_ = mime.AddExtensionType(".webmanifest", "application/manifest+json")
+}
 
 // Config sets up the server.
 type Config struct {
@@ -161,6 +167,13 @@ func New(cfg Config) *Server {
 		route{pattern: "GET /api/me", h: func(c *Ctx) (any, error) { return map[string]any{"user": c.User}, nil }},
 		route{pattern: "GET /api/jobs/{id}", h: getJob},
 	)
+	// The shell's bell asks for this on every page; until the activity
+	// feature provides it, answer that nothing is unread.
+	if !hasRoute(all, "GET /api/activity/summary") {
+		all = append(all, route{pattern: "GET /api/activity/summary", h: func(*Ctx) (any, error) {
+			return map[string]any{"unread": 0, "latest": nil}, nil
+		}})
+	}
 	for _, r := range all {
 		s.mux.Handle(r.pattern, s.api(r.h))
 	}
@@ -171,7 +184,11 @@ func New(cfg Config) *Server {
 	files := http.FileServer(http.FS(sub))
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		// Single-page app: unknown paths without a file extension get index.html.
-		if r.URL.Path != "/" && !strings.Contains(r.URL.Path[strings.LastIndex(r.URL.Path, "/"):], ".") {
+		if r.URL.Path == "/favicon.ico" || r.URL.Path == "/apple-touch-icon.png" {
+			// Browsers and phones ask for these at the top level by habit.
+			r = r.Clone(r.Context())
+			r.URL.Path = "/img" + r.URL.Path
+		} else if r.URL.Path != "/" && !strings.Contains(r.URL.Path[strings.LastIndex(r.URL.Path, "/"):], ".") {
 			r = r.Clone(r.Context())
 			r.URL.Path = "/"
 		}
@@ -180,6 +197,15 @@ func New(cfg Config) *Server {
 	})
 	go s.reap()
 	return s
+}
+
+func hasRoute(all []route, pattern string) bool {
+	for _, r := range all {
+		if r.pattern == pattern {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -206,7 +232,7 @@ func (s *Server) api(h HandlerFunc) http.Handler {
 		}
 		if sess.client.Closed() {
 			s.drop(token)
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "The connection to TrueNAS dropped. Please sign in again."})
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "The connection to TrueNAS dropped. Please sign in again.", "reason": "nas_dropped"})
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
@@ -233,7 +259,7 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.As(err, &te):
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": Friendly(te.Error())})
 	case errors.Is(err, truenas.ErrClosed):
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "The connection to TrueNAS dropped. Please sign in again."})
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "The connection to TrueNAS dropped. Please sign in again.", "reason": "nas_dropped"})
 	default:
 		log.Printf("api error: %v", err)
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": Friendly(err.Error())})

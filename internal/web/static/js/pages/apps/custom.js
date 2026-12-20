@@ -36,7 +36,7 @@ export async function renderCustom(el) {
       mount(status, h('div.notice.warn', h('strong', 'That did not work. '), err.message));
     } finally { btn.disabled = false; }
   } },
-  h('div.card-head', h('div.card-title', h('span.tone-tile.accent', icon('file-code')),
+  h('div.card-head', h('div.card-title', h('span.tone-tile', icon('file-code')),
     h('div', h('h2', 'Your app'), h('p.apps-card-sub', `Installs on the ${data.docker.pool} pool`)))),
   h('div.apps-fsec', field('App name', name, 'Lowercase letters, numbers and hyphens, starting with a letter.')),
   h('label.field.apps-compose-field',
@@ -46,7 +46,7 @@ export async function renderCustom(el) {
   status,
   h('div.apps-install-foot', h('span'), btn));
   const tips = h('aside.card.apps-about',
-    h('div.card-head', h('div.card-title', h('span.tone-tile.warn', icon('lightbulb')), h('h2', 'Tips'))),
+    h('div.card-head', h('div.card-title', h('span.tone-tile', icon('lightbulb')), h('h2', 'Tips'))),
     h('ul.apps-can-list.apps-tips',
       h('li', icon('folder'), h('span', 'Use a shared folder for anything you want to keep, so it survives removing and reinstalling the app.')),
       h('li', icon('plug'), h('span', 'Pick a port that no other app uses. Ports below 1024 may already be used by TrueNAS.')),

@@ -61,6 +61,12 @@ func (e *RPCError) Error() string { return e.Reason }
 type Session struct {
 	User string
 	otp  string // pending username waiting for a second factor
+
+	// push sends a notification (a message without an id) on this
+	// connection, for subscriptions (apps_events.go). Nil in tests that call
+	// methods directly. gone is closed when the connection ends.
+	push func(msg []byte)
+	gone chan struct{}
 }
 
 // Server is an in-memory TrueNAS.
@@ -166,9 +172,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(64 << 20)
-	sess := &Session{}
+	sess := &Session{gone: make(chan struct{})}
+	defer close(sess.gone)
 	ctx := r.Context()
 	var wmu sync.Mutex
+	sess.push = func(out []byte) {
+		wmu.Lock()
+		defer wmu.Unlock()
+		wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		_ = conn.Write(wctx, websocket.MessageText, out)
+	}
 	for {
 		_, data, err := conn.Read(ctx)
 		if err != nil {
