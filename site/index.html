@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenHex</title>
+<meta name="claude:search" content="Marketing site for OpenHex, a free, open-source and fully local front end for TrueNAS home servers. It shows real screenshots of the app, what already works, what is in progress and what is coming soon, plus how installing will work and common questions. Deep teal hero with a framed product screenshot, white feature sections and a three-column roadmap.">
+<meta name="description" content="OpenHex is a free, open-source, fully local front end for TrueNAS. Storage, shared folders, one-tap apps, backups, people and virtual machines in one calm app, with no cloud account.">
+<link rel="icon" href="img/logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0f1213);--soft:light-dark(#f3f6f6,#161b1c);--ink:light-dark(#111518,#eceff0);--ink2:light-dark(#4a5359,#b3bbbf);--line:light-dark(#e2e7e8,#273032);
+  --teal:#0b6e6a;--deep:light-dark(#0a4744,#0a2f2d);--mint:#bfe7e2;--sun:#ffd23f;--ok:light-dark(#1a7f37,#46c46b);--warn:light-dark(#9a5b00,#e5a53b);--info:light-dark(#2457c5,#7aa2ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+img{max-width:100%;display:block}
+a{color:inherit}
+code,kbd,.mono{font-family:"Geist Mono",ui-monospace,Menlo,monospace}
+h1,h2,h3{line-height:1.08;margin:0;letter-spacing:-.02em}
+h1{font-size:clamp(36px,5.4vw,56px);font-weight:700}
+h2{font-size:clamp(30px,3.8vw,44px);font-weight:700}
+h3{font-size:19px;font-weight:600;letter-spacing:-.01em;line-height:1.25}
+p{margin:0}
+.band{padding-block:clamp(48px,7vw,104px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.lead{font-size:clamp(17px,1.6vw,20px);color:var(--ink2);max-width:62ch}
+
+/* nav */
+nav{position:sticky;top:0;z-index:5;padding-inline:max(5vw,16px);background:var(--deep);color:#fff;border-bottom:1px solid rgba(255,255,255,.08)}
+nav .wrap{display:flex;align-items:center;gap:24px;height:64px}
+nav .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;text-decoration:none;margin-right:auto}
+nav .brand img{width:30px;height:30px;background:#fff;border-radius:8px;padding:2px}
+nav .links{display:flex;gap:22px;font-size:15px}
+nav .links a{text-decoration:none;opacity:.85}
+nav .links a:hover{opacity:1;text-decoration:underline;text-underline-offset:4px}
+@media(max-width:760px){nav .links{display:none}}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:46px;padding:0 20px;border-radius:10px;font:600 16px/1 Geist,system-ui,sans-serif;text-decoration:none;border:1px solid transparent;cursor:pointer}
+.btn.sun{background:var(--sun);color:#1b1a12}
+.btn.sun:hover{filter:brightness(.96)}
+.btn.ghost{border-color:rgba(255,255,255,.35);color:#fff}
+.btn.ghost:hover{background:rgba(255,255,255,.08)}
+.btn.line{border-color:var(--line);color:var(--ink);background:var(--bg)}
+.btn[aria-disabled=true]{cursor:default}
+a:focus-visible,.btn:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+
+/* hero */
+.hero{background:var(--deep);color:#fff;padding-bottom:0}
+.hero .wrap{display:grid;gap:clamp(28px,4vw,48px)}
+.hero .top{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:32px;align-items:end}
+@media(max-width:900px){.hero .top{grid-template-columns:minmax(0,1fr)}}
+.hero h1 span{color:var(--mint)}
+.hero .lead{color:#cfe3e1}
+.status{display:inline-flex;align-items:center;gap:10px;background:rgba(255,210,63,.14);border:1px solid rgba(255,210,63,.5);color:#ffe9a3;border-radius:999px;padding:6px 14px;font-size:14px;font-weight:500;margin-bottom:22px}
+.status i{width:8px;height:8px;border-radius:50%;background:var(--sun);display:block;flex:none}
+.cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.facts div{border-top:1px solid rgba(255,255,255,.2);padding-top:12px}
+.facts b{display:block;font-size:clamp(26px,3vw,36px);letter-spacing:-.02em;line-height:1.1}
+.facts span{font-size:14px;color:#cfe3e1}
+.shot{background:#1b2526;border-radius:14px 14px 0 0;padding:10px 10px 0;box-shadow:0 -1px 0 rgba(255,255,255,.08) inset}
+.shot .bar{display:flex;gap:6px;padding:4px 6px 10px}
+.shot .bar i{width:10px;height:10px;border-radius:50%;background:#3a4748;display:block}
+.shot .bar span{margin-left:12px;font:13px "Geist Mono",monospace;color:#8fa6a5}
+.shot img{border-radius:8px 8px 0 0;width:100%;height:auto;aspect-ratio:1440/900}
+
+/* why */
+.why{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,3vw,40px);margin-top:40px}
+@media(max-width:800px){.why{grid-template-columns:minmax(0,1fr)}}
+.why h3{margin-bottom:8px}
+.why p{color:var(--ink2)}
+.why svg{width:36px;height:36px;margin-bottom:14px;color:var(--teal)}
+
+/* features */
+.feat{display:grid;gap:clamp(48px,7vw,96px);margin-top:48px}
+.row{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:clamp(24px,4vw,56px);align-items:center}
+.row.flip{grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr)}
+.row.flip .txt{order:2}
+@media(max-width:860px){.row,.row.flip{grid-template-columns:minmax(0,1fr)}.row.flip .txt{order:0}}
+.row .k{font-size:14px;font-weight:600;color:var(--teal);margin-bottom:10px}
+:root[data-theme=dark] .row .k{color:var(--mint)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .row .k{color:var(--mint)}}
+.row h3{font-size:clamp(24px,2.6vw,32px);letter-spacing:-.02em;line-height:1.12;margin-bottom:14px}
+.row p{color:var(--ink2);margin-bottom:14px}
+.row ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+.row li{padding-left:26px;position:relative}
+.row li::before{content:"";position:absolute;left:4px;top:.55em;width:10px;height:6px;border-left:2px solid var(--ok);border-bottom:2px solid var(--ok);transform:rotate(-45deg)}
+.frame{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--soft);box-shadow:0 10px 30px rgba(10,40,38,.10)}
+.frame.tall{max-width:420px;justify-self:center}
+.big{font-size:clamp(40px,5vw,64px);font-weight:700;letter-spacing:-.03em;line-height:1;color:var(--teal);margin:6px 0 6px}
+:root[data-theme=dark] .big{color:var(--mint)}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .big{color:var(--mint)}}
+
+/* gallery */
+.gal{background:var(--soft)}
+.gal .head{display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap;margin-bottom:28px}
+.gal .nav{display:flex;gap:8px}
+.gal .nav button{width:46px;height:46px;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:20px;cursor:pointer}
+.strip{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:12px;scrollbar-width:thin}
+.strip figure{flex:0 0 min(78%,720px);scroll-snap-align:start;margin:0}
+.strip figure img{border:1px solid var(--line);border-radius:10px;aspect-ratio:1440/900;object-fit:cover;object-position:top;width:100%;height:auto;background:var(--bg)}
+.strip figcaption{font-size:15px;color:var(--ink2);margin-top:10px}
+
+/* roadmap */
+.meter{margin:28px 0 36px;max-width:760px}
+.meter .track{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--line)}
+.meter .track i{display:block;height:100%}
+.meter .key{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:12px;font-size:15px;color:var(--ink2)}
+.meter .key span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px;background:var(--c)}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:start}
+@media(max-width:960px){.cols{grid-template-columns:minmax(0,1fr)}}
+.col{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--bg)}
+.col h3{display:flex;justify-content:space-between;align-items:center;padding:18px 20px;border-bottom:1px solid var(--line);font-size:18px}
+.col h3 small{font:500 14px Geist,sans-serif;color:var(--ink2)}
+.col h3 b{display:flex;align-items:center;gap:10px}
+.col h3 b::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--c)}
+.col ul{list-style:none;margin:0;padding:6px 0}
+.col li{padding:12px 20px;border-top:1px solid var(--line)}
+.col li:first-child{border-top:0}
+.col li strong{display:block;font-weight:600;font-size:15.5px}
+.col li span{display:block;color:var(--ink2);font-size:14.5px;line-height:1.5;margin-top:2px}
+.col li em{font-style:normal;font-size:13px;font-weight:600;color:var(--warn);display:inline-block;margin-top:6px}
+
+/* install */
+.install{background:var(--deep);color:#fff}
+.install .lead{color:#cfe3e1}
+.steps{list-style:none;margin:36px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;counter-reset:s}
+@media(max-width:900px){.steps{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(max-width:520px){.steps{grid-template-columns:minmax(0,1fr)}}
+.steps li{counter-increment:s;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:18px}
+.steps li::before{content:counter(s);display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--sun);color:#1b1a12;font-weight:700;margin-bottom:12px}
+.steps b{display:block;margin-bottom:4px}
+.steps span{color:#cfe3e1;font-size:15px}
+.note{margin-top:28px;display:flex;gap:12px;align-items:flex-start;background:rgba(255,210,63,.1);border:1px solid rgba(255,210,63,.4);border-radius:12px;padding:14px 16px;color:#ffeebd;max-width:860px}
+.note i{width:8px;height:8px;margin-top:9px;border-radius:50%;background:var(--sun);flex:none}
+
+/* faq */
+.faq{display:grid;grid-template-columns:minmax(0,.7fr) minmax(0,1.3fr);gap:clamp(24px,4vw,64px)}
+@media(max-width:860px){.faq{grid-template-columns:minmax(0,1fr)}}
+details{border-top:1px solid var(--line);padding:4px 0}
+details:last-child{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:16px;align-items:center;min-height:56px;font-weight:600;font-size:17px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font-size:24px;font-weight:400;color:var(--teal);flex:none}
+details[open] summary::after{content:"–"}
+details p{color:var(--ink2);padding-bottom:16px;max-width:66ch}
+
+footer{border-top:1px solid var(--line)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:16px 40px;justify-content:space-between;align-items:flex-start;font-size:14.5px;color:var(--ink2)}
+footer .brand{display:flex;gap:10px;align-items:center;font-weight:700;color:var(--ink);font-size:17px}
+footer .brand img{width:28px;height:28px}
+footer p{max-width:60ch}
+</style>
+</head>
+<body>
+
+<nav aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="img/logo.svg" alt="">OpenHex</a>
+    <div class="links">
+      <a href="#features">Features</a>
+      <a href="#screens">Screens</a>
+      <a href="#roadmap">Roadmap</a>
+      <a href="#install">Install</a>
+      <a href="#faq">Questions</a>
+    </div>
+  </div>
+</nav>
+
+<header class="band hero" id="top">
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <div class="status"><i></i>Work in progress. First public release coming soon.</div>
+        <h1>Your TrueNAS, <span>made simple.</span></h1>
+        <p class="lead" style="margin-top:18px">OpenHex is a free, open-source front end for TrueNAS. Storage, shared folders, apps, backups, people and virtual machines in one calm app. It runs on your own NAS, with no cloud account and no subscription.</p>
+        <div class="cta">
+          <a class="btn sun" href="#roadmap">See what's ready</a>
+          <a class="btn ghost" href="#install">How installing will work</a>
+        </div>
+      </div>
+      <div class="facts" aria-label="OpenHex in numbers">
+        <div><b>518</b><span>catalog apps install with nothing to fill in</span></div>
+        <div><b>0</b><span>cloud accounts needed</span></div>
+        <div><b>MIT</b><span>licence, free forever</span></div>
+      </div>
+    </div>
+    <div class="shot" role="img" aria-label="The OpenHex Home page: NAS status, storage, system charts and an app launcher">
+      <div class="bar"><i></i><i></i><i></i><span>https://truenas.local:8080</span></div>
+      <img src="img/home.webp" alt="" width="1440" height="900">
+    </div>
+  </div>
+</header>
+
+<section class="band">
+  <div class="wrap">
+    <h2>Everything your NAS does, without the jargon</h2>
+    <p class="lead" style="margin-top:14px">TrueNAS is powerful, and its own screens are built for IT people. OpenHex keeps all of that power and puts it in plain words, so you never need to open TrueNAS's own interface.</p>
+    <div class="why">
+      <div>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>
+        <h3>Fully local</h3>
+        <p>OpenHex runs on your NAS and talks only to your TrueNAS. No sign-up, no online account and no tracking. It keeps working when the internet is down.</p>
+      </div>
+      <div>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/></svg>
+        <h3>Apps in one tap</h3>
+        <p>OpenHex fills in ports, passwords, addresses and folders itself. It only asks what you really have to decide, like where Immich keeps your photos.</p>
+      </div>
+      <div>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>
+        <h3>Safe by default</h3>
+        <p>HTTPS from the first start, your own TrueNAS sign-in and its permissions, two-step sign-in, and a clear warning before anything that can't be undone.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="features" style="padding-top:0">
+  <div class="wrap">
+    <h2>What already works</h2>
+    <p class="lead" style="margin-top:14px">Every screen below is the real app, running against OpenHex's built-in demo NAS.</p>
+    <div class="feat" id="feat"></div>
+  </div>
+</section>
+
+<section class="band gal" id="screens">
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <h2>A closer look</h2>
+        <p class="lead" style="margin-top:10px">Light and dark, on a computer or a phone.</p>
+      </div>
+      <div class="nav">
+        <button type="button" id="prev" aria-label="Previous screen">‹</button>
+        <button type="button" id="next" aria-label="Next screen">›</button>
+      </div>
+    </div>
+    <div class="strip" id="strip" tabindex="0" aria-label="Screenshots"></div>
+  </div>
+</section>
+
+<section class="band" id="roadmap">
+  <div class="wrap">
+    <h2>Where OpenHex is today</h2>
+    <p class="lead" style="margin-top:14px">An honest list. Most of the app is built and tested against a stand-in TrueNAS. The next big step is running it on real hardware and publishing the first release.</p>
+    <div class="meter" id="meter"></div>
+    <div class="cols" id="cols"></div>
+  </div>
+</section>
+
+<section class="band install" id="install">
+  <div class="wrap">
+    <h2>How installing will work</h2>
+    <p class="lead" style="margin-top:14px">OpenHex installs on top of the TrueNAS you already have. It doesn't replace TrueNAS or touch your data on its own.</p>
+    <ol class="steps">
+      <li><b>Get TrueNAS</b><span>TrueNAS Community Edition 25.10 or newer, on your own hardware.</span></li>
+      <li><b>Add OpenHex</b><span>One command in TrueNAS's shell, or install it as a TrueNAS app.</span></li>
+      <li><b>Open it</b><span>Go to your NAS's address on port 8080 and sign in with your TrueNAS account.</span></li>
+      <li><b>Follow the setup</b><span>OpenHex walks you through your first pool, folders and apps.</span></li>
+    </ol>
+    <div class="note"><i></i><p>The install files arrive with the first public release. Until then OpenHex is only tested against its built-in demo NAS, so please don't use it on a NAS that holds data you care about yet.</p></div>
+  </div>
+</section>
+
+<section class="band" id="faq">
+  <div class="wrap faq">
+    <div>
+      <h2>Questions</h2>
+      <p class="lead" style="margin-top:14px">The short answers. More will come with the first release.</p>
+    </div>
+    <div id="qs"></div>
+  </div>
+</section>
+
+<footer class="band" style="padding-block:40px">
+  <div class="wrap">
+    <div>
+      <div class="brand"><img src="img/logo.svg" alt="">OpenHex</div>
+      <p style="margin-top:10px">A free, open-source front end for TrueNAS. MIT licence. Not made by or affiliated with iXsystems; TrueNAS is their trademark.</p>
+    </div>
+    <p>Fonts: Geist by Vercel (SIL Open Font License). App logos in OpenHex: Dashboard Icons (Apache-2.0); brand names and logos belong to their owners.</p>
+  </div>
+</footer>
+
+<script>
+{
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const features = [
+    { k: 'Home', img: 'home', alt: 'Home page with storage, system charts and app launcher', t: 'See your whole NAS at a glance',
+      p: 'Your NAS name and status at the top, then anything that needs a look with the button that fixes it.',
+      l: ['Storage, processor, memory and network for the last hour', 'An app launcher with each app\'s own logo', 'Search everything with Ctrl K'] },
+    { k: 'Apps', img: 'install', alt: 'Installing Jellyfin from a short sheet with nothing to fill in', t: 'Install apps in one tap',
+      big: '518 of 595', bigSub: 'apps in the TrueNAS catalog ask you nothing at all',
+      p: 'OpenHex works out ports, passwords, keys, web addresses, admin names and folders on its own. The rest ask only for things like a key from another service.',
+      l: ['Real full-colour logos for 362 apps', 'Change settings, folders and ports after install', 'Logs, updates with release notes, and going back a version', 'Use your graphics card for video and AI'] },
+    { k: 'Choices that matter', img: 'immich', tall: true, alt: 'Installing Immich: which drive apps live on and where photos go', t: 'Decide what matters, skip the rest',
+      p: 'Every choice comes with a sensible pick, so Install is still one tap. Change what you care about.',
+      l: ['Which drive an app goes on, with free space', 'Where big data goes: Immich photos, Nextcloud files, downloads', 'How many cores and how much memory an app may use', 'Move all apps to another drive later'] },
+    { k: 'Storage', img: 'storage', alt: 'Storage page with a pool, its disks and integrity check', t: 'Storage in plain words',
+      p: 'Pools, disks and their health without the acronyms. A guided setup picks the safest layout for the disks you have.',
+      l: ['Set up, grow and repair pools step by step', 'Encrypted pools, with the key saved before anything is made', 'Unlock and lock encrypted pools and folders', 'Integrity checks, disk temperature and replacement help'] },
+    { k: 'Shared folders and files', img: 'files', alt: 'File browser inside a shared folder', t: 'Folders for everyone at home',
+      p: 'Make a shared folder, choose who can use it, and get the exact steps to connect from Windows, a Mac or a phone.',
+      l: ['A file browser with upload, quick look and keyboard use', 'Read-only or full access per person', 'Undo points to get old versions of files back'] },
+    { k: 'Backups', img: 'backups', alt: 'Backups page with protection summary and plans', t: 'Know your files are safe',
+      p: 'One sentence tells you how protected your files are, and one button makes it better.',
+      l: ['Undo points on a schedule', 'A copy on another drive or a friend\'s NAS', 'Bring files over from another NAS or USB drive', 'Save and restore all settings'] },
+    { k: 'Virtual machines', img: 'vm', alt: 'Choosing cores, memory and disk for a new virtual machine', t: 'Virtual machines without guesswork',
+      p: 'Pick Windows, Home Assistant or Linux and OpenHex suggests the size. A bar shows what stays free for the NAS.',
+      l: ['Cores, memory and disk as simple choices', 'Make a disk bigger later', 'A network bridge so VMs can reach your folders', 'Open the screen right in the browser'] },
+    { k: 'People and settings', img: 'settings', alt: 'Settings overview with sections', t: 'Accounts and settings, clearly laid out',
+      p: 'Add people, choose what they can open, and turn on two-step sign-in. Settings are a short list of plain sections.',
+      l: ['Network, updates, power, UPS and email alerts', 'Remove old TrueNAS versions from the boot drive', 'A certificate fingerprint you can check', 'Works on a phone, in light and dark'] },
+  ];
+  document.getElementById('feat').innerHTML = features.map((f, i) => `
+    <div class="row${i % 2 ? ' flip' : ''}">
+      <div class="txt">
+        <div class="k">${esc(f.k)}</div>
+        <h3>${esc(f.t)}</h3>
+        ${f.big ? `<div class="big">${esc(f.big)}</div><p style="margin-bottom:16px">${esc(f.bigSub)}</p>` : ''}
+        <p>${esc(f.p)}</p>
+        <ul>${f.l.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+      </div>
+      <div class="frame${f.tall ? ' tall' : ''}"><img src="img/${esc(f.img)}.webp" alt="${esc(f.alt)}" loading="lazy"></div>
+    </div>`).join('');
+
+  const shots = [
+    ['catalog', 'App catalog with popular apps'], ['home-dark', 'Home in dark mode'], ['search', 'Search everything with Ctrl K'],
+    ['apps', 'Installed apps with live usage'], ['setup', 'Guided storage setup'], ['people', 'People and what they can open'],
+    ['phone', 'Home on a phone'],
+  ];
+  const strip = document.getElementById('strip');
+  strip.innerHTML = shots.map(([s, c]) => `<figure><img src="img/${s}.webp" alt="${esc(c)}" loading="lazy"${s === 'phone' ? ' style="aspect-ratio:auto;max-height:460px;width:auto;margin:0 auto"' : ''}><figcaption>${esc(c)}</figcaption></figure>`).join('');
+  const go = (d) => { const f = strip.querySelector('figure'); if (f) strip.scrollBy({ left: d * (f.offsetWidth + 16), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); };
+  document.getElementById('prev').addEventListener('click', () => go(-1));
+  document.getElementById('next').addEventListener('click', () => go(1));
+  strip.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') { e.preventDefault(); go(1); } if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); } });
+
+  const road = [
+    { name: 'Done', c: 'var(--ok)', items: [
+      ['Home, search and activity', 'Status, problems with their fixes, charts and a day-by-day activity list.'],
+      ['Storage and encryption', 'Guided pool setup, grow, repair, integrity checks, encrypted pools, unlock and lock.'],
+      ['Shared folders and file browser', 'Access per person, connect steps for every device, upload and quick look.'],
+      ['One-tap apps', '518 of 595 catalog apps need no answers; drive, photo and memory choices.'],
+      ['Change apps after install', 'Settings, folders, ports, logs, update notes, going back a version, graphics card.'],
+      ['Backups', 'Undo points, local and buddy copies, bringing files over, settings backup and restore.'],
+      ['People and two-step sign-in', 'Accounts, groups, folder access and authenticator codes.'],
+      ['Virtual machines', 'Wizard with sensible sizes, disk grow, network bridge, screen in the browser.'],
+      ['Security pass', 'HTTPS by default, safer sessions, slowed-down password guessing, allowed IP list.'],
+      ['Product-grade design', 'One calm look across every page, light and dark, phones included.'],
+    ] },
+    { name: 'In progress', c: 'var(--sun)', items: [
+      ['Testing on a real TrueNAS', 'So far OpenHex has only run against its built-in stand-in NAS. Next: TrueNAS 25.10 on real disks.'],
+      ['First public release', 'Install files for computers and ARM boards, a container image and a TrueNAS app. The build pipeline is ready.'],
+      ['Buddy backup with less power', 'TrueNAS replication needs broad rights on the receiving NAS today. OpenHex asks you to trust the friend first.', 'Waiting on TrueNAS'],
+    ] },
+    { name: 'Coming soon', c: 'var(--info)', items: [
+      ['Cloud backup', 'Backblaze B2, S3 and Google Drive copies.'],
+      ['Phone notifications', 'Alerts through ntfy, Telegram or Pushover, not only email.'],
+      ['Rename, move and delete files', 'TrueNAS has no way to do this locally yet.', 'Waiting on TrueNAS'],
+      ['More network settings', 'VLANs, bonded ports and static routes.'],
+      ['Quieter disks', 'Disk spin-down and time server choices.'],
+      ['Quotas and API keys', 'Space limits per person and keys for scripts.'],
+      ['Longer history', 'Weeks of charts, per disk and per app.'],
+      ['VM clone and snapshots', 'Copy a virtual machine or roll it back.'],
+      ['Other languages', 'OpenHex is in English only for now.'],
+      ['Installer ISO', 'A single USB stick install of TrueNAS with OpenHex.', 'On hold'],
+    ] },
+  ];
+  const total = road.reduce((n, r) => n + r.items.length, 0);
+  document.getElementById('meter').innerHTML =
+    `<div class="track" role="img" aria-label="${road.map((r) => `${r.items.length} ${r.name.toLowerCase()}`).join(', ')}">${road.map((r) => `<i style="width:${(r.items.length / total) * 100}%;background:${r.c}"></i>`).join('')}</div>
+     <div class="key">${road.map((r) => `<span style="--c:${r.c}">${r.items.length} ${esc(r.name.toLowerCase())}</span>`).join('')}</div>`;
+  document.getElementById('cols').innerHTML = road.map((r) => `
+    <div class="col" style="--c:${r.c}">
+      <h3><b>${esc(r.name)}</b><small>${r.items.length}</small></h3>
+      <ul>${r.items.map(([t, d, tag]) => `<li><strong>${esc(t)}</strong><span>${esc(d)}</span>${tag ? `<em>${esc(tag)}</em>` : ''}</li>`).join('')}</ul>
+    </div>`).join('');
+
+  const qs = [
+    ['Is OpenHex free?', 'Yes. It is open source under the MIT licence, with no paid tier and no subscription.'],
+    ['Does it replace TrueNAS?', 'No. OpenHex runs on top of TrueNAS and uses TrueNAS\'s own interface for programs. TrueNAS still does the storage work; OpenHex is the friendly front end.'],
+    ['Does it need the internet or an account?', 'No account, ever. OpenHex talks only to your own TrueNAS. The one thing it fetches from outside is an app\'s logo from TrueNAS\'s own catalog server, for the few apps whose logo isn\'t built in. Nothing else leaves your network.'],
+    ['Can I still use TrueNAS\'s own screens?', 'Yes. Both work side by side, and changes made in one show up in the other.'],
+    ['Which TrueNAS versions will it support?', 'TrueNAS Community Edition 25.10 and newer. OpenHex asks TrueNAS for a fixed version of its interface, so a TrueNAS upgrade doesn\'t break it without warning.'],
+    ['Is it safe to use on my NAS now?', 'Not yet. It has only been tested against a built-in stand-in NAS. Wait for the first public release, which comes after testing on real hardware.'],
+    ['Who can sign in?', 'Anyone with a TrueNAS account on your NAS. Each person sees and does only what their TrueNAS permissions allow.'],
+  ];
+  document.getElementById('qs').innerHTML = qs.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('');
+}
+</script>
+</body>
+</html>
