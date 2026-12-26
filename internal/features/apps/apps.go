@@ -828,6 +828,9 @@ func appAction(c *web.Ctx) (any, error) {
 		if !a.UpgradeAvailable {
 			return nil, web.Fail(http.StatusBadRequest, fmt.Sprintf("%s is already up to date.", name))
 		}
+		if a.State == "STOPPED" {
+			return nil, web.Fail(http.StatusConflict, fmt.Sprintf("Start %s first: TrueNAS only updates an app while it runs.", viewOf(*a).Title))
+		}
 		return c.StartJob("app.upgrade", name, map[string]any{"app_version": "latest", "snapshot_hostpaths": false})
 	case "resources":
 		return setResources(c, a)

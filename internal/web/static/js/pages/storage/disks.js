@@ -100,7 +100,7 @@ function diskRow(d) {
           h('span.st-cell-sub.w', diskKind(d.type)),
           t === 'warn' || t === 'bad' ? h('span.st-why.n.' + t, d.verdict.reasons[0] || d.verdict.title) : null))),
     h('td.w.num', size(d.size)),
-    h('td.w', h('span.st-cell-text', h('span.st-model', d.model || '–'), d.serial ? h('span.st-cell-sub.st-serial', d.serial) : null)),
+    h('td.w', h('span.st-cell-text', h('span.st-model', { title: d.model || null }, d.model || '–'), d.serial ? h('span.st-cell-sub.st-serial', d.serial) : null)),
     h('td.w.num', tempText(d.temp, d.type)),
     h('td', healthPill(d.verdict), d.verdict.reasons.length && (t === 'warn' || t === 'bad') ? h('span.st-why.w.' + t, d.verdict.reasons[0]) : null),
     h('td.w.st-used', usedBy(d)),

@@ -31,6 +31,7 @@
 a.apps-cell-name { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 a.apps-cell-name:hover { color: var(--accent); }
 .apps-cell-sub { font-size: 13px; line-height: 18px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apps-cell-sub.wrap { white-space: normal; }
 .apps-cell-sub.bad { color: var(--bad); }
 .apps-cell-sub.update { color: var(--info); }
 .apps-cell-status { white-space: nowrap; }

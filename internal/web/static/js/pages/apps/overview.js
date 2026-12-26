@@ -83,8 +83,8 @@ function appRow(a, cells, refresh) {
   const detail = `/apps/installed/${enc(a.name)}`;
   // The line under the name: a problem first, then an update, then the version.
   let note = null;
-  if (a.status && a.status.tone === 'bad' && a.status.help) note = h('span.apps-cell-sub.bad', a.status.help);
-  else if (a.state === 'DEPLOYING' && a.status.help) note = h('span.apps-cell-sub', a.status.help);
+  if (a.status && a.status.tone === 'bad' && a.status.help) note = h('span.apps-cell-sub.wrap.bad', a.status.help);
+  else if (a.state === 'DEPLOYING' && a.status.help) note = h('span.apps-cell-sub.wrap', a.status.help);
   else if (a.upgrade_available) note = h('span.apps-cell-sub.update', a.latest_version ? `Version ${String(a.latest_version).replace(/^v(?=\d)/, '')} is available` : 'An update is available');
   else if (norm(a.title) !== norm(a.name)) note = h('span.apps-cell-sub', `Installed as ${a.name}`);
   else if (a.version) note = h('span.apps-cell-sub', `Version ${String(a.version).replace(/^v(?=\d)/, '')}`);

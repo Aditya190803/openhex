@@ -444,7 +444,15 @@ func TestInstallAndManage(t *testing.T) {
 	if m := overview(t, a)["music"]; !m.UpgradeAvailable {
 		t.Errorf("older version should offer an update: %+v", m)
 	}
+	// TrueNAS refuses to update a stopped app.
 	var job map[string]any
+	a.Post("/api/apps/installed/music/stop", nil, &job)
+	a.WaitJob(job)
+	if code := a.Do("POST", "/api/apps/installed/music/update", nil, &out); code != 409 {
+		t.Errorf("update while stopped: %d", code)
+	}
+	a.Post("/api/apps/installed/music/start", nil, &job)
+	a.WaitJob(job)
 	a.Post("/api/apps/installed/music/update", nil, &job)
 	a.WaitJob(job)
 	if m := overview(t, a)["music"]; m.UpgradeAvailable {

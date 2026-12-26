@@ -1030,6 +1030,9 @@ func init() {
 		if a == nil {
 			return nil, Errorf("App %s does not exist", name)
 		}
+		if a.State == "STOPPED" {
+			return nil, Errorf("In order to upgrade an app, it must not be in stopped state")
+		}
 		return s.StartJob("app.upgrade", func() (any, error) {
 			s.Mu.Lock()
 			defer s.Mu.Unlock()
