@@ -472,11 +472,12 @@ input[type="checkbox"], input[type="radio"] {
   appearance: none; border: 1.5px solid var(--muted); border-radius: 4px; background: var(--panel) center / 100% no-repeat;
 }
 input[type="radio"] { border-radius: 50%; }
-:is(input[type="checkbox"], input[type="radio"]):checked { border-color: var(--accent); background-color: var(--accent); }
-input[type="checkbox"]:not(.pp-switch):checked::before {
+:is(input[type="checkbox"], input[type="radio"]):is(:checked, :indeterminate:not([type="radio"])) { border-color: var(--accent); background-color: var(--accent); }
+input[type="checkbox"]:not(.pp-switch):is(:checked, :indeterminate)::before {
   content: ""; display: block; width: 100%; height: 100%; background: var(--accent-ink);
   clip-path: polygon(20% 47%, 32% 36%, 43% 49%, 70% 18%, 82% 29%, 43% 73%);
 }
+input[type="checkbox"]:not(.pp-switch):indeterminate::before { clip-path: inset(42% 20%); }
 input[type="radio"]:checked { box-shadow: inset 0 0 0 3px var(--panel); }
 :is(input[type="checkbox"], input[type="radio"]):disabled { opacity: .5; cursor: not-allowed; }
 @media (forced-colors: active) { input[type="checkbox"], input[type="radio"] { appearance: auto; } }

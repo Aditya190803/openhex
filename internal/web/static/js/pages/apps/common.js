@@ -100,7 +100,8 @@ export function actionButtons(app, done) {
 // catalog has some, then the job. done() runs after it.
 function updateRun(app, done) {
   return async () => {
-    if (app.state === 'STOPPED') throw new Error(`Start ${app.title} first: TrueNAS only updates an app while it runs.`);
+    // The page may be older than the app's state: ask again before saying no.
+    if (app.state === 'STOPPED' && (await get(`/api/apps/installed/${enc(app.name)}`)).app.state === 'STOPPED') throw new Error(`Start ${app.title} first: TrueNAS only updates an app while it runs.`);
     let v = null;
     try { v = await get(`/api/apps/installed/${enc(app.name)}/versions`); } catch { /* the dialog says less */ }
     const to = (v && v.update && v.update.version) || app.latest_version;
