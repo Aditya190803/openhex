@@ -48,7 +48,9 @@ def qemu_command(args, tmp, sock):
         "-m", str(args.memory),
         "-smp", "2",
         "-display", "none",
-        "-vga", "none",
+        # Without a graphics card, the BIOS boot of even the official TrueNAS ISO
+        # resets at the GRUB menu on GitHub's runners. Real PCs have one.
+        "-vga", "std",
         "-monitor", "none",
         "-no-reboot",
         "-chardev", f"socket,id=s0,path={sock},server=on,wait=on",
