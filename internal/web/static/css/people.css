@@ -105,8 +105,7 @@ input.pp-switch[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .pp-password-box .pp-show { position: absolute; right: 4px; top: 4px; }
 .pp-password [hidden] { display: none !important; }
 .pp-strength-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; --bar: var(--muted); }
-.pp-strength-bar span { height: 4px; border-radius: 2px; background: var(--hover); }
-:root[data-theme="dark"] .pp-strength-bar span { background: var(--line); }
+.pp-strength-bar span { height: 4px; border-radius: 2px; background: var(--line-strong); }
 .pp-strength-bar.bad { --bar: var(--bad); }
 .pp-strength-bar.warn { --bar: var(--warn); }
 .pp-strength-bar.ok { --bar: var(--ok); }

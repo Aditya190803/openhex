@@ -47,7 +47,7 @@ button.act-filter[aria-pressed="true"] .act-count { background: var(--panel); co
 
 @media (max-width: 640px) {
   .act-list > li.act-item { flex-wrap: wrap; }
-  .act-side { flex-basis: 100%; margin-left: 40px; padding-top: 0; justify-content: space-between; }
+  .act-side { flex-basis: calc(100% - 40px); margin-left: 40px; padding-top: 0; justify-content: space-between; }
   .home-act-list > li.act-item { flex-wrap: nowrap; }
   .home-act-list .act-side { flex-basis: auto; margin-left: auto; }
 }

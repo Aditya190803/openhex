@@ -100,7 +100,8 @@ tr.st-click { cursor: pointer; }
 
 /* ---------- disks page ---------- */
 .st-seg-count { margin-left: 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.st-disks td:first-child { min-width: 11rem; }
+.st-disks td:first-child { min-width: 9rem; }
+.st-disks .st-model { width: max-content; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
 .st-disks .st-used { max-width: 12rem; overflow-wrap: anywhere; }
 select.st-filter { width: auto; height: 32px; min-width: 11rem; }
 .st-disks-card > .card-head { flex-wrap: wrap; }
@@ -181,7 +182,7 @@ ol.st-steps { margin: 0 0 16px; padding-left: 20px; display: grid; gap: 4px; col
   /* the pool's name is its link; the Details button would squeeze a long name */
   .st-pool > .card-head > .card-head-actions { display: none; }
   .st-disks-card .card-head-actions { flex: 1 1 100%; }
-  :is(.st-page, .st-wizard) .table .w, .st-group-strip.w { display: none; }
+  :is(.st-page, .st-wizard) .table .w, .st-group-strip.w, .st-disks :is(th:last-child, .st-act) { display: none; }
   :is(.st-page, .st-wizard) .table .n, .st-cell-sub.n { display: block; }
   .st-groups thead { display: none; }
   .st-groups td:first-child, .st-groups td:nth-child(3) { width: auto; }
