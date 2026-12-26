@@ -170,10 +170,14 @@ rm -rf "$work/root"
 # "-boot_image any replay" copies the original El Torito (BIOS and UEFI) boot
 # images, the hybrid MBR/GPT and the appended EFI partition, so the result
 # boots the same ways as the original, from DVD or USB stick.
+# The one part left out is the HFS+ entry that lets old Intel Macs show the
+# image as a Mac volume: xorriso cannot replay it ("GPT partitions 1 and 2
+# overlap"). PCs, and Macs that boot through EFI, do not use it.
 step "Writing $out"
 rm -f "$out" "$out.sha256"
 xorriso -indev "$iso" -outdev "$out" \
 	-boot_image any replay \
+	-hfsplus off \
 	-map "$work/filesystem.squashfs.new" /live/filesystem.squashfs \
 	-map "$here/OPENHEX-README.txt" /OPENHEX-README.txt \
 	-end 2>"$work/xorriso.log" || {
@@ -186,6 +190,8 @@ step "Checking the boot records"
 # Boil the boot records down to what must not change: the El Torito boot
 # platforms and image paths, the MBR partition types and the GPT partition
 # types. (Sizes and block addresses do change.)
+# The HFS+ partition is left out on purpose (see step 4).
+hfs_type=005346480000aa11aa1100306543ecac
 report() {
 	local r
 	r=$(xorriso -indev "$1" -report_el_torito plain -report_system_area plain 2>/dev/null) || return 1
@@ -193,7 +199,7 @@ report() {
 		grep '^El Torito boot img' <<<"$r" | grep -oE '\b(BIOS|UEFI)\b' | sed 's/^/el-torito platform /' || true
 		grep '^El Torito img path' <<<"$r" | grep -oE '/[^ ]*' | sed 's/^/el-torito image /' || true
 		grep -E '^MBR partition +:' <<<"$r" | grep -oE '0x[0-9a-fA-F]{2}\b' | sed 's/^/mbr /' || true
-		grep -iE '^GPT type GUID' <<<"$r" | grep -oiE '[0-9a-f]{32}|[0-9a-f-]{36}' | sed 's/^/gpt type /' || true
+		grep -iE '^GPT type GUID' <<<"$r" | grep -oiE '[0-9a-f]{32}|[0-9a-f-]{36}' | grep -vix "$hfs_type" | sed 's/^/gpt type /' || true
 	} | sort
 	printf '%s\n' "$r" >"$work/$(basename "$1").boot-report.txt"
 }
