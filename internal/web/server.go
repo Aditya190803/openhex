@@ -678,6 +678,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := client.Login(ctx, in.Username, in.Password)
+	if err != nil && ctx.Err() != nil {
+		// No answer is not a wrong password: right after a start TrueNAS can
+		// need longer than this. Do not count it as a failed try.
+		_ = client.Close()
+		log.Printf("sign-in for %q from %s: %v", in.Username, ip, err)
+		writeJSON(w, http.StatusGatewayTimeout, map[string]any{"error": "TrueNAS is still starting up or very busy. Wait a minute, then sign in again."})
+		return
+	}
 	if err != nil {
 		_ = client.Close()
 		try.Fail()

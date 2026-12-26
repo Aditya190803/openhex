@@ -49,10 +49,14 @@ OPENHEX_SQL = (
     "VALUES ('command', '{START_COMMAND}', '', 'postinit', 1, 60, 'OpenHex web interface');"
 )
 
+# The installer sizes its message box by the number of line breaks (inner width
+# 56), so wrap here: a longer line would hide the rest of the text.
 OPENHEX_FINISH = (
-    "After it restarts, open https://<this system's address>:{PORT} in a web browser on your "
-    "network to finish setting up in OpenHex (the console shows this system's address). "
-    "Sign in as truenas_admin with the password you just chose."
+    "After it restarts, finish setting up in OpenHex. In a\\n"
+    "web browser on your network, open:\\n\\n"
+    "  https://<this system's address>:{PORT}\\n\\n"
+    "The console shows this system's address. Sign in as\\n"
+    "truenas_admin with the password you just chose."
 )
 
 

@@ -1,0 +1,5 @@
+# These run on Linux (some are copied into the installer ISO as they are), so
+# they keep LF line endings on Windows too.
+*.sh text eol=lf
+*.env text eol=lf
+deploy/iso/* text eol=lf

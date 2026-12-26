@@ -2,9 +2,9 @@
 // TrueNAS middleware API (TrueNAS 25.04 and later).
 //
 // When given the address /api/current, the client first tries the API
-// version OpenHex was built against (PinnedAPIVersion, /api/v25.10.0), so a
+// version OpenHex was built against (PinnedAPIVersion, /api/v25.10.5), so a
 // TrueNAS upgrade that renames or reshapes methods in its newest API does not
-// change what OpenHex talks to. Boxes that do not offer that version (25.04)
+// change what OpenHex talks to. Boxes that do not offer that version (25.04, early 25.10)
 // get /api/current, with a log line.
 //
 // It talks to the TrueNAS box directly on your network. Nothing goes through
@@ -126,8 +126,10 @@ func Dial(ctx context.Context, o Options) (*Client, error) {
 
 // PinnedAPIVersion is the TrueNAS API version OpenHex was written against.
 // TrueNAS keeps serving older API versions at /api/<version> after an
-// upgrade, translating calls to and from their frozen shapes.
-const PinnedAPIVersion = "v25.10.0"
+// upgrade, translating calls to and from their frozen shapes. Not v25.10.0:
+// TrueNAS 25.10.9 cannot translate interface.query back to it ("Failed to
+// JSON serialize server message"), which broke the network settings.
+const PinnedAPIVersion = "v25.10.5"
 
 // pinnedPaths remembers, per /api/current address, which path worked last
 // time, so a box without the pinned version is not asked again at every
@@ -159,7 +161,7 @@ func dialPinned(ctx context.Context, raw string, hc *http.Client) (*websocket.Co
 	if target == raw || resp == nil || resp.StatusCode != http.StatusNotFound {
 		return nil, err
 	}
-	// This TrueNAS has no such API version (older than 25.10).
+	// This TrueNAS has no such API version (older than 25.10.5).
 	conn, _, err = websocket.Dial(ctx, raw, opts)
 	if err == nil {
 		log.Printf("TrueNAS at %s has no API %s; using /api/current, which may change shape after a TrueNAS upgrade", u.Host, PinnedAPIVersion)

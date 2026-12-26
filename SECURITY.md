@@ -156,7 +156,7 @@ OpenHex therefore applies the list itself:
 ### Connection to TrueNAS
 
 - OpenHex talks to TrueNAS's JSON-RPC API over WebSocket (`wss://` by
-  default), at the API version it was written for (`/api/v25.10.0`), which
+  default), at the API version it was written for (`/api/v25.10.5`), which
   TrueNAS keeps offering after upgrades; boxes without it get
   `/api/current`, with a log line.
 - TrueNAS ships with a self-signed certificate. OpenHex trusts it safely by
