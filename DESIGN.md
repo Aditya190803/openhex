@@ -113,6 +113,8 @@ and dialogs, 10px app icon tiles.
   title 14/600, one line, one button.
 - **Notice** `.notice.(warn|bad|info|ok)`: soft background, 1px line in the
   same hue, radius 10, icon 16px, text, optional actions at the right.
+- **Open select list**: same look as a menu (`select::picker(select)`), at least
+  as wide as its field; older browsers show their own list.
 - **Menu / dialog / toast**: `--panel`, radius 12 (menu 10), `--shadow-pop`.
 - **App icon** `.app-icon`: the app's own full-colour logo, 40px in lists
   (32px dense, 48px on an app page, 64px on the catalog detail head), drawn
