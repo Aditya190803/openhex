@@ -1,4 +1,5 @@
-// The app frame: a sidebar on wide screens; a top bar, a bottom tab bar and a
+// The app frame: a rail of places on the left and a top bar (which NAS, search,
+// activity, you) on wide screens; the same top bar, a bottom tab bar and a
 // "More" sheet on phones. Built once after sign-in; navigation only swaps the
 // content area and marks the current item.
 import { h, get, link, go, icon } from '../ui.js';
@@ -7,10 +8,10 @@ import { showWhatsNew } from './whatsnew.js';
 
 // Sidebar order: the places people go, a hairline, then the admin places.
 // A page with nav that is in neither list goes at the end of the first.
-const MAIN = ['/', '/storage', '/shares', '/backup', '/apps', '/vms'];
+const MAIN = ['/', '/storage', '/shares', '/apps', '/vms', '/backup'];
 const ADMIN = ['/people', '/system'];
 // Shorter names for the sidebar and tab bar than the page titles.
-const LABEL = { '/shares': 'Folders', '/vms': 'VMs' };
+const LABEL = { '/shares': 'Folders', '/vms': 'VMs', '/backup': 'Backups' };
 // Phone tab bar: the main places, then More.
 const TABS = ['/', '/storage', '/shares', '/apps'];
 
@@ -81,35 +82,22 @@ export function buildShell({ meta, pages, onSignOut, onSearch, onSkip }) {
     return b;
   };
 
-  const brand = () => h('a.brand', { href: '/', onclick: (e) => { e.preventDefault(); go('/'); } },
+  const brand = () => h('a.brand', { href: '/', 'aria-label': 'OpenHex, home', onclick: (e) => { e.preventDefault(); go('/'); } },
     logoMark(), h('span', 'OpenHex'));
 
-  const searchBtn = h('button.shell-search', { type: 'button', onclick: onSearch, 'aria-keyshortcuts': isMac ? 'Meta+K' : 'Control+K' },
-    icon('search'), h('span', 'Search'), h('kbd', searchKeys));
-
-  const meBtn = h('button.shell-me', { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': `Account: ${meta.user}` },
-    h('span.avatar', { 'aria-hidden': 'true' }, initials(meta.user)),
-    h('span.shell-me-name', meta.user),
-    icon('ellipsis'));
-
   const sidebar = h('nav.sidebar', { 'aria-label': 'Main' },
-    h('div.shell-top', brand(), bell('')),
-    searchBtn,
-    h('div.shell-navs', navList(mainPaths, 'Places'), adminPaths.length ? navList(adminPaths, 'Manage') : null),
-    h('div.shell-foot',
-      h('div.shell-nas', h('span.shell-nas-ico', { 'aria-hidden': 'true' }, icon('server')),
-        h('span.shell-nas-text', nasName, h('span.shell-nas-state-row', h('span.shell-nas-dot', { 'aria-hidden': 'true' }), nasState))),
-      meBtn));
+    brand(), navList(mainPaths, 'Places'), adminPaths.length ? navList(adminPaths, 'Manage') : null);
 
-  // Phone: top bar and bottom tabs.
-  const meSmall = h('button.shell-me-small', { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': `Account: ${meta.user}` },
+  const nas = h('div.shell-nas', { role: 'status' }, nasName, h('span.shell-nas-state-row', h('span.shell-nas-dot', { 'aria-hidden': 'true' }), nasState));
+  const meBtn = h('button.shell-me', { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': `Account: ${meta.user}` },
     h('span.avatar', { 'aria-hidden': 'true' }, initials(meta.user)));
   const topbar = h('header.shell-topbar',
-    brand(),
+    brand(), nas,
     h('div.shell-topbar-actions',
-      h('button.shell-topbar-btn', { type: 'button', 'aria-label': 'Search', onclick: onSearch }, icon('search')),
-      bell('shell-topbar-btn'), meSmall));
-  const moreBtn = h('button.shell-tab', { type: 'button', 'aria-haspopup': 'dialog' }, icon('ellipsis'), h('span', 'More'));
+      h('button.shell-search', { type: 'button', 'aria-label': 'Search', onclick: onSearch, 'aria-keyshortcuts': isMac ? 'Meta+K' : 'Control+K' },
+        icon('search'), h('span', 'Search'), h('kbd', searchKeys)),
+      bell('shell-topbar-btn'), meBtn));
+  const moreBtn = h('button.shell-tab', { type: 'button', 'aria-haspopup': 'dialog' }, icon('menu'), h('span', 'More'));
   const tabbar = h('nav.shell-tabbar', { 'aria-label': 'Main' },
     TABS.map((path) => {
       const p = byPath(path);
@@ -161,9 +149,7 @@ export function buildShell({ meta, pages, onSignOut, onSearch, onSkip }) {
       mi('What’s new', showWhatsNew, 'sparkles'),
       h('div.shell-menu-sep', { role: 'separator' }),
       mi(signOutLabel, onSignOut, 'log-out'));
-    const phone = anchor === meSmall;
-    menu.classList.toggle('below', phone);
-    (phone ? topbar : sidebar.querySelector('.shell-foot')).append(menu);
+    topbar.append(menu);
     anchor.setAttribute('aria-expanded', 'true');
     const focusables = () => [...menu.querySelectorAll('button')];
     focusables()[0].focus();
@@ -190,7 +176,6 @@ export function buildShell({ meta, pages, onSignOut, onSearch, onSkip }) {
     });
   }
   meBtn.addEventListener('click', () => openMenu(meBtn));
-  meSmall.addEventListener('click', () => openMenu(meSmall));
 
   const demo = meta.demo ? h('div.demo-banner', { role: 'note' },
     h('span.long', 'Demo mode. This is a stand-in TrueNAS; nothing here touches real disks.'),
@@ -225,7 +210,7 @@ export function buildShell({ meta, pages, onSignOut, onSearch, onSkip }) {
     setConnection(state, { onRetry } = {}) {
       const off = state === 'offline';
       conn.hidden = !off;
-      sidebar.querySelector('.shell-nas').classList.toggle('offline', off);
+      nas.classList.toggle('offline', off);
       nasState.textContent = off ? 'Reconnecting…' : 'Connected';
       connBtn.onclick = onRetry || null;
     },

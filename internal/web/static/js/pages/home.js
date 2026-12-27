@@ -1,24 +1,22 @@
-// Home page: is everything all right, and what is on the NAS. The reference
-// page for DESIGN.md v4. It reads everything from GET /api/home, the apps'
-// web addresses from GET /api/apps, starts the "last hour" charts from
-// GET /api/home/history and, while the page is visible, adds live numbers
-// from GET /api/home/stats every few seconds. Recent activity comes from
-// GET /api/activity. Cards can be hidden with Customize (prefs key
-// "home.hidden"); each problem shows once: in the attention card, or as a
-// note from TrueNAS, never both.
-//
-// Layout: the NAS's name with its status badge; the attention card; then a
-// two-column grid: Storage and System, Apps (both columns), Recent activity
-// and Virtual machines, notes and battery backup; About this NAS at the end.
+// Home: your apps first, then where your files are, then how the NAS is doing.
+// DESIGN.md "Home". It reads everything from GET /api/home, the apps from
+// GET /api/apps, the folders from GET /api/shares, starts the "last hour"
+// charts from GET /api/home/history and, while the page is visible, adds live
+// numbers from GET /api/home/stats every few seconds. Recent activity comes
+// from GET /api/activity. Parts can be hidden with "Choose what shows here"
+// (prefs key "home.hidden"); each problem shows once: in the strip on top, or
+// as a note from TrueNAS, never both.
 import * as ui from '../ui.js';
-import { h, mount, get, post, link, bytes, action, toast, icon, percent, dateTime, card, badge, list, listRow, stat, openMenu } from '../ui.js';
+import { h, mount, get, post, link, bytes, action, toast, icon, dateTime, card, badge, list, listRow, sectionHead } from '../ui.js';
 import { activityRow, detailsBox } from './activity.js';
-import { appIcon } from './apps/icons.js';
+import { shelf } from './apps/shelf.js';
+import { boxArt, folderArt, ring } from '../shell/objects.js';
+import { folderPath } from './shares/common.js';
 import { encryptionRoots, lockedNotice } from './storage/encryption.js';
 
 const POLL_MS = 4000;
 const SPAN_S = 3600; // the charts show the last hour
-const APPS_SHOWN = 16; // launcher tiles before "and N more"
+const FOLDERS_SHOWN = 6;
 let timer = null;
 
 const healthTone = { good: 'ok', attention: 'warn', failing: 'bad' };
@@ -27,12 +25,13 @@ const NS = 'http://www.w3.org/2000/svg';
 // The home cards, in page order, for Customize: id (the stored pref) and label.
 export const CARDS = [
   ['attention', 'Things that need a look'],
-  ['alerts', 'Notes from TrueNAS'],
-  ['storage', 'Storage'],
-  ['stats', 'System'],
   ['apps', 'Apps'],
+  ['storage', 'Storage'],
+  ['folders', 'Folders'],
+  ['stats', 'The last hour'],
   ['activity', 'Recent activity'],
   ['vms', 'Virtual machines'],
+  ['alerts', 'Notes from TrueNAS'],
   ['ups', 'Battery backup'],
   ['about', 'About this NAS'],
 ];
@@ -76,8 +75,7 @@ function applyHidden(root, hidden = new Set(hiddenCards())) {
   // A pair in the grid whose partner is hidden takes the whole row.
   // The right-hand column of small cards counts as hidden when all of them are.
   for (const side of root.querySelectorAll('.home-side')) side.hidden = ![...side.children].some((c) => !c.hidden);
-  const grid = root.querySelector('.home-grid');
-  if (grid) {
+  for (const grid of root.querySelectorAll('.home-duo, .home-grid')) {
     const shown = [...grid.children].filter((c) => !c.hidden);
     let col = 0;
     for (const c of shown) {
@@ -90,12 +88,6 @@ function applyHidden(root, hidden = new Set(hiddenCards())) {
   }
 }
 
-// "3 days", "5 hours": the largest whole unit, for the line under the title.
-function onFor(sec) {
-  const s = Math.max(0, Math.floor(sec || 0));
-  const [n, w] = s >= 86400 ? [Math.floor(s / 86400), 'day'] : s >= 3600 ? [Math.floor(s / 3600), 'hour'] : [Math.max(1, Math.floor(s / 60)), 'minute'];
-  return `${n} ${w}${n === 1 ? '' : 's'}`;
-}
 // "3 days, 1 hour" for About.
 function uptimeLong(sec) {
   const s = Math.max(0, Math.floor(sec || 0));
@@ -108,22 +100,6 @@ function uptimeLong(sec) {
 const rate = (n) => (n === null || n === undefined ? '–' : `${bytes(n)}/s`);
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-// "Runs TrueNAS 25.10.9, on for 3 days".
-function factsLine(f) {
-  const parts = [];
-  if (f.version) parts.push(`Runs TrueNAS ${f.version}`);
-  if (f.uptime_seconds) parts.push(parts.length ? `on for ${onFor(f.uptime_seconds)}` : `On for ${onFor(f.uptime_seconds)}`);
-  return parts.join(', ');
-}
-
-// The one status badge beside the NAS's name.
-function statusBadge(d) {
-  const n = groupAttention(d.attention || []).length;
-  if (!n) return badge('ok', 'Healthy');
-  const bad = (d.attention || []).some((a) => a.tone === 'bad');
-  return badge(bad ? 'bad' : 'warn', n === 1 ? '1 thing needs a look' : `${n} things need a look`);
-}
-
 export default {
   path: '/',
   title: 'Home',
@@ -131,44 +107,46 @@ export default {
   nav: true,
   async render(el, ctx) {
     if (timer) { clearTimeout(timer); timer = null; }
-    const [d, history, appsList] = await Promise.all([
+    const [d, history, appsList, shares] = await Promise.all([
       get('/api/home'),
       get(`/api/home/history?minutes=${SPAN_S / 60}`).catch(() => null),
       get('/api/apps').catch(() => null),
+      get('/api/shares').catch(() => null),
     ]);
     const refresh = () => (ctx && ctx.refresh ? ctx.refresh() : this.render(el, ctx));
     const f = d.facts || {};
-    const sys = systemCard(d.stats, history);
+    const live = h('span', '');
+    const sys = systemPart(d.stats, history, live);
 
     const page = h('div.home-page');
     // Locked (encrypted) pools and folders, each with its Unlock button.
     const lockedBox = h('div.home-locked');
     encryptionRoots().then((roots) => mount(lockedBox, roots.filter((r) => r.locked).map((r) => lockedNotice(r, refresh))));
     const panel = customisePanel(page);
-    const customise = h('button.home-customise-btn', { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'home-customise',
+    const customise = h('button.ghost.home-customise-btn', { type: 'button', 'aria-expanded': 'false', 'aria-controls': 'home-customise',
       onclick: () => {
         const open = panel.hidden;
         panel.hidden = !open;
         customise.setAttribute('aria-expanded', String(open));
         if (open) panel.querySelector('input')?.focus();
-      } }, icon('sliders-horizontal'), 'Customize');
+      } }, icon('sliders-horizontal'), 'Choose what shows here');
 
     mount(page,
-      ui.pageHead({ title: f.hostname || 'Your NAS', badges: [statusBadge(d)], text: factsLine(f) || d.headline, actions: [customise] }),
-      panel,
+      h('h1.sr-only', `${f.hostname || 'Your NAS'}: ${d.headline || 'Home'}`),
       d.problems && d.problems.length ? ui.notice('warn', `Some details could not be read just now: ${d.problems.join(', ')}. The rest is up to date.`) : null,
       lockedBox,
-      slot('attention', attentionCard(d.attention || [], refresh)),
-      h('div.grid.stretch.home-grid',
-        slot('storage', storageCard(d)),
-        slot('stats', sys.el),
-        slot('apps', appsCard(d, appsList), 'span-2'),
+      slot('attention', nowStrip(d, live, refresh)),
+      slot('apps', appsPart(appsList, d, refresh)),
+      h('div.home-duo', slot('storage', storagePart(d)), slot('folders', foldersPart(shares, d))),
+      slot('stats', sys.el),
+      h('div.grid.home-grid',
         slot('activity', activityCard()),
         h('div.home-side',
           slot('vms', vmsCard(d)),
           slot('alerts', notesCard(d.notes || [], refresh)),
           slot('ups', upsCard(d.ups))),
-        slot('about', aboutCard(d), 'span-2')));
+        slot('about', aboutCard(d), 'span-2')),
+      h('div.home-end', customise), panel);
     applyHidden(page);
     mount(el, page);
     loadActivity(page);
@@ -208,7 +186,7 @@ function customisePanel(page) {
     const b = page.querySelector('.home-customise-btn');
     if (b) { b.setAttribute('aria-expanded', 'false'); b.focus(); }
   };
-  const panel = card({ title: 'Show on Home', sub: 'Hidden cards stay hidden in any browser you sign in from.', id: 'home-customise', cls: 'home-customise',
+  const panel = card({ title: 'What shows on Home', sub: 'Hidden cards stay hidden in any browser you sign in from.', id: 'home-customise', cls: 'home-customise',
     foot: [
       h('button', { type: 'button', onclick: () => {
         hidden.clear();
@@ -270,7 +248,7 @@ const buttonLink = (href, text, cls = '') => { const a = link(href, text); a.cla
 
 // The same problem raised several times (one per folder, say) shows once,
 // with a count. A long list shows the first few and a button for the rest.
-const ATT_SHOWN = 5;
+const ATT_SHOWN = 3;
 let attOpen = false;
 
 function groupAttention(items) {
@@ -304,26 +282,34 @@ function attentionRow(a, refresh, { note = false } = {}) {
       go));
 }
 
-function attentionCard(items, refresh) {
-  if (!items.length) return null;
-  const groups = groupAttention(items);
-  const rows = list(groups.slice(0, ATT_SHOWN).map((a) => attentionRow(a, refresh)), { cls: 'home-att-list' });
+// The strip on top: one tile per problem with its fix, and one that says how
+// the rest is. Long lists show the first few and a button for the rest.
+function nowTile(a, refresh) {
+  const ids = a.ids || [];
+  return h('li.now.' + (a.tone === 'bad' ? 'bad' : 'warn'),
+    h('span.now-ico', { 'aria-hidden': 'true' }, icon(a.tone === 'bad' ? 'circle-alert' : 'triangle-alert')),
+    h('div.now-text', { title: [a.text, a.hint].filter(Boolean).join(' ') },
+      h('strong', a.text, a.count > 1 ? ` (${a.count} times)` : null), a.hint ? h('span', a.hint) : null),
+    a.link ? buttonLink(a.link, 'Open', '') : null,
+    ids.length ? h('button.now-x', { type: 'button', 'aria-label': `Dismiss: ${a.text}`, title: ids.length > 1 ? 'Dismiss all' : 'Dismiss', onclick: action(() => dismissAll(ids, refresh)) }, icon('x')) : null);
+}
+
+function nowStrip(d, live, refresh) {
+  const groups = groupAttention(d.attention || []).sort((a, b) => (b.tone === 'bad') - (a.tone === 'bad'));
+  const calm = h('li.now.ok', h('span.now-ico', { 'aria-hidden': 'true' }, icon('circle-check')),
+    h('div.now-text', h('strong', groups.length ? 'Nothing else needs a look' : 'Everything looks fine'), live));
+  const tiles = h('ul.nows', { 'aria-label': 'How your NAS is doing' }, groups.slice(0, ATT_SHOWN).map((a) => nowTile(a, refresh)));
   const rest = groups.slice(ATT_SHOWN);
-  const more = rest.length ? h('button.link.home-att-more', { type: 'button', 'aria-expanded': 'false', onclick: () => { attOpen = !attOpen; paint(); } }) : null;
+  if (!rest.length) { tiles.append(calm); return h('section.home-now', tiles); }
+  const more = h('button.link.home-att-more', { type: 'button', onclick: () => { attOpen = !attOpen; paint(); } });
   const paint = () => {
-    if (!more) return;
-    rows.querySelectorAll('.home-att-extra').forEach((li) => li.remove());
-    if (attOpen) rest.forEach((a) => { const li = attentionRow(a, refresh); li.classList.add('home-att-extra'); rows.append(li); });
+    tiles.querySelectorAll('.now-extra').forEach((li) => li.remove());
+    if (attOpen) rest.forEach((a) => { const li = nowTile(a, refresh); li.classList.add('now-extra'); tiles.append(li); });
     more.setAttribute('aria-expanded', String(attOpen));
     more.textContent = attOpen ? 'Show fewer' : `Show ${rest.length} more`;
   };
   paint();
-  const bad = groups.some((g) => g.tone === 'bad');
-  const c = card({ title: groups.length === 1 ? 'One thing needs a look' : `${groups.length} things need a look`,
-    sub: 'Each one says what to do about it.', cls: 'home-attention' + (bad ? ' bad' : ' warn'), label: 'Things that need a look',
-    actions: [link('/activity/problems', 'All problems')], foot: more ? [more] : null }, rows);
-  if (more) c.querySelector('.card-foot').classList.add('start');
-  return c;
+  return h('section.home-now', tiles, h('div.home-now-more', more, link('/activity/problems', 'All problems')));
 }
 
 function notesCard(notes, refresh) {
@@ -335,46 +321,41 @@ function notesCard(notes, refresh) {
 
 // ---- storage ----
 
-function storageCard(d) {
+function storagePart(d) {
   const pools = d.pools || [];
-  const actions = [link('/storage', 'Manage')];
-  const disks = d.disks;
-  let diskLine = null;
-  if (disks) {
-    // Warm disks are listed with the problems; here a calm summary.
-    const warm = disks.warm && disks.warm.length && disks.max_temp !== null && disks.max_temp !== undefined;
-    const tone = healthTone[disks.level];
-    diskLine = [
-      h('span.home-foot-text', icon('hard-drive'),
-        h('span', warm ? `${plural(disks.count, 'disk', 'disks')}. The warmest, ${disks.warmest}, is at ${Math.round(disks.max_temp)} °C.` : disks.text)),
-      tone && tone !== 'ok' ? badge(tone, tone === 'bad' ? 'Too hot' : 'Warm') : null,
-      link('/storage/disks', 'Disks'),
-    ];
-  }
+  const head = sectionHead('Storage', link('/storage', 'All storage'));
   if (!pools.length) {
-    const body = ui.empty({ icon: 'database', title: d.setup_needed ? 'No storage pool yet' : 'Pools could not be read' },
-      d.setup_needed ? 'A pool joins your disks so you can keep files, apps and backups on them. It takes a couple of minutes.'
-        : 'Storage details could not be read just now. They will show here when TrueNAS answers.',
-      d.setup_needed ? buttonLink('/setup', 'Set up storage', 'primary') : null);
-    return card({ title: 'Storage', sub: d.setup_needed ? 'No pool yet' : 'Pools could not be read', actions, cls: 'home-storage', foot: diskLine }, body);
+    return h('section.home-part', { 'aria-label': 'Storage' }, head, card({}, ui.empty({ icon: 'server', title: d.setup_needed ? 'No storage yet' : 'Storage could not be read' },
+      d.setup_needed ? 'Join your disks into one place for files, apps and backups. OpenHex picks the safest way for the disks you have.'
+        : 'It will show here when TrueNAS answers.',
+      d.setup_needed ? buttonLink('/setup', 'Set up storage', 'primary') : null)));
   }
-  const size = pools.reduce((s, p) => s + (p.size || 0), 0);
-  const free = pools.reduce((s, p) => s + (p.free || 0), 0);
-  const used = pools.reduce((s, p) => s + (p.used || 0), 0);
-  const top = h('div.home-storage-top',
-    stat({ label: 'Free space', value: bytes(free).replace(/ (\S+)$/, ''), unit: `${bytes(free).split(' ').pop()} free`,
-      sub: pools.length === 1 ? `of ${bytes(size)} in ${pools[0].name}` : `of ${bytes(size)} across ${pools.length} pools` }),
-    h('span.home-storage-pct', `${percent(used, size)}% used`));
-  const poolRows = pools.map((p) => h('li.home-pool',
-    h('div.home-pool-top',
-      link(`/storage/pools/${encodeURIComponent(p.name)}`, p.name),
-      badge(healthTone[p.health && p.health.level] || 'neutral', (p.health && p.health.title) || p.status || 'Unknown')),
-    ui.meterRow(p.used, p.size, { label: h('span', h('strong', bytes(p.used)), ` of ${bytes(p.size)} used`), right: h('span', `${bytes(p.free)} free`) })));
-  const sub = [plural(pools.length, 'pool', 'pools'), disks ? plural(disks.count, 'disk', 'disks') : null].filter(Boolean).join(', ');
-  return card({ title: 'Storage', sub, actions, cls: 'home-storage', foot: diskLine }, top, list(poolRows, { cls: 'home-pools' }));
+  const tone = (p) => healthTone[p.health && p.health.level] || 'neutral';
+  const only = pools.length === 1;
+  return h('section.home-part', { 'aria-label': 'Storage' }, head, h('div.home-pools' + (only ? '.one' : ''), pools.slice(0, 4).map((p) => {
+    const a = link(`/storage/pools/${encodeURIComponent(p.name)}`,
+      boxArt(only ? 72 : 48, 4, tone(p) === 'bad' ? 'bad' : 'ok'),
+      h('span.home-pool-text', h('strong', `${bytes(p.free)} free`), h('span', `of ${bytes(p.size)} on ${p.name}`),
+        h('span.home-pool-health.' + tone(p), (p.health && p.health.title) || p.status || 'Unknown')),
+      ring((p.used / p.size) * 100, { size: only ? 84 : 58, label: `${bytes(p.used)} used` }));
+    a.className = 'tile home-pool';
+    return a;
+  })), pools.length > 4 ? link('/storage', `And ${pools.length - 4} more`) : null);
 }
 
-// ---- system: processor and memory over the last hour ----
+function foldersPart(shares, d) {
+  if (!shares || (!(shares.shares || []).length && !(d.pools || []).length)) return null;
+  const all = (shares.shares || []).slice().sort((a, b) => (b.used || 0) - (a.used || 0));
+  return h('section.home-part', { 'aria-label': 'Folders' },
+    sectionHead('Folders', link('/shares', all.length > FOLDERS_SHOWN ? `All ${all.length} folders` : 'All folders')),
+    all.length ? h('div.home-folders', all.slice(0, FOLDERS_SHOWN).map((f) => {
+      const a = link(folderPath(f.name), folderArt(32, { locked: f.locked }), h('strong', f.name), h('span', f.locked ? 'Locked' : bytes(f.used)));
+      a.className = 'tile home-folder';
+      return a;
+    })) : card({}, ui.empty({ icon: 'folder-plus', title: 'No shared folders yet' }, 'Make one that everyone at home can open, like Family or Photos.', buttonLink('/shares', 'Make a folder'))));
+}
+
+// ---- the last hour: processor and memory ----
 
 // A small line chart over the last hour with a scale and time labels. The SVG
 // stretches to its box; labels are HTML so they never stretch.
@@ -433,7 +414,7 @@ function quarterHours(end) {
   return out;
 }
 
-function systemCard(stats, history) {
+function systemPart(stats, history, live) {
   const hist = { cpu: [], mem: [] };
   let memTotal = (stats && stats.mem_total) || (history && history.mem_total) || 0;
   if (history && history.source === 'live') {
@@ -453,13 +434,13 @@ function systemCard(stats, history) {
 
   // One half: a stat (label, value, a note) over its chart, its scale and time labels.
   const half = (name, chartLabel) => {
-    const value = h('span.stat-value', '–');
-    const note = h('span.stat-sub', '');
+    const value = h('span.home-sys-value', '–');
+    const note = h('span.home-sys-note', '');
     const top = h('span.home-chart-top', '');
     const c = chart(chartLabel);
     const axis = h('div.home-chart-axis', { 'aria-hidden': 'true' });
-    const el = h('div.home-sys-half',
-      h('div.stat', h('span.stat-label', name), value, note),
+    const el = h('div.tile.home-sys-half',
+      h('div.home-sys-top', h('strong', name), h('span.home-sys-num', value, note)),
       h('div.home-chart-box', top, c.el, axis));
     return { el, value, note, top, c, axis };
   };
@@ -481,11 +462,11 @@ function systemCard(stats, history) {
     cpu.value.textContent = c === null ? '–' : `${Math.round(c)}%`;
     mem.value.replaceChildren(m === null ? '–' : bytes(m));
     if (when) {
-      cpu.note.textContent = `At ${clock(when)}`;
-      mem.note.textContent = `At ${clock(when)}`;
+      cpu.note.textContent = `at ${clock(when)}`;
+      mem.note.textContent = `at ${clock(when)}`;
     } else {
-      cpu.note.textContent = hist.cpu.length ? `Peak ${Math.round(peak(hist.cpu))}% in the last hour` : 'In use now';
-      mem.note.textContent = memTotal ? `In use of ${bytes(memTotal)}; spare memory is cache` : 'In use now';
+      cpu.note.textContent = 'now';
+      mem.note.textContent = memTotal ? `of ${bytes(memTotal)}` : 'now';
     }
   };
 
@@ -499,6 +480,7 @@ function systemCard(stats, history) {
     mem.top.textContent = bytes(memTop);
     paintAxis();
     if (pointing === null) fill(now.cpu, now.mem);
+    live.textContent = [now.cpu === null ? null : `Processor ${Math.round(now.cpu)}%`, now.mem === null || !memTotal ? null : `memory ${Math.round((now.mem / memTotal) * 100)}%`].filter(Boolean).join(', ');
     netIn.textContent = rate(now.netIn);
     netOut.textContent = rate(now.netOut);
   };
@@ -540,69 +522,21 @@ function systemCard(stats, history) {
     render();
   };
   update(stats);
-  const el = card({ title: 'System', sub: 'The last hour. Point at a chart to read an earlier time.', cls: 'home-system',
-    actions: [link('/system/about', 'Details')],
-    foot: [h('span.home-foot-text', icon('network'), h('span', 'Network')),
-      h('span.home-net', h('span.home-net-key.in', { 'aria-hidden': 'true' }), netIn, h('span.home-net-dir', 'in')),
-      h('span.home-net', h('span.home-net-key.out', { 'aria-hidden': 'true' }), netOut, h('span.home-net-dir', 'out')),
-      source] }, body);
-  el.querySelector('.card-foot').classList.add('start');
+  const el = h('section.home-part', { 'aria-label': 'The last hour' },
+    h('div.section-head', h('h2', 'The last hour'),
+      h('span.home-net', netIn, h('span.home-net-dir', 'in'), netOut, h('span.home-net-dir', 'out over the network'))),
+    body, source);
   return { el, update };
 }
 
-// ---- apps: a launcher ----
+// ---- apps: the shelf ----
 
-// The app's own web page, when it is running and has one.
-function portalOf(app) {
-  if (!app || app.state !== 'RUNNING') return null;
-  const p = (app.portals || []).find((x) => x && /^https?:\/\//.test(x.url || ''));
-  return p ? p.url : null;
-}
-
-function appTile(it, app) {
-  const title = (it.title || (app && app.title) || it.name);
-  const page = it.link || `/apps/installed/${encodeURIComponent(it.name)}`;
-  const url = portalOf(app);
-  const running = it.tone === 'ok' || (app && app.state === 'RUNNING');
-  const pic = appIcon(it.catalog_app || (app && app.catalog_app) || it.name, title, { size: 'lg' });
-  const kids = [pic, h('span.home-app-name', title),
-    running ? null : h('span.home-app-state', badge(it.tone || 'neutral', it.text || 'Unknown'))];
-  let tile;
-  if (url) tile = h('a.home-app', { href: url, target: '_blank', rel: 'noopener noreferrer', title: `Open ${title}` }, kids);
-  else { tile = link(page, kids); tile.className = 'home-app'; tile.title = `${title}: app page`; }
-  const more = h('button.home-app-more.ghost.icon-btn.small', { type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': `More for ${title}`, 'data-tip': 'More' },
-    icon('ellipsis'));
-  more.addEventListener('click', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    openMenu(more, [
-      url ? { label: `Open ${title}`, icon: 'external-link', href: url, external: true } : null,
-      { label: 'App page', icon: 'layout-grid', href: page },
-    ]);
-  });
-  return h('li.home-app-cell', tile, more);
-}
-
-function appsCard(d, appsList) {
-  const items = ((d.apps && d.apps.items) || []).filter((i) => i.kind !== 'vm');
-  const byName = new Map(((appsList && appsList.apps) || []).map((a) => [a.name, a]));
-  const c = d.apps;
-  const sub = !c ? 'Apps could not be read just now' : !c.total ? 'Nothing installed yet'
-    : c.total === 1 ? (c.running ? '1 app, running' : '1 app, not running') : `${c.running} of ${c.total} running`;
-  const actions = [link('/apps', 'Manage'), link('/apps/catalog', 'Browse apps')];
-  if (!items.length) {
-    return card({ title: 'Apps', sub, actions: [link('/apps/catalog', 'Browse apps')], cls: 'home-apps' },
-      ui.empty({ icon: 'layout-grid', title: 'No apps yet' }, 'Apps add a media server, a photo library and more to your NAS.',
-        buttonLink('/apps/catalog', 'Browse apps')));
-  }
-  // Problems first, then running, then the rest, by name within each.
-  const rank = { bad: 0, warn: 1, ok: 2, info: 2 };
-  const sorted = items.slice().sort((a, b) => (rank[a.tone] ?? 3) - (rank[b.tone] ?? 3)
-    || String(a.title || a.name).localeCompare(String(b.title || b.name)));
-  const rest = sorted.length - APPS_SHOWN;
-  return card({ title: 'Apps', sub, actions, cls: 'home-apps',
-    foot: rest > 0 ? [h('span.grow', `And ${plural(rest, 'more app', 'more apps')}.`), buttonLink('/apps', 'See all apps')] : null },
-  h('ul.home-launcher', sorted.slice(0, APPS_SHOWN).map((it) => appTile(it, byName.get(it.name)))));
+function appsPart(data, d, refresh) {
+  const apps = (data && data.apps) || [];
+  const head = sectionHead('Apps', link('/apps', 'All apps'));
+  if (!data) return h('section.home-part', head, card({}, h('p.muted', 'Apps could not be read just now.')));
+  if (!apps.length && !(d.pools || []).length) return null; // storage comes first
+  return h('section.home-part.home-apps', { 'aria-label': 'Apps' }, head, shelf(apps, refresh));
 }
 
 // ---- virtual machines and battery backup ----

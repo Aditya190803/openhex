@@ -2,8 +2,8 @@
    tables, lists, badges, buttons and menus come from the kit (css/app.css). */
 
 .vm-detail { color: var(--text-2); }
-code.vm-path { font-family: var(--mono); font-size: 13px; background: none; padding: 0; color: var(--text); overflow-wrap: anywhere; }
-.vm-mono { font-family: var(--mono); font-size: 12px; line-height: 16px; color: var(--muted); }
+code.vm-path { font-family: var(--mono); font-size: 14px; background: none; padding: 0; color: var(--text); overflow-wrap: anywhere; }
+.vm-mono { font-family: var(--mono); font-size: 13px; line-height: 18px; color: var(--muted); }
 .vm-meta { font-variant-numeric: tabular-nums; }
 
 /* ---------- list: the table ---------- */
@@ -12,7 +12,7 @@ code.vm-path { font-family: var(--mono); font-size: 13px; background: none; padd
 .vm-name { display: grid; gap: 1px; min-width: 0; }
 .vm-name > a, .vm-name-text { font-weight: 500; color: var(--text); justify-self: start; overflow-wrap: anywhere; }
 .vm-name > a:hover { color: var(--accent); text-decoration: none; }
-.vm-sub { font-size: 13px; line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
+.vm-sub { font-size: 14px; line-height: 20px; color: var(--muted); overflow-wrap: anywhere; }
 .vm-table td { height: 60px; }
 .vm-table .vm-col-size { width: 7.5rem; white-space: nowrap; color: var(--text-2); }
 .vm-table .vm-col-state { width: 9rem; }
@@ -40,16 +40,16 @@ code.vm-path { font-family: var(--mono); font-size: 13px; background: none; padd
 }
 .vm-screen.on { background: #0f1f1e; color: #b6dcd8; }
 .vm-screen-ico .ico { width: 24px; height: 24px; }
-.vm-screen-state { font-size: 13px; line-height: 18px; font-weight: 500; }
+.vm-screen-state { font-size: 14px; line-height: 20px; font-weight: 500; }
 .vm-screen > .button, .vm-screen > button { margin-top: 4px; }
 .vm-screen > button:not(.primary) { background: #23262c; border-color: #383b42; color: #ededf0; box-shadow: none; }
-.vm-card-note { margin: 0; font-size: 13px; line-height: 18px; color: var(--muted); }
+.vm-card-note { margin: 0; font-size: 14px; line-height: 20px; color: var(--muted); }
 
 /* deleting: a row in its own card */
 .vm-danger { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; }
 .vm-danger-text { flex: 1 1 20rem; min-width: 0; }
 .vm-danger-text h2 { margin: 0; color: var(--bad); }
-.vm-danger-text p { margin: 2px 0 0; color: var(--muted); font-size: 13px; line-height: 18px; }
+.vm-danger-text p { margin: 2px 0 0; color: var(--muted); font-size: 14px; line-height: 20px; }
 .danger-zone button.vm-delete { border-color: var(--bad-line); }
 
 /* ---------- dialogs ---------- */
@@ -59,10 +59,10 @@ label.choice.vm-opt { display: flex; gap: 12px; align-items: flex-start; margin:
 label.choice.vm-opt input { margin: 2px 0 0; }
 .vm-opt-text { display: grid; gap: 2px; min-width: 0; }
 .vm-opt-text strong { font-weight: 500; color: var(--text); }
-.vm-opt-text .hint { font-size: 13px; line-height: 18px; }
+.vm-opt-text .hint { font-size: 14px; line-height: 20px; }
 .modal-body > .choice.vm-opt + .choice.vm-opt { margin-top: 8px; }
 .vm-pass { display: grid; gap: 8px; margin-top: 12px; }
-.vm-problem { font-size: 13px; line-height: 18px; color: var(--bad); }
+.vm-problem { font-size: 14px; line-height: 20px; color: var(--bad); }
 .vm-unavailable { cursor: not-allowed; background: var(--panel-2); }
 .vm-unavailable strong { color: var(--muted); }
 .vm-add-body > p { margin: 0 0 16px; }
@@ -75,7 +75,7 @@ label.choice.vm-opt input { margin: 2px 0 0; }
 .vm-picker-list { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; max-height: 340px; overflow-y: auto; }
 .vm-picker-list .list { --row-x: 14px; }
 .vm-picker-list .list-row { min-height: 52px; }
-.vm-picker-empty { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 18px; }
+.vm-picker-empty { margin: 12px 0 0; color: var(--muted); font-size: 14px; line-height: 20px; }
 .vm-manual { margin-top: 16px; }
 .vm-manual-body { padding-top: 10px; display: grid; gap: 6px; }
 
@@ -96,9 +96,9 @@ label.choice.vm-preset {
 .vm-preset-ico { grid-area: ico; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 9px; background: var(--hover); color: var(--muted); margin-bottom: 8px; transition: color var(--t), background var(--t); }
 .vm-preset-ico .ico { width: 20px; height: 20px; }
 .vm-preset:has(input:checked) .vm-preset-ico { background: var(--accent-soft); color: var(--accent); }
-.vm-preset-name { grid-area: name; font-size: 14px; line-height: 20px; font-weight: 600; }
-.vm-preset-help { grid-area: help; font-size: 13px; line-height: 18px; color: var(--text-2); }
-.vm-preset-spec { grid-area: spec; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.vm-preset-name { grid-area: name; font-size: 15px; line-height: 22px; font-weight: 600; }
+.vm-preset-help { grid-area: help; font-size: 14px; line-height: 20px; color: var(--text-2); }
+.vm-preset-spec { grid-area: spec; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 13px; line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* step 2: how to get an installer, then the picked file as a row */
 ol.vm-howto { margin: 0; padding-left: 20px; display: grid; gap: 4px; color: var(--text-2); }
@@ -108,12 +108,12 @@ ol.vm-howto li { padding-left: 4px; }
 /* steps 3 and 4: groups of fields */
 fieldset.vm-group { border: 0; border-radius: 0; padding: 0; margin: 0 0 20px; min-width: 0; }
 fieldset.vm-group + fieldset.vm-group { border-top: 1px solid var(--line); padding-top: 20px; }
-fieldset.vm-group > legend { float: left; width: 100%; padding: 0; margin: 0 0 12px; font-size: 14px; line-height: 20px; font-weight: 600; }
+fieldset.vm-group > legend { float: left; width: 100%; padding: 0; margin: 0 0 12px; font-size: 15px; line-height: 22px; font-weight: 600; }
 fieldset.vm-group > legend + * { clear: both; }
 .vm-group .vm-choices + .vm-fields { margin-top: 16px; }
 .vm-group .vm-fields .field { margin-bottom: 0; }
 .vm-advanced { margin-top: 12px; }
-.vm-advanced > summary { margin-bottom: 10px; font-size: 13px; }
+.vm-advanced > summary { margin-bottom: 10px; font-size: 14px; }
 
 /* the foot: Cancel, the problem if any, Back and Next */
 .vm-msg-slot { flex: 1; min-width: 0; display: flex; justify-content: flex-end; }
@@ -129,7 +129,7 @@ fieldset.vm-group > legend + * { clear: both; }
   .vm-preset-spec { margin-top: 4px; padding-top: 0; border-top: 0; }
   .vm-steps li:not(.current) { font-size: 0; gap: 0; padding: 0 2px; }
   .vm-step .list-sub { white-space: normal; overflow: visible; }
-  .vm-step > .card-foot { position: sticky; bottom: calc(var(--tabbar-h) + var(--safe-b)); z-index: 2; }
+  .vm-step > .card-foot { position: sticky; bottom: calc(var(--tabbar-h) + var(--safe-b)); z-index: 2; background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 16px 16px; }
   .vm-msg-slot { order: -1; flex-basis: 100%; justify-content: flex-start; }
   .vm-msg { text-align: left; }
 }
@@ -147,18 +147,18 @@ fieldset.vm-group > legend + * { clear: both; }
 fieldset.vm-group.vm-size-group { border-top: 1px solid var(--line); padding-top: 20px; margin-top: 4px; }
 .vm-size-summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .vm-size-summary-text { display: grid; gap: 2px; min-width: 0; }
-.vm-size-summary-text strong { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-.vm-size-summary-text span { font-size: 13px; line-height: 18px; color: var(--muted); }
+.vm-size-summary-text strong { font-size: 15px; line-height: 22px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.vm-size-summary-text span { font-size: 14px; line-height: 20px; color: var(--muted); }
 .vm-size-summary > button { flex: none; }
 
 .vm-size { display: grid; gap: 20px; }
-.vm-needs { margin: 0; font-size: 13px; line-height: 18px; color: var(--text-2); }
+.vm-needs { margin: 0; font-size: 14px; line-height: 20px; color: var(--text-2); }
 .vm-size-row { display: grid; gap: 8px; min-width: 0; }
 .vm-size-row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.vm-size-label { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--text); }
-.vm-size-value { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-.vm-size-hint, .vm-size-note { margin: 0; font-size: 12px; line-height: 16px; color: var(--muted); }
-.vm-size-note { font-size: 13px; line-height: 18px; }
+.vm-size-label { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text); }
+.vm-size-value { font-size: 15px; line-height: 22px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.vm-size-hint, .vm-size-note { margin: 0; font-size: 13px; line-height: 18px; color: var(--muted); }
+.vm-size-note { font-size: 14px; line-height: 20px; }
 .vm-size-hint.warn { color: var(--warn); }
 .segmented.vm-seg { display: flex; width: 100%; }
 .segmented.vm-seg > button { flex: 1 1 0; min-width: 0; padding: 0 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -166,7 +166,7 @@ fieldset.vm-group.vm-size-group { border-top: 1px solid var(--line); padding-top
 
 /* what the memory leaves for the NAS: a sentence, a stacked bar and its key */
 .vm-mem { display: grid; gap: 8px; }
-.vm-mem-text { margin: 0; font-size: 13px; line-height: 18px; color: var(--text-2); }
+.vm-mem-text { margin: 0; font-size: 14px; line-height: 20px; color: var(--text-2); }
 .vm-mem-bar { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; background: var(--hover); }
 :root[data-theme="dark"] .vm-mem-bar { background: var(--line); }
 .vm-mem-bar > span { flex: none; transition: width var(--t); }
@@ -174,7 +174,7 @@ fieldset.vm-group.vm-size-group { border-top: 1px solid var(--line); padding-top
 .vm-mem-others { background: var(--muted); }
 .vm-mem-mine { background: var(--accent); }
 .vm-mem-bar.tight .vm-mem-mine { background: var(--warn); }
-ul.vm-mem-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; font-size: 12px; line-height: 16px; color: var(--muted); }
+ul.vm-mem-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 18px; color: var(--muted); }
 .vm-mem-legend li { display: inline-flex; align-items: center; gap: 6px; }
 .vm-mem-legend li::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--hover); box-shadow: inset 0 0 0 1px var(--line-strong); }
 .vm-mem-legend li.mine::before { background: var(--accent); box-shadow: none; }
@@ -191,7 +191,7 @@ label.choice.vm-pool input { margin: 2px 0 0; }
 .vm-pool-text { display: grid; gap: 2px; min-width: 0; }
 .vm-pool-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
 .vm-pool-name strong { min-width: 0; font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
-.vm-pool-sub { font-size: 13px; line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.vm-pool-sub { font-size: 14px; line-height: 20px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 dialog.modal.vm-size-dialog { width: min(640px, calc(100vw - 32px)); }
 .vm-edit fieldset.vm-group > .vm-size-note:first-of-type { margin-bottom: 16px; }
@@ -201,9 +201,9 @@ dialog.modal.vm-size-dialog { width: min(640px, calc(100vw - 32px)); }
 
 @media (max-width: 640px) {
   .vm-size-summary { flex-wrap: wrap; }
-  .segmented.vm-seg > button { padding: 0 2px; font-size: 12px; }
+  .segmented.vm-seg > button { padding: 0 2px; font-size: 13px; }
   .vm-pools { grid-template-columns: minmax(0, 1fr); }
 }
-.vm-pool-one { margin: 0; font-size: 14px; line-height: 20px; color: var(--text); }
+.vm-pool-one { margin: 0; font-size: 15px; line-height: 22px; color: var(--text); }
 .vm-pool-one strong { font-weight: 500; }
-.vm-pool-one span { color: var(--muted); font-size: 13px; }
+.vm-pool-one span { color: var(--muted); font-size: 14px; }

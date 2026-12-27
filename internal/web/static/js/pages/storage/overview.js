@@ -1,20 +1,23 @@
-// /storage: every pool as a card, then the free disks and the boot drive.
+// /storage: every pool as a big tile, every drive as a small one, then what
+// takes the space. A pool opens in a panel at the side with what you can do;
+// "Everything about it" there leads to its full page.
 import {
-  h, mount, get, post, empty, link, toast, action, pageHead, bytes, card, list, listRow, iconButton, openMenu, badge,
+  h, mount, get, post, empty, link, toast, action, pageHead, bytes, card, list, listRow, iconButton, openMenu, sectionHead, modal, icon, stat,
 } from '../../ui.js';
 import {
-  healthPill, reasons, diskLabel, tempText, layoutBar, tone, capacity,
-  groupType, diskLink, canFailText, addUp, poolLine, stateWord, checkLine, nextCheckText,
+  healthPill, reasons, diskLabel, temp, tempTone, tone, capacity, addUp, checkLine, nextCheckText,
 } from './common.js';
-import { importDialog, scheduleDialog } from './dialogs.js';
+import { importDialog, scheduleDialog, growDialog } from './dialogs.js';
+import { boxArt, driveArt, folderArt, ring } from '../../shell/objects.js';
+import { folderPath } from '../shares/common.js';
 import { encryptionRoots, lockedNotice } from './encryption.js';
 
 const enc = encodeURIComponent;
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 export async function renderOverview(el, ctx) {
-  const [pools, disks, boot] = await Promise.all([
-    get('/api/storage/pools'), get('/api/storage/disks'), get('/api/storage/boot').catch(() => null)]);
+  const [pools, disks, boot, shares] = await Promise.all([
+    get('/api/storage/pools'), get('/api/storage/disks'), get('/api/storage/boot').catch(() => null), get('/api/shares').catch(() => null)]);
   const locked = (await encryptionRoots()).filter((r) => r.locked);
   const refresh = () => renderOverview(el, ctx);
   const unused = disks.filter((d) => d.unused);
@@ -27,10 +30,9 @@ export async function renderOverview(el, ctx) {
     title: 'Storage', help: 'storage',
     text: headText(pools, disks),
     actions: [
-      link('/storage/disks', h('span.button', 'All disks')),
       pools.length ? more : null,
       // One way to make a pool: here when there are pools, in the empty state when there are none.
-      pools.length && unused.length ? link('/setup', h('span.button.primary', 'New pool')) : null],
+      pools.length && unused.length ? link('/setup', h('span.button.primary', icon('plus'), 'New pool')) : null],
   });
 
   const body = locked.map((r) => lockedNotice(r, refresh));
@@ -41,9 +43,18 @@ export async function renderOverview(el, ctx) {
       unused.length ? link('/setup', h('span.button.primary', 'Set up storage')) : null,
       h('button', { type: 'button', onclick: action(() => importDialog(refresh)) }, 'Bring back a pool'))));
   }
-  for (const p of pools) body.push(poolCard(p, refresh));
-  const side = [pools.length && unused.length ? freeCard(unused) : null, boot ? bootCard(boot) : null].filter(Boolean);
-  if (side.length) body.push(h('div.grid.stretch.st-side' + (side.length === 1 ? '.st-one' : ''), side));
+  if (pools.length) body.push(h('div.st-pools', pools.map((p) => poolTile(p, refresh))));
+  if (disks.length) body.push(drivesPart(disks, boot));
+  const folders = ((shares && shares.shares) || []).filter((s) => s.used).sort((a, b) => b.used - a.used).slice(0, 8);
+  if (folders.length) {
+    body.push(h('section.st-part', { 'aria-label': 'What takes the space' }, sectionHead('What takes the space', link('/shares', 'All folders')),
+      h('div.st-folders', folders.map((f) => {
+        const a = link(folderPath(f.name), folderArt(44, { locked: f.locked }), h('span', h('strong', f.name), h('span', bytes(f.used))));
+        a.className = 'tile st-folder';
+        return a;
+      }))));
+  }
+  if (boot) body.push(bootPart(boot));
   mount(el, head, h('div.st-page', body));
 }
 
@@ -68,80 +79,101 @@ function headText(pools, disks) {
   return parts;
 }
 
-// The disk groups of a pool as a table: kind with its strip, which disks, how many can fail.
-function groupTable(p) {
-  const nameOf = (m) => {
-    if (!m.disk) return h('span.st-missing', 'missing disk');
-    const t = tone(m.verdict);
-    return h('span.st-member', diskLink(m.disk), t === 'warn' || t === 'bad' ? h('span.st-member-note.' + t, ` (${m.verdict.title.toLowerCase()})`) : null);
-  };
-  const names = (members) => members.flatMap((m, i) => (i ? [', ', nameOf(m)] : [nameOf(m)]));
-  const rows = p.groups.map((g) => h('tr',
-    h('td', h('span.st-group-type', h('span', groupType(g.type)), layoutBar(g.type, g.disks.length))),
-    h('td.st-group-disks', names(g.disks)),
-    h('td', g.status !== 'ONLINE' ? healthPill({ level: 'attention', title: stateWord(g.status) }) : badge('ok', 'Online')),
-    h('td.num', canFailText(g.can_fail, false))));
-  if (p.spares.length) {
-    rows.push(h('tr',
-      h('td', h('span.st-group-type', h('span', p.spares.length === 1 ? 'Spare' : 'Spares'), layoutBar('SPARE', 0, p.spares.length))),
-      h('td.st-group-disks', names(p.spares)),
-      h('td', badge('neutral', 'Standing by')),
-      h('td.num.muted', 'Takes over')));
-  }
-  return h('div.table-wrap', h('table.table.st-groups',
-    h('thead', h('tr', h('th', 'Disk group'), h('th', 'Disks'), h('th', 'Status'), h('th.num', 'Can fail'))),
-    h('tbody', rows)));
+// What TrueNAS itself starts from: one quiet line at the end of the page.
+function bootPart(b) {
+  const names = b.groups.flatMap((g) => g.disks).map((m) => m.disk).filter(Boolean);
+  const t = tone(b.health);
+  return card({ cls: 'st-boot', label: 'Boot drive' }, list([listRow({
+    media: driveArt(34, t === 'ok' ? 'ok' : 'hot'), title: ['Boot drive', names.length ? ` (${names.join(', ')})` : ''],
+    sub: `TrueNAS itself lives here, and it needs no care from you. ${bytes(b.used)} used of ${bytes(b.size)}.`,
+    side: healthPill(b.health), href: names.length === 1 ? `/storage/disks/${enc(names[0])}` : null })]),
+  t !== 'ok' ? reasons(b.health) : null);
 }
 
-export function poolCard(p, refresh) {
+// A pool as one big tile: the box, its name, how much room is left. The whole
+// tile opens the panel.
+function poolTile(p, refresh) {
+  const free = addUp([p.used, p.free], p.size)[1];
+  const t = tone(p.health);
   const running = p.scan && p.scan.running;
+  return h('button.tile.st-tile', { type: 'button', 'aria-haspopup': 'dialog', 'aria-label': `Pool ${p.name}`, onclick: () => poolPanel(p, refresh) },
+    boxArt(88, p.disk_count, t === 'bad' ? 'bad' : 'ok'),
+    h('span.st-tile-text',
+      h('span.st-tile-name', h('strong', p.name), t === 'ok' ? null : healthPill(p.health)),
+      h('span', `${bytes(free)} free of ${bytes(p.size)}. ${p.can_lose ? `If ${p.can_lose === 1 ? '1 disk fails' : `${p.can_lose} disks fail`}, nothing is lost.` : 'If a disk fails, its files are lost.'}`),
+      t !== 'ok' && p.health.reasons && p.health.reasons.length ? h('span.st-tile-why.' + t, p.health.reasons[0]) : null,
+      running ? h('span', checkLine(p)) : null),
+    ring((p.used / p.size) * 100, { size: 92, label: `${bytes(p.used)} used` }));
+}
+
+// The panel: room, protection, what the pool is made of, and the few things
+// people do with a pool.
+export function poolPanel(p, refresh) {
   const path = `/storage/pools/${enc(p.name)}`;
-  const checkNow = h('button.sm', { type: 'button', disabled: running, onclick: action(async () => {
-    await post(`/api/storage/pools/${enc(p.name)}/scrub`, { action: 'start' });
-    toast(`Integrity check of ${p.name} started. It can take a few hours.`);
-    refresh();
-  }) }, 'Check now');
-  const next = p.schedule && p.schedule.enabled ? `Next ${nextCheckText(p).replace(/\.$/, '')}.` : null;
-  const title = [link(path, p.name), healthPill(p.health)];
-  return card({
-    title, label: `Pool ${p.name}`, cls: 'st-pool', sub: poolLine(p),
-    actions: [link(path, h('span.button.sm', 'Details'))],
-    foot: [
-      h('span.grow.st-foot-text', h('span', checkLine(p)), next ? h('span.st-foot-next', next) : null),
-      h('button.sm.ghost', { type: 'button', onclick: () => scheduleDialog(p, refresh) }, 'Schedule'),
-      checkNow],
-  },
-  // A healthy pool's notes (such as "not checked yet") are already in the foot.
-  p.health.level !== 'good' ? reasons(p.health) : null,
-  capacity(p.used, p.free, p.size),
-  p.expanding !== null && p.expanding !== undefined ? h('p.st-note', `A disk group is being widened, ${Math.round(p.expanding)}% done.`) : null,
-  groupTable(p));
+  const free = addUp([p.used, p.free], p.size)[1];
+  const t = tone(p.health);
+  const act = (ic, label, fn) => h('button.st-panel-act', { type: 'button', onclick: fn }, icon(ic), h('span', label));
+  const next = p.schedule && p.schedule.enabled ? nextCheckText(p).replace(/\.$/, '') : '';
+  let d = null;
+  const then = (fn) => action(async () => { d.close(); await fn(); });
+  const all = link(path, h('span.button', 'Everything about it'));
+  all.addEventListener('click', () => d.close());
+  d = modal({ side: true, title: p.name, media: boxArt(52, p.disk_count, t === 'bad' ? 'bad' : 'ok'), sub: `${bytes(p.used)} used of ${bytes(p.size)}.${p.apps_pool ? ' Apps live here.' : ''}`,
+    body: h('div.st-panel',
+      t !== 'ok' ? reasons(p.health) : null,
+      h('div.st-panel-pair',
+        h('div.tile', stat({ label: 'Room left', value: bytes(free), sub: `${plural(p.disk_count, 'disk', 'disks')}` })),
+        h('div.tile', stat({ label: 'Protection', value: p.can_lose ? (p.can_lose === 1 ? '1 disk' : `${p.can_lose} disks`) : 'None', sub: p.can_lose ? 'can fail and nothing is lost' : 'Keep a backup of anything important' }))),
+      h('div.tile.st-panel-box', capacity(p.used, p.free, p.size),
+        p.expanding !== null && p.expanding !== undefined ? h('p.st-note', `It is being made bigger, ${Math.round(p.expanding)}% done.`) : null),
+      h('div.tile.st-panel-box',
+        h('h3', p.disk_count === 1 ? 'Its disk' : `Its ${p.disk_count} disks`),
+        h('ul.st-panel-disks', [...p.groups.flatMap((g) => g.disks), ...p.spares.map((m) => ({ ...m, spare: true }))].map((m) => diskRow(m, () => d.close())))),
+      h('p.st-panel-note', [checkLine(p), next ? ` The next check is ${next}.` : ''].join('')),
+      h('div.st-panel-acts',
+        act('shield-check', 'Check for errors', then(async () => {
+          await post(`/api/storage/pools/${enc(p.name)}/scrub`, { action: 'start' });
+          toast(`Checking ${p.name} for errors. It can take a few hours.`);
+          refresh();
+        })),
+        act('plus', 'Add space', then(() => growDialog(p, refresh))),
+        act('clock', 'Check schedule', then(() => scheduleDialog(p, refresh)))),
+      h('div.st-panel-all', all)) });
+  if (p.scan && p.scan.running) d.el.querySelector('.st-panel-act').disabled = true;
+  return d;
 }
 
-function freeCard(unused) {
-  return card({
-    title: 'Free disks', cls: 'st-free',
-    sub: `${plural(unused.length, 'disk is', 'disks are')} connected but not in a pool`,
-    foot: h('span.grow.st-foot-text', 'Use them for a new pool, or open a pool to add space or a spare.'),
-  }, list(unused.map((d) => listRow({
-    href: `/storage/disks/${enc(d.name)}`, media: 'hard-drive',
-    title: d.name, sub: [diskLabel(d), d.model].filter(Boolean).join(', '),
-    side: [d.temp ? tempText(d.temp, d.type) : null, healthPill(d.verdict)],
-  }))));
+// One disk of the pool, in the panel. A row leads to the disk's page.
+function diskRow(m, leave) {
+  if (!m.disk) return h('li', h('span.st-panel-disk', driveArt(32, 'bad'), h('span', h('strong', 'Missing disk'), 'Replace it soon')));
+  const v = tone(m.verdict);
+  const heat = tempTone(m.temp, m.type);
+  const a = link(`/storage/disks/${enc(m.disk)}`, driveArt(32, v === 'bad' ? 'bad' : v === 'warn' ? 'hot' : 'ok'),
+    h('span', h('strong', m.disk), [bytes(m.size), m.spare ? 'spare' : null, m.verdict && m.verdict.title.toLowerCase()].filter(Boolean).join(', ')),
+    m.temp ? h('span.st-drive-temp.' + heat, temp(m.temp)) : null, icon('chevron-right'));
+  a.className = 'st-panel-disk';
+  a.addEventListener('click', leave);
+  return h('li', a);
 }
 
-function bootCard(b) {
-  const disks = b.groups.flatMap((g) => g.disks).filter((m) => m.disk);
-  return card({
-    title: ['Boot drive', healthPill(b.health)], label: 'Boot drive', cls: 'st-boot',
-    sub: 'TrueNAS itself lives here. It needs no care from you.',
-    foot: h('span.grow.st-foot-text', checkLine(b)),
-  },
-  b.health.level !== 'good' ? reasons(b.health) : null,
-  capacity(b.used, b.free, b.size),
-  disks.length ? list(disks.map((m) => listRow({
-    href: `/storage/disks/${enc(m.disk)}`, media: 'hard-drive', title: m.disk,
-    sub: [m.size ? bytes(m.size) : null, m.model].filter(Boolean).join(', ') || 'Boot disk',
-    side: m.temp ? tempText(m.temp, m.type) : null,
-  }))) : null);
+// Every drive as a small tile: its picture, its name and how warm it is.
+const DRIVES_SHOWN = 21;
+function drivesPart(disks, boot) {
+  const bootNames = new Set(((boot && boot.groups) || []).flatMap((g) => g.disks).map((m) => m.disk).filter(Boolean));
+  const rank = (d) => (tone(d.verdict) === 'bad' ? 0 : tone(d.verdict) === 'warn' ? 1 : 2);
+  const many = disks.length > DRIVES_SHOWN;
+  const shown = (many ? disks.slice().sort((a, b) => rank(a) - rank(b)) : disks).slice(0, DRIVES_SHOWN);
+  return h('section.st-part', { 'aria-label': 'Disks' }, sectionHead('Disks', link('/storage/disks', many ? `All ${disks.length} disks` : 'All disks')),
+    h('div.st-drives', shown.map((d) => {
+      const v = tone(d.verdict);
+      const isBoot = d.boot || bootNames.has(d.name);
+      const heat = tempTone(d.temp, d.type);
+      const where = isBoot ? 'starts the NAS' : d.pool ? `in ${d.pool}` : 'not in use';
+      const a = link(`/storage/disks/${enc(d.name)}`,
+        driveArt(60, v === 'bad' && heat !== 'bad' ? 'bad' : v === 'warn' || v === 'bad' ? 'hot' : d.pool || isBoot ? 'ok' : 'free'),
+        h('strong', d.name), d.temp ? h('span.st-drive-temp.' + heat, temp(d.temp)) : h('span', bytes(d.size)), h('span', where));
+      a.className = 'tile st-drive';
+      a.title = [diskLabel(d), d.model, d.verdict && d.verdict.title].filter(Boolean).join(', ');
+      return a;
+    })));
 }

@@ -2,9 +2,11 @@
 // and from the person menu.
 import { h, modal, prefs } from '../ui.js';
 
-export const RELEASE = '0.2';
+export const RELEASE = '0.3';
 
 export const CHANGES = [
+  { title: 'A new look', text: 'Your apps come first, storage and folders sit right under them, and it all comes in light and dark.' },
+  { title: 'Take the suggestion', text: 'Setting up storage and installing apps now start from a good choice OpenHex already made for you.' },
   { title: 'Search everything', text: 'Press Ctrl K (⌘K on a Mac) to go to any page, setting, pool, disk, folder, person, app or virtual machine.' },
   { title: 'Tasks run in the background', text: 'Long jobs show their progress in a small Tasks panel, so you can keep working while they finish.' },
   { title: 'Pages stay up to date', text: 'Home, Storage, Apps and the other main pages refresh by themselves while you look at them.' },

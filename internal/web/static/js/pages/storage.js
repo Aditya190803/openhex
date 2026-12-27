@@ -11,7 +11,7 @@ import { renderDisks, renderDisk } from './storage/disks.js';
 export default {
   path: '/storage',
   title: 'Storage',
-  icon: 'hard-drive',
+  icon: 'server',
   nav: true,
   async render(el, ctx) {
     const [section, name] = ctx.parts || [];
