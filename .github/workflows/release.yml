@@ -18,9 +18,13 @@ name: Release
 #                                              the host-install scripts of
 #                                              this same release
 #   docker-compose.yml, truenas-custom-app.yaml
-#   openhex-<truenas>.iso.part1, .part2, .iso.sha256
-#                                              the installer ISO, in two parts
-#                                              (GitHub's limit is 2 GiB a file)
+#   openhex-<truenas>.iso.sha256               the installer ISO's checksum
+# The ISO itself goes to SourceForge as one file (GitHub's limit is 2 GiB a
+# file). That needs three repository secrets, checked before anything is built:
+#   SOURCEFORGE_USER       the SourceForge user name
+#   SOURCEFORGE_SSH_KEY    a private key whose public half is on that account
+#   SOURCEFORGE_KNOWN_HOST the frs.sourceforge.net line of a known_hosts file
+#                          whose fingerprint you compared with SourceForge's
 # Image: ghcr.io/<owner>/openhex:<version> and :latest (multi-arch).
 
 on:
@@ -61,9 +65,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+          SF_READY: ${{ secrets.SOURCEFORGE_USER != '' && secrets.SOURCEFORGE_SSH_KEY != '' && secrets.SOURCEFORGE_KNOWN_HOST != '' }}
         run: |
           [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::$TAG is not a version like v0.3.0"; exit 1; }
           if [ "$PUBLISH" = true ]; then
+            [ "$SF_READY" = true ] || { echo "::error::set the SOURCEFORGE_ secrets first (see the top of release.yml)"; exit 1; }
             if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
               [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::releases are made from main"; exit 1; }
               if git ls-remote --exit-code origin "refs/tags/$TAG" >/dev/null; then echo "::error::$TAG already exists"; exit 1; fi
@@ -131,7 +137,7 @@ jobs:
         with:
           name: openhex-installer-iso
           path: iso
-      - name: Split the ISO and write the notes
+      - name: Checksum the ISO and write the notes
         run: deploy/iso/release-files.sh "$TAG" iso dist > notes.md && cat notes.md
       - name: Build provenance
         if: needs.check.outputs.publish == 'true'
@@ -142,6 +148,20 @@ jobs:
             dist/openhex-linux-arm64
             dist/install.sh
             dist/openhex-start.sh
+      - name: Upload the ISO to SourceForge
+        if: needs.check.outputs.publish == 'true'
+        env:
+          SF_USER: ${{ secrets.SOURCEFORGE_USER }}
+          SF_KEY: ${{ secrets.SOURCEFORGE_SSH_KEY }}
+          SF_HOST: ${{ secrets.SOURCEFORGE_KNOWN_HOST }}
+        run: |
+          install -d -m 700 ~/.ssh
+          (umask 077 && printf '%s\n' "$SF_KEY" > ~/.ssh/id_sourceforge)
+          printf '%s\n' "$SF_HOST" >> ~/.ssh/known_hosts
+          printf 'Host frs.sourceforge.net\n  IdentityFile ~/.ssh/id_sourceforge\n  BatchMode yes\n' >> ~/.ssh/config
+          iso=$(find iso -name 'openhex-*.iso' -type f)
+          deploy/iso/upload-sourceforge.sh "$SF_USER" "$TAG" "$iso"
+          rm -f ~/.ssh/id_sourceforge
       # gh uploads everything to a draft first and publishes it at the end.
       - name: Publish the release
         if: needs.check.outputs.publish == 'true'
