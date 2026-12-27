@@ -72,7 +72,7 @@ footer{margin-top:clamp(84px,10vw,144px);border-top:1px solid var(--line);paddin
   <h1>The easy way to run TrueNAS</h1>
   <p class="lead">OpenHex is a simpler, more intuitive interface for TrueNAS. The best defaults are already picked, so there is nothing you have to tweak.</p>
   <div class="cta"><a class="btn p" href="#tour">Take the tour</a><a class="btn" href="https://github.com/Aditya190803/openhex">View on GitHub</a></div>
-  <p class="wip">Free and open source. Not released yet: testing on a real TrueNAS comes first.</p>
+  <p class="wip">Free and open source. Early release: not tested on real hardware yet, so don't use it with files you care about.</p>
 </div><div class="wall" aria-hidden="true"><div><span class=""><img src="img/apps/immich.svg" alt="" width="68" height="68"></span><span class="a5"><img src="img/apps/pihole.svg" alt="" width="68" height="68"></span><span class="a2"><img src="img/apps/bookstack.svg" alt="" width="68" height="68"></span><span class="a1"><img src="img/apps/frigate.svg" alt="" width="68" height="68"></span><span class="a6"><img src="img/apps/n8n.svg" alt="" width="68" height="68"></span></div><div><span class="dk"><img src="img/apps/jellyfin.svg" alt="" width="68" height="68"></span><span class="dk"><img src="img/apps/plex.svg" alt="" width="68" height="68"></span><span class="a5"><img src="img/apps/mealie.svg" alt="" width="68" height="68"></span><span class="a1"><img src="img/apps/photoprism.svg" alt="" width="68" height="68"></span><span class=""><img src="img/apps/ollama.svg" alt="" width="68" height="68"></span></div><div><span class="a1"><img src="img/apps/nextcloud.svg" alt="" width="68" height="68"></span><span class="a3"><img src="img/apps/paperless-ngx.svg" alt="" width="68" height="68"></span><span class="a3"><img src="img/apps/gitea.svg" alt="" width="68" height="68"></span><span class=""><img src="img/apps/vaultwarden.svg" alt="" width="68" height="68"></span><span class="a5"><img src="img/apps/grafana.svg" alt="" width="68" height="68"></span></div><div><span class="dk"><img src="img/apps/navidrome.svg" alt="" width="68" height="68"></span><span class="a1"><img src="img/apps/syncthing.svg" alt="" width="68" height="68"></span><span class="a4"><img src="img/apps/audiobookshelf.svg" alt="" width="68" height="68"></span><span class="a2"><img src="img/apps/adguard-home.svg" alt="" width="68" height="68"></span><span class="a1"><img src="img/apps/qbittorrent.svg" alt="" width="68" height="68"></span></div></div></header>
 
 <main>
@@ -101,9 +101,9 @@ footer{margin-top:clamp(84px,10vw,144px);border-top:1px solid var(--line);paddin
 
 <section><div class="w"><h2>Your files stay in your house</h2><div class="loc"><div><h3>No account</h3><p>You sign in with the TrueNAS account you already have. There is nothing to sign up for and nothing to pay.</p></div><div><h3>No cloud</h3><p>It talks only to your TrueNAS. The one outside request is an app's logo from TrueNAS's own catalog, for the few apps whose logo isn't built in.</p></div><div><h3>Safe by default</h3><p>HTTPS from the first start, two-step sign-in, and a clear warning before anything that can't be undone.</p></div></div></div></section>
 
-<section id="roadmap"><div class="w"><div class="hd" style="margin-bottom:0"><h2>Where it stands today</h2><p class="lead">Most of OpenHex is built and tested on a practice NAS. Next come real disks and the first release.</p></div><div id="progress"></div><div class="lanes" id="lanes"></div></div></section>
+<section id="roadmap"><div class="w"><div class="hd" style="margin-bottom:0"><h2>Where it stands today</h2><p class="lead">Most of OpenHex is built and tested on a practice NAS. An early release is out. Next come real disks.</p></div><div id="progress"></div><div class="lanes" id="lanes"></div></div></section>
 
-<section id="install"><div class="w"><h2>How installing will work</h2><ol class="steps"><li><b class="n">1</b><h3>Have TrueNAS</h3><p>Community Edition 25.10 or newer, on your own hardware.</p></li><li><b class="n">2</b><h3>Add OpenHex</h3><p>One command in TrueNAS's shell, or install it like any other app.</p></li><li><b class="n">3</b><h3>Open it</h3><p>Go to your NAS's address on port 8080 and sign in with your TrueNAS account.</p></li><li><b class="n">4</b><h3>Take the suggestions</h3><p>OpenHex sets up your storage, folders and first apps with you.</p></li></ol><p class="note"><b>Not yet.</b> The install files come with the first release. Until then OpenHex has only been tested on its practice NAS, so please don't use it on files you care about.</p></div></section>
+<section id="install"><div class="w"><h2>How to install it</h2><ol class="steps"><li><b class="n">1</b><h3>Have TrueNAS</h3><p>Community Edition 25.10 or newer, on your own hardware.</p></li><li><b class="n">2</b><h3>Add OpenHex</h3><p>One command in TrueNAS's shell, or add it as a custom app. The <a href="https://github.com/Aditya190803/openhex/blob/main/docs/install.md">install guide</a> has both.</p></li><li><b class="n">3</b><h3>Open it</h3><p>Go to your NAS's address on port 8080, or 30443 for the custom app, and sign in with your TrueNAS account.</p></li><li><b class="n">4</b><h3>Take the suggestions</h3><p>OpenHex sets up your storage, folders and first apps with you.</p></li></ol><p class="note"><b>This is an early release.</b> OpenHex can erase drives, and it hasn't been tested on real hardware yet. Try it on a spare machine, not on one with files you care about.</p></div></section>
 
 <section id="questions"><div class="w faq"><h2>Questions</h2><div id="qs"></div></div></section>
 </main>
@@ -159,10 +159,11 @@ footer{margin-top:clamp(84px,10vw,144px);border-top:1px solid var(--line);paddin
       ['Virtual machines', 'Sensible sizes, disk grow, a network bridge, the screen in the browser.'],
       ['Security', 'HTTPS by default, safer sessions, slowed-down password guessing, allowed IP list.'],
       ['One look everywhere', 'Every page, in light and dark, on a computer and a phone.'],
+      ['First public release', 'Install files for PCs and ARM boards, a container image and a TrueNAS app.'],
+      ['Installer ISO', 'TrueNAS and OpenHex from one USB stick. Installing erases the disk you pick.'],
     ] },
     { name: 'Being built', items: [
-      ['Testing on a real TrueNAS', 'So far OpenHex has run only against its practice NAS. Next: TrueNAS 25.10 on real disks.'],
-      ['First public release', 'Install files for PCs and ARM boards, a container image and a TrueNAS app. The build pipeline is ready.'],
+      ['Testing on real hardware', 'So far OpenHex has run on its practice NAS and in virtual machines. Next: TrueNAS 25.10 on real disks.'],
       ['Buddy backup with fewer rights', 'TrueNAS replication needs broad rights on the receiving NAS, so OpenHex asks you to trust the friend first.', 'Waiting on TrueNAS'],
     ] },
     { name: 'Next', items: [
@@ -175,7 +176,6 @@ footer{margin-top:clamp(84px,10vw,144px);border-top:1px solid var(--line);paddin
       ['Longer history', 'Weeks of charts, per disk and per app.'],
       ['VM copies and snapshots', 'Copy a virtual machine or take it back to an earlier state.'],
       ['Other languages', 'OpenHex is in English only for now.'],
-      ['Installer USB stick', 'TrueNAS and OpenHex from one USB stick.', 'On hold'],
     ] },
   ];
   const tint = ['var(--ok)', 'var(--fill)', 'var(--mut)'];
@@ -187,8 +187,8 @@ footer{margin-top:clamp(84px,10vw,144px);border-top:1px solid var(--line);paddin
     ['Is OpenHex free?', 'Yes. It is open source under the MIT licence, with no paid tier and no subscription.'],
     ['Does it replace TrueNAS?', 'No. OpenHex runs on top of TrueNAS and uses TrueNAS\'s own interface for programs. TrueNAS still does the storage work, and its own screens keep working side by side.'],
     ['Does it need the internet or an account?', 'No account, ever. OpenHex talks only to your own TrueNAS. The one outside request is an app\'s logo from TrueNAS\'s own catalog server, for the few apps whose logo isn\'t built in.'],
-    ['Which TrueNAS versions will it support?', 'TrueNAS Community Edition 25.10 and newer. OpenHex asks TrueNAS for a fixed version of its interface, so an upgrade doesn\'t break it without warning.'],
-    ['Is it safe to use on my NAS now?', 'Not yet. It has only been tested against a built-in practice NAS. Wait for the first public release, which comes after testing on real hardware.'],
+    ['Which TrueNAS versions does it support?', 'TrueNAS Community Edition 25.10 and newer. OpenHex asks TrueNAS for a fixed version of its interface, so an upgrade doesn\'t break it without warning.'],
+    ['Is it safe to use on my NAS now?', 'Not with files you care about. OpenHex is an early release that can erase drives, and it has only been tested on a built-in practice NAS and in virtual machines. Try it on a spare machine first.'],
     ['Who can sign in?', 'Anyone with a TrueNAS account on your NAS. Each person sees and does only what their TrueNAS permissions allow.'],
   ];
   document.getElementById('qs').innerHTML = qs.map(([q, a]) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('');
