@@ -1,8 +1,14 @@
 name: Release
 
-# On a pushed tag v*: test, build the binaries for linux/amd64 and arm64 with
-# checksums, build and push the container image to GHCR, record build
-# provenance, and publish a GitHub release with everything attached.
+# Test, build the installer ISO and boot it, build the binaries for linux/amd64
+# and arm64 with checksums, publish a GitHub release with everything attached,
+# then push the container image to GHCR. Nothing is published unless the tests
+# and the ISO's boot test pass.
+#
+# Start it from Actions > Release > Run workflow (it makes the tag), or push a
+# tag v*. Untick "publish" to try everything without publishing.
+#
+# What's new in a version goes in .github/release-notes/<tag>.md.
 #
 # Asset names (install.sh and the docs depend on them):
 #   openhex-linux-amd64, openhex-linux-arm64   the static binaries
@@ -12,9 +18,21 @@ name: Release
 #                                              the host-install scripts of
 #                                              this same release
 #   docker-compose.yml, truenas-custom-app.yaml
+#   openhex-<truenas>.iso.part1, .part2, .iso.sha256
+#                                              the installer ISO, in two parts
+#                                              (GitHub's limit is 2 GiB a file)
 # Image: ghcr.io/<owner>/openhex:<version> and :latest (multi-arch).
 
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, for example v0.3.0
+        required: true
+      publish:
+        description: Publish it (untick to only try the build)
+        type: boolean
+        default: true
   push:
     tags:
       - "v*"
@@ -23,12 +41,44 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
+env:
+  TAG: ${{ inputs.version || github.ref_name }}
+
 jobs:
+  check:
+    name: Check the version
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::$TAG is not a version like v0.3.0"; exit 1; }
+          if [ "$PUBLISH" = true ]; then
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+              [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::releases are made from main"; exit 1; }
+              if git ls-remote --exit-code origin "refs/tags/$TAG" >/dev/null; then echo "::error::$TAG already exists"; exit 1; fi
+            fi
+            if gh release view "$TAG" >/dev/null 2>&1; then echo "::error::$TAG is already released"; exit 1; fi
+          fi
+          {
+            echo "tag=$TAG"
+            echo "version=${TAG#v}"
+            echo "publish=$PUBLISH"
+          } >> "$GITHUB_OUTPUT"
+
   test:
     name: Tests
+    needs: check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -39,9 +89,16 @@ jobs:
       - run: go test -race ./...
       - run: bash deploy/host/test-host.sh
 
+  iso:
+    name: Installer ISO
+    needs: check
+    uses: ./.github/workflows/iso.yml
+    with:
+      openhex_version: ${{ needs.check.outputs.version }}
+
   binaries:
     name: Binaries and release
-    needs: test
+    needs: [check, test, iso]
     runs-on: ubuntu-latest
     permissions:
       contents: write      # create the release
@@ -54,12 +111,12 @@ jobs:
           go-version-file: go.mod
       - name: Build
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
           mkdir -p dist
           for arch in amd64 arm64; do
             CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath \
-              -ldflags "-s -w -X main.version=${VERSION#v}" -o "dist/openhex-linux-$arch" ./cmd/openhex
+              -ldflags "-s -w -X main.version=${VERSION}" -o "dist/openhex-linux-$arch" ./cmd/openhex
           done
           ./dist/openhex-linux-amd64 --version
           cp deploy/host/install.sh deploy/host/openhex-start.sh deploy/host/openhex.env deploy/host/uninstall.sh dist/
@@ -69,7 +126,15 @@ jobs:
           sha256sum openhex-linux-amd64 openhex-linux-arm64 install.sh openhex-start.sh openhex.env uninstall.sh \
             docker-compose.yml truenas-custom-app.yaml > SHA256SUMS
           cat SHA256SUMS
+      - name: Get the tested ISO
+        uses: actions/download-artifact@v4
+        with:
+          name: openhex-installer-iso
+          path: iso
+      - name: Split the ISO and write the notes
+        run: deploy/iso/release-files.sh "$TAG" iso dist > notes.md && cat notes.md
       - name: Build provenance
+        if: needs.check.outputs.publish == 'true'
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
@@ -77,18 +142,20 @@ jobs:
             dist/openhex-linux-arm64
             dist/install.sh
             dist/openhex-start.sh
+      # gh uploads everything to a draft first and publishes it at the end.
       - name: Publish the release
+        if: needs.check.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
           prerelease=
           case $TAG in *-*) prerelease=--prerelease ;; esac
-          gh release create "$TAG" dist/* --verify-tag --generate-notes --title "OpenHex $TAG" $prerelease
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --notes-file notes.md --generate-notes --title "OpenHex $TAG" $prerelease
 
   image:
     name: Container image
-    needs: test
+    needs: [check, binaries]
+    if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -112,9 +179,9 @@ jobs:
         with:
           images: ${{ steps.name.outputs.image }}
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+            type=semver,pattern={{version}},value=${{ env.TAG }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }}
+            type=raw,value=latest,enable=${{ !contains(env.TAG, '-') }}
       - uses: docker/build-push-action@v6
         id: push
         with:

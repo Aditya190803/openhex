@@ -227,7 +227,7 @@ Honestly, so you know what you are trying:
 | `install.sh`, `openhex-start.sh`, `uninstall.sh` | `deploy/host/test-host.sh` (in CI) runs them against stand-ins for TrueNAS's `midclt`, its web server settings and systemd: install, certificate (TrueNAS's, OpenHex's own, off), allowed addresses, reinstall, settings, checks, uninstall | No |
 | HTTPS, redirect, cookies | Go tests, and CI starts OpenHex with HTTPS and checks the certificate, the redirect and the cookie | n/a |
 | Container image | CI builds it and checks it starts and serves HTTPS | No |
-| Release (binaries, checksums, image) | `.github/workflows/release.yml`, run when a version tag is pushed | Not yet run |
-| Installer ISO | `patch-installer.py` applied to TrueNAS's installer source; `build-iso.sh` and `test-iso.sh` in the "Installer ISO" workflow (not yet run there) | TrueNAS 25.10.9 in a virtual machine (UEFI and legacy BIOS): install, first boot, sign-in, storage setup. Not yet on real hardware |
+| Release (binaries, checksums, image) | `.github/workflows/release.yml` runs the tests and boots the ISO before it publishes anything | n/a |
+| Installer ISO | `patch-installer.py` applied to TrueNAS's installer source; `build-iso.sh` and `test-iso.sh` in the "Installer ISO" workflow, on every release | TrueNAS 25.10.9 in a virtual machine (UEFI and legacy BIOS): install, first boot, sign-in, storage setup. Not yet on real hardware |
 
 If you try any of these on real hardware, please say how it went in an issue.
