@@ -196,10 +196,12 @@ and run `docker compose up -d --build` in `deploy/docker`.
 
 ## Appendix: an installer ISO
 
-If you want TrueNAS and OpenHex on a new box in one go, use the installer ISO
-linked from each [release](https://github.com/Aditya190803/openhex/releases),
-or build it yourself. (Up to v0.3.0 the ISO is in two parts, and the release
-says how to join them.) **Installing erases the disk you pick.**
+If you want TrueNAS and OpenHex on a new box in one go, use the installer ISO.
+It is one file, on
+[SourceForge](https://sourceforge.net/projects/openhex/files/), in the folder
+named after the version, and each
+[release](https://github.com/Aditya190803/openhex/releases) gives its SHA-256.
+You can also build it yourself. **Installing erases the disk you pick.**
 
 The ISO is **TrueNAS's own installer with OpenHex added**, and the TrueNAS
 system it installs is the official one, unchanged.
