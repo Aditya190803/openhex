@@ -1,11 +1,14 @@
-// /apps: where apps live, and every installed app with its state and address.
+// /apps: your apps on the shelf, popular ones to add, then every installed
+// app with its state and address, and where apps live.
 import { h, mount, get, post, put, followJob, toast, action, empty, link, bytes, pageHead, card, notice, badge,
-  iconButton, openMenu, list, listRow, modal } from '../../ui.js';
+  sectionHead, iconButton, openMenu, list, listRow, modal } from '../../ui.js';
 import { enc, statusPill, avatar, portalLink, portalAddress, pollWhile, isBusy, linkButton, appVerbs } from './common.js';
+import { shelf } from './shelf.js';
+import { popularRow } from './catalog.js';
 import { watchUsage, cpuText, memText } from './usage.js';
 
 export async function renderOverview(el, ctx) {
-  const data = await get('/api/apps');
+  const [data, popular] = await Promise.all([get('/api/apps'), popularRow().catch(() => null)]);
   const refresh = () => renderOverview(el, ctx);
   const d = data.docker;
 
@@ -19,7 +22,7 @@ export async function renderOverview(el, ctx) {
   const head = pageHead({
     title: 'Apps', help: 'apps',
     text: summary(apps, d),
-    actions: [linkButton('/apps/remote', 'Access from anywhere'), linkButton('/apps/catalog', 'Browse apps', 'primary')],
+    actions: [linkButton('/apps/remote', 'Access from anywhere'), linkButton('/apps/catalog', 'Find an app', 'primary')],
   });
 
   const body = [];
@@ -28,15 +31,17 @@ export async function renderOverview(el, ctx) {
   }
   const foot = h('span.grow', 'Need something that is not in the catalog? ',
     link('/apps/custom', 'Install a custom app'), ' from a Docker Compose file.');
+  const more = popular ? h('section.apps-block', { 'aria-label': 'Popular' }, sectionHead('Popular', link('/apps/catalog', 'All apps')), popular) : null;
   if (!apps.length) {
     body.push(card({ title: 'Installed apps', foot },
       empty({ icon: 'layout-grid', title: 'No apps yet' },
         'Pick an app from the catalog. OpenHex makes folders for it and fills in the settings, so most apps need only a click.',
         linkButton('/apps/catalog', 'See popular apps'))));
-    body.push(whereApps(d, data.pools, apps, refresh));
+    body.push(more, whereApps(d, data.pools, apps, refresh));
     return mount(el, h('div.apps-page', head, body));
   }
 
+  body.push(shelf(apps, refresh, { add: false }), more);
   const cells = new Map();
   const running = apps.filter((a) => a.state === 'RUNNING').length;
   const table = h('div.table-wrap', h('table.table.apps-table',
@@ -44,7 +49,7 @@ export async function renderOverview(el, ctx) {
       h('th', 'App'), h('th', 'Status'), h('th', 'Address'),
       h('th.num', 'CPU'), h('th.num', 'Memory'), h('th', h('span.sr-only', 'Actions')))),
     h('tbody', apps.map((a) => appRow(a, cells, refresh)))));
-  const box = card({ title: 'Installed apps', sub: `${apps.length} installed, ${running} running`, cls: 'apps-installed', foot }, table);
+  const box = card({ title: 'Look after your apps', sub: `${apps.length} installed, ${running} running`, cls: 'apps-installed', foot }, table);
   box.querySelector('.card-foot').classList.add('start');
   body.push(box);
   body.push(whereApps(d, data.pools, apps, refresh));

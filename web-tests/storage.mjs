@@ -79,7 +79,8 @@ async function confirm(word) {
 let el = await render('/setup');
 const boxes = el.querySelectorAll('input[name="disk"]');
 if (boxes.length !== 6 || [...boxes].some((b) => !b.checked)) fail(`wizard should preselect 6 free disks, got ${boxes.length}`);
-ok('step 1 lists and preselects the free disks');
+if (!button(el, 'Use this') || !el.textContent.includes('Use all 6 disks together')) fail('step 1 should offer the suggested setup');
+ok('step 1 suggests a setup, and lists and preselects the free disks');
 
 button(el, 'Next').click();
 await until(() => el.querySelector('input[name="layout"]'), 'layout step');
@@ -113,13 +114,17 @@ ok('pool created, apps pool set, done step points to Shared folders and Backups'
 
 // ---- storage pages ----
 el = await render('/storage');
-const card = el.querySelector('.st-pool');
-if (!card || !card.textContent.includes('tank') || !card.textContent.includes('Apps live here')) fail('storage page should show the new pool as the apps pool');
-if (card.querySelectorAll('.st-group-disks a').length !== 3) fail('pool card should show 3 disks');
-if (!el.textContent.includes('Free disks') || !el.textContent.includes('Boot drive')) fail('free disks and boot drive sections missing');
-button(card, 'Check now').click();
-await until(() => document.querySelector('#toasts') && document.querySelector('#toasts').textContent.includes('started'), 'check started toast');
-ok('storage page shows the pool, free disks and boot drive; Check now starts a check');
+const tile = el.querySelector('button.st-tile');
+if (!tile || !tile.textContent.includes('tank') || !tile.textContent.includes('nothing is lost')) fail('storage page should show the new pool and how safe it is');
+if (el.querySelectorAll('.st-drive').length !== 7 || !el.textContent.includes('not in use') || !el.textContent.includes('Boot drive')) fail('storage page should show every disk, the free ones and the boot drive');
+tile.click();
+const panel = await until(() => [...document.querySelectorAll('dialog.side')].find((d) => d.open), 'pool panel');
+if (!panel.textContent.includes('Apps live here')) fail('the panel should say apps live on this pool');
+if (panel.querySelectorAll('.st-panel-disks a').length !== 3) fail('the panel should list 3 disks');
+if (!panel.querySelector('a[href="/storage/pools/tank"]')) fail('the panel should lead to the full page');
+button(panel, 'Check for errors').click();
+await until(() => document.querySelector('#toasts') && document.querySelector('#toasts').textContent.includes('Checking tank for errors'), 'check started toast');
+ok('storage page shows the pool, its panel, the free disks and the boot drive; Check for errors starts a check');
 
 el = await render('/storage/pools/tank');
 for (const text of ['Disk groups', 'Integrity check', 'Danger zone', 'Delete pool']) {

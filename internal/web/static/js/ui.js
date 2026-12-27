@@ -252,9 +252,10 @@ export async function followJob(reply, title = 'Working…') {
 
 let dialogSeq = 0;
 // modal({title, body, actions:[{label, primary, danger, onclick}], closable}) -> {el, close}
-export function modal({ title, body, actions = [], closable = true, wide = false }) {
+// side: true slides it in from the right over the page (a pool, a drive); media and sub sit beside the title.
+export function modal({ title, body, actions = [], closable = true, wide = false, side = false, media = null, sub = null }) {
   const id = `dlg-title-${++dialogSeq}`;
-  const dialog = h('dialog.modal' + (wide ? '.wide' : ''), { 'aria-labelledby': id });
+  const dialog = h('dialog.modal' + (wide ? '.wide' : '') + (side ? '.side' : ''), { 'aria-labelledby': id });
   const close = () => { dialog.close(); dialog.remove(); };
   const buttons = actions.map((a) => h('button' + (a.primary ? '.primary' : '') + (a.danger ? '.danger' : ''),
     { type: 'button', onclick: async (e) => {
@@ -263,8 +264,11 @@ export function modal({ title, body, actions = [], closable = true, wide = false
       try { if ((await a.onclick(e)) !== false) close(); } catch (err) { toast(err.message, 'error'); }
       finally { e.target.disabled = false; }
     } }, a.label));
-  if (closable && !actions.some((a) => a.cancel)) buttons.unshift(h('button', { type: 'button', onclick: close }, actions.length ? 'Cancel' : 'Close'));
-  mount(dialog, h('h2', { id }, title), h('div.modal-body', body), buttons.length ? h('div.actions', buttons) : null);
+  if (closable && !side && !actions.some((a) => a.cancel)) buttons.unshift(h('button', { type: 'button', onclick: close }, actions.length ? 'Cancel' : 'Close'));
+  const x = side ? h('button.icon-btn.modal-x', { type: 'button', 'aria-label': 'Close', onclick: close }, icon('x')) : null;
+  const head = side ? h('div.modal-head', media, h('div.modal-head-text', h('h2', { id }, title), sub ? h('p', sub) : null), x) : h('h2', { id }, title);
+  if (side) dialog.addEventListener('click', (e) => { if (e.target === dialog) close(); });
+  mount(dialog, head, h('div.modal-body', body), buttons.length ? h('div.actions', buttons) : null);
   if (!closable) dialog.addEventListener('cancel', (e) => e.preventDefault());
   else dialog.addEventListener('close', () => dialog.remove());
   document.body.append(dialog);
@@ -273,10 +277,11 @@ export function modal({ title, body, actions = [], closable = true, wide = false
 }
 
 // confirmDialog({title, text, confirm:'Delete', danger:true, typeToConfirm:'Photos'}) -> Promise<boolean>
-export function confirmDialog({ title, text, confirm = 'OK', danger = false, typeToConfirm }) {
+// extra: nodes shown under the text, such as the list of drives that will be erased.
+export function confirmDialog({ title, text, extra = null, confirm = 'OK', danger = false, typeToConfirm }) {
   return new Promise((resolve) => {
     let input = null;
-    const body = [h('p', text)];
+    const body = [text ? h('p', text) : null, extra];
     if (typeToConfirm) {
       input = h('input', { type: 'text', autocomplete: 'off', 'aria-label': 'Type to confirm' });
       body.push(h('label', `Type ${typeToConfirm} to confirm`, input));

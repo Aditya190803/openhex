@@ -10,7 +10,7 @@ import { renderDetail } from './vms/detail.js';
 export default {
   path: '/vms',
   title: 'Virtual machines',
-  icon: 'monitor',
+  icon: 'laptop',
   nav: true,
   async render(el, ctx) {
     const [section, extra] = ctx.parts || [];

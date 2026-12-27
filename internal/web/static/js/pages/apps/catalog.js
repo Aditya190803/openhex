@@ -8,6 +8,7 @@ import { enc, avatar, outLink, catLabel, linkButton, catalogHref } from './commo
 import { fieldInput, readValues, applyShowIf, defaultsOf, withShowIf, sentence } from './form.js';
 import { limitControls, limitsText } from './limits.js';
 import { turnOnNvidia } from './edit.js';
+import { poster } from './shelf.js';
 
 const PAGE = 48;
 const POPULAR = 8;
@@ -99,6 +100,13 @@ export async function renderCatalog(el, ctx) {
   draw();
 }
 
+// The popular apps not installed yet, for the Apps page.
+export async function popularRow(n = 9) {
+  const [data, mine] = await Promise.all([get('/api/apps/catalog'), installedBy()]);
+  const apps = data.apps.filter((a) => a.popular && !mine.has(a.name) && !a.installed).sort((a, b) => a.popular - b.popular).slice(0, n);
+  return apps.length ? h('ul.apps-tiles.apps-popular', apps.map((a) => h('li', tile(a, mine)))) : null;
+}
+
 // A popular app as a larger card: 64px logo, name, one line, Install or Open.
 function featureCard(a, mine) {
   const got = mine.get(a.name);
@@ -108,7 +116,7 @@ function featureCard(a, mine) {
   btn.classList.add('sm');
   btn.setAttribute('aria-label', `${got ? 'Open' : 'Install'} ${a.title}`);
   return h('article.card.apps-feature',
-    avatar(a.name, a.title, 'big'),
+    poster(a.name, a.title, 'wide'),
     h('div.apps-feature-text',
       h('h3', name),
       h('p.apps-feature-desc', a.description)),
@@ -633,12 +641,17 @@ function sheet(dlg, id, data, close, onSettings) {
 
   const changeBtn = h('button.ghost', { type: 'button', onclick: settings }, 'Change settings');
   const installBtn = h('button.primary', { type: 'submit', disabled: noPool }, 'Install');
+  // The one thing worth asking stands first and large. What OpenHex decided
+  // by itself is under it, closed: it is there to change, not to read.
+  const bulkRow = bulkSel ? bulkSel.closest('.apps-choice') : null;
+  const question = bulkRow ? h('ul.apps-plan.apps-question', bulkRow) : null;
+  const rest = planList && planList.children.length ? h('details.apps-rest', h('summary', 'What OpenHex picked for you'), planList) : null;
   const ready = () => {
     mount(body,
       a.warning ? notice('warn', a.warning) : null,
       a.installed ? notice('info', `${a.title} is already installed. This adds a second copy called ${appName}.`) : null,
       noPool ? notice('warn', ['Apps need a storage pool to live on. ', link('/setup', 'Make a storage pool'), ' first.']) : null,
-      planList, folders, askBox, status);
+      question, askBox, folders, rest, status);
     mount(foot, changeBtn, h('span.grow'), installBtn);
     if (askBox) applyShowIf(askBox, askDefaults);
   };

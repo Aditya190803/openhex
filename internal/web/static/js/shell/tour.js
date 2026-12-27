@@ -4,8 +4,8 @@ import { h, prefs, go } from '../ui.js';
 import { RELEASE, showWhatsNew } from './whatsnew.js';
 
 const STEPS = [
-  { path: '/', title: 'Home', text: 'Home says whether everything is all right, what needs your attention, and how full your storage is.' },
-  { path: '/storage', title: 'Storage', text: 'Turn your disks into a pool, check their health, and add space when you need more.' },
+  { path: '/', title: 'Home', text: 'Your apps are here to open. On top is anything that needs a look, and under them your storage and folders.' },
+  { path: '/storage', title: 'Storage', text: 'See how much room is left and how every disk is doing. Press a pool for what you can do with it.' },
   { path: '/shares', title: 'Folders', text: 'Make shared folders and open them from Windows, a Mac or your phone, with access for the right people.' },
   { path: '/apps', title: 'Apps', text: 'Install a media server, a photo library and more from the catalog, and open them from here.' },
 ];

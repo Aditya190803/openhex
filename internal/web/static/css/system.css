@@ -19,10 +19,10 @@
 /* the side list: the shell's navigation look, one level down */
 .sys-side { position: sticky; top: 24px; display: grid; gap: 16px; padding-top: 2px; }
 .sys-side ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
-.sys-side-label { margin: 0 0 4px; padding: 0 10px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted); }
+.sys-side-label { margin: 0 0 4px; padding: 0 10px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--muted); }
 .sys-side a {
   display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: var(--r);
-  font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text-2); text-decoration: none;
+  font-size: 15px; line-height: 22px; font-weight: 500; color: var(--text-2); text-decoration: none;
   transition: background var(--t), color var(--t);
 }
 .sys-side a > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -50,13 +50,13 @@
 .sys-id-mark img { width: 32px; height: 32px; display: block; }
 .sys-id-name { flex: 1 1 14rem; min-width: 0; }
 .sys-id-name h2 { margin: 0; font-size: 18px; line-height: 26px; letter-spacing: -.01em; }
-.sys-id-name p { margin: 2px 0 0; font-size: 13px; line-height: 18px; color: var(--muted); }
+.sys-id-name p { margin: 2px 0 0; font-size: 14px; line-height: 20px; color: var(--muted); }
 .sys-id-actions { display: flex; gap: 8px; align-items: center; }
 .sys-id-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 24px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .sys-id-fact { display: grid; gap: 2px; min-width: 0; }
-.sys-id-label { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--muted); }
-.sys-id-value { font-size: 14px; line-height: 20px; color: var(--text); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sys-id-value.mono { font-size: 13px; }
+.sys-id-label { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--muted); }
+.sys-id-value { font-size: 15px; line-height: 22px; color: var(--text); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sys-id-value.mono { font-size: 14px; }
 @media (max-width: 640px) {
   .sys-id-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sys-id-actions { padding-left: 72px; }
@@ -72,12 +72,12 @@
 .sys-row:has(> .sys-row-control > .sys-toggle) { cursor: pointer; }
 .sys-row.wide { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .sys-row-text { display: grid; gap: 2px; min-width: 0; }
-.sys-row-label { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text); }
-.sys-row-help { display: block; font-size: 13px; line-height: 18px; color: var(--muted); max-width: 60ch; }
+.sys-row-label { font-size: 15px; line-height: 22px; font-weight: 500; color: var(--text); }
+.sys-row-help { display: block; font-size: 14px; line-height: 20px; color: var(--muted); max-width: 60ch; }
 .sys-row-control { display: flex; justify-content: flex-end; align-items: center; min-width: 0; }
 .sys-row-control > input:not([type="checkbox"]):not([type="radio"]), .sys-row-control > select { width: 100%; }
 .sys-row.wide > .sys-row-control { justify-content: stretch; display: block; }
-code.sys-preview { font-size: 12px; }
+code.sys-preview { font-size: 13px; }
 .sys-clock:empty, .sys-found:empty { display: none; }
 .sys-clock { color: var(--text-2); }
 @media (max-width: 640px) {
@@ -107,7 +107,7 @@ label.sys-switch-wrap { display: inline-flex; cursor: pointer; }
 /* ---------- lists ---------- */
 .sys-wrap .list-sub { white-space: normal; overflow: visible; }
 .sys-wrap .list-side, .sys-port .list-side { gap: 12px; }
-.sys-port-kind { margin-left: 8px; font-weight: 400; color: var(--muted); font-size: 13px; }
+.sys-port-kind { margin-left: 8px; font-weight: 400; color: var(--muted); font-size: 14px; }
 .sys-port .list-title { white-space: normal; }
 @media (max-width: 640px) {
   .list-row.sys-wrap, .sys-port { flex-wrap: wrap; }
@@ -127,10 +127,10 @@ label.sys-switch-wrap { display: inline-flex; cursor: pointer; }
 .sys-alert-title > a { color: var(--text); }
 .sys-alert-title > a:hover { color: var(--accent); text-decoration: none; }
 .sys-alert-sub { color: var(--text-2); }
-.sys-alert-meta { font-size: 12px; line-height: 16px; color: var(--muted); margin-top: 2px; }
-.sys-alert-details { margin-top: 6px; font-size: 13px; }
-.sys-alert-details > summary { font-size: 12px; color: var(--muted); }
-.sys-alert-details > p { margin: 6px 0 0; font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--text-2); overflow-wrap: anywhere; }
+.sys-alert-meta { font-size: 13px; line-height: 18px; color: var(--muted); margin-top: 2px; }
+.sys-alert-details { margin-top: 6px; font-size: 14px; }
+.sys-alert-details > summary { font-size: 13px; color: var(--muted); }
+.sys-alert-details > p { margin: 6px 0 0; font-family: var(--mono); font-size: 13px; line-height: 20px; color: var(--text-2); overflow-wrap: anywhere; }
 .sys-alert .list-side { align-self: center; }
 .sys-alerts .more-list > .list + button.more-toggle { margin: 0; width: 100%; justify-content: center; padding: 12px 20px; border-top: 1px solid var(--line); border-radius: 0; }
 
@@ -138,7 +138,7 @@ label.sys-switch-wrap { display: inline-flex; cursor: pointer; }
 .sys-state, .sys-status { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .sys-status { display: grid; gap: 6px; justify-items: start; }
 .sys-status-text { color: var(--text-2); }
-.sys-when { color: var(--muted); font-size: 13px; }
+.sys-when { color: var(--muted); font-size: 14px; }
 .sys-progress { display: flex; align-items: center; gap: 12px; }
 .sys-progress progress { max-width: 16rem; }
 .sys-update-result .loading { padding: 4px 0; }
@@ -152,7 +152,7 @@ ol.sys-steps strong { color: var(--text); font-weight: 500; }
 label.choice.sys-choice { display: flex; gap: 12px; align-items: flex-start; margin: 0; }
 .sys-choice input[type="radio"] { margin: 2px 0 0; }
 .sys-choice-text { display: grid; gap: 2px; min-width: 0; }
-.sys-choice-text .hint { font-size: 13px; line-height: 18px; }
+.sys-choice-text .hint { font-size: 14px; line-height: 20px; }
 .sys-choice-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 500; }
 input.sys-minutes { width: 64px; height: 28px; padding: 0 8px; text-align: center; }
 

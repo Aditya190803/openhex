@@ -5,6 +5,7 @@
 import { h, mount, get, post, empty, link, go, action, toast, bytes, icon, pageHead, card, list, notice } from '../../ui.js';
 import { whoShort, shareStatus, extrasText, folderPath, names, spaceCell, plainRow } from './common.js';
 import { createDialog } from './dialogs.js';
+import { folderArt } from '../../shell/objects.js';
 import { advancedSection } from './advanced.js';
 import { encryptedFolderDialog } from './encryption.js';
 import { unlockDialog } from '../storage/encryption.js';
@@ -62,7 +63,7 @@ export async function renderList(el, ctx) {
   if (data.unshared.length) {
     body.push(card({ title: 'Not shared', sub: 'These folders are on your pools, but no computer can open them. Share one again to use it.', cls: 'sh-unshared' },
       list(data.unshared.map((f) => plainRow({
-        media: h('span.tone-tile', icon('folder')),
+        media: folderArt(32),
         title: f.name,
         sub: `${bytes(f.used)} on pool ${f.pool}`,
         side: h('button.sm', { type: 'button', 'aria-label': `Share ${f.name}`, onclick: action(() => createDialog(data, refresh, f)) }, 'Share'),
@@ -94,7 +95,7 @@ function shareRow(s, pool, refresh) {
   },
   h('td.sh-share-name',
     h('div.cell-media',
-      h('span.tone-tile', icon(s.locked ? 'folder-lock' : 'folder')),
+      folderArt(34, { locked: s.locked }),
       h('div.sh-cell-text', name, extra ? h('span.sh-cell-sub', { title: extra }, extra) : null))),
   h('td.sh-share-space', spaceCell(s, pool)),
   h('td.sh-share-who', h('span.sh-who', { title: full }, who)),

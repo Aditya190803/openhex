@@ -1,6 +1,7 @@
 # OpenHex
 
-**A friendly, fully local web interface for TrueNAS.** Open source, free, and
+**The easy way to run TrueNAS.** A simpler interface for people who don't want to
+tweak: the best defaults are already picked. Open source, free, fully local, and
 no cloud account.
 
 OpenHex is one small Go program with its interface built in. You run it on
@@ -39,7 +40,7 @@ These are real screenshots of OpenHex running in a headless Chromium against
 the built-in stand-in TrueNAS (`--demo`), so the disks, files and apps are made
 up. They are taken by [`scripts/screenshots.mjs`](scripts/screenshots.mjs).
 OpenHex follows your device's light or dark setting, or you can pick one with
-the button at the bottom of the sidebar.
+the menu under your initials.
 
 | | |
 |---|---|
@@ -54,8 +55,8 @@ the button at the bottom of the sidebar.
 | **Network settings**<br>![Network](docs/screenshots/17-network.png) | **On a phone**<br>![Home on a phone](docs/screenshots/18-phone-home.png) |
 | **Home in dark mode**<br>![Home, dark](docs/screenshots/19-home-dark.png) | **App catalog in dark mode**<br>![App catalog, dark](docs/screenshots/20-app-catalog-dark.png) |
 | **Activity**<br>![Activity](docs/screenshots/21-activity.png) | **Search (Ctrl+K)**<br>![Search](docs/screenshots/22-search.png) |
-| **Install in one tap**<br>![Installing Jellyfin: nothing to fill in](docs/screenshots/23-install-one-tap.png) | **Only what is needed**<br>![Installing Paperless-ngx: only an email is asked](docs/screenshots/24-install-one-question.png) |
-| **Choices that matter: drive, photos, processor and memory**<br>![Installing Immich: where the app lives and where photos go](docs/screenshots/25-install-immich-choices.png) | **Virtual machine size**<br>![Choosing cores, memory and disk for a new VM](docs/screenshots/26-vm-size.png) |
+| **Install in one tap**<br>![Installing Syncthing: nothing to fill in](docs/screenshots/23-install-one-tap.png) | **Only what is needed**<br>![Installing Paperless-ngx: only an email is asked](docs/screenshots/24-install-one-question.png) |
+| **Choices that matter: drive, photos, processor and memory**<br>![Installing PhotoPrism: where photos go, and what OpenHex picked by itself](docs/screenshots/25-install-choices.png) | **Virtual machine size**<br>![Choosing cores, memory and disk for a new VM](docs/screenshots/26-vm-size.png) |
 
 ## Quick start (try it with no TrueNAS)
 
@@ -203,9 +204,11 @@ node scripts/screenshots.mjs http://127.0.0.1:8090 docs/screenshots
 
 ## Credits
 
-- Fonts: [Geist and Geist Mono](https://vercel.com/font) by Vercel (SIL Open Font
+- Fonts: [Instrument Sans](https://github.com/Instrument/instrument-sans) by
+  Instrument and [Geist Mono](https://vercel.com/font) by Vercel (SIL Open Font
   License).
-- Interface icons: [Lucide](https://lucide.dev) (ISC licence).
+- Interface icons: [Rune Icons](https://runeicons.com) (Apache-2.0), with
+  [Lucide](https://lucide.dev) (ISC licence) where Rune has none.
 - App logos: [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons)
   (Apache-2.0); brand names and marks belong to their owners.
 

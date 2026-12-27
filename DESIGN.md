@@ -1,164 +1,113 @@
-# OpenHex design system (v4: product finish)
+# OpenHex design system (v5: shelves)
 
-The person who owns this NAS said the last pass "still looks like slop, no
-real polished UI feel". Pass 3 followed design-skill rules to the letter and
-came out reading like a text document: big body type, every block a bordered
-white box of equal weight, a font with slashed zeros, no colour from the apps
-themselves. v4 aims for the finish of a well-made commercial app (HexOS,
-Synology DSM 7, Apple's System Settings, Linear, Vercel's dashboard): calm,
-dense, precise, consistent, with the apps' own colourful logos as the main
-source of colour. It must not glow (no gradients, no neon, no coloured
-shadows, no blur effects) and it must not look like a generic AI dashboard
-(no row of four stat cards with icon squares, no purple, no emoji).
+OpenHex is for people who don't want to tweak. They want a NAS that works, with
+good choices already made. So the interface has one job: show the few things
+people use, big enough to press, and keep every other setting one step away.
 
-## What "polished" means here, concretely
+The person who owns this project picked this direction ("Dark shelves") and asked
+for it in light and dark. Its rules follow.
 
-1. **One component kit, used everywhere.** Every page is built from the
-   shared components in `css/app.css` (below). Area CSS files only lay out
-   their page; they never restyle a button, card, table row, badge or field.
-   Inconsistency between pages is the biggest source of the cheap feel.
-2. **App-like type size.** 14px body, 13px secondary, 12px meta. Pages are
-   tools, not articles. Line length is short because content is in columns,
-   rows and cards, not paragraphs.
-3. **Precise alignment.** 4px grid. Card padding 20px, row padding 12px 16px,
-   gaps 8/12/16/24/32. Left edges line up down the page; numbers right-align
-   in tables; every row in a list has the same height.
-4. **Depth through layers, not lines.** Page background is a soft grey; cards
-   are white with a 1px hairline and a very small shadow. Inside a card,
-   sections are split by hairlines, never by nested boxes.
-5. **Colour from content.** The UI itself is near-neutral with one accent.
-   The colour on a page comes from app logos, status badges and charts.
-6. **Real states.** Every interactive thing has hover, active, focus-visible
-   and disabled states. Rows highlight on hover. Transitions are 120–160ms.
-7. **Words stay plain** (as before): sentence case, no jargon, no "→" in
-   buttons, numbers with units, times in the person's locale.
+## What it should feel like
+
+1. **Apps first.** People run a NAS for what is on it. Home and Apps open with a
+   shelf of big app tiles; storage and folders come next; numbers come last.
+2. **Take the suggestion.** Every choice arrives with a good answer already picked.
+   Ask one thing at a time, large. What OpenHex decided by itself sits under a
+   closed "What OpenHex picked for you", there to change and not to read.
+3. **Things look like things.** A pool is a box, a disk is a drive, a folder is a
+   folder (`js/shell/objects.js`). Their colour says how they are: orange in use,
+   grey free, yellow needs a look, red broken or about to be erased.
+4. **Trouble comes to you.** The strip on top of Home has one tile per problem with
+   its button, then one that says how the rest is.
+5. **Everyday words.** Short sentences, no slogans, no wordplay, no jargon where a
+   plain word exists. RAIDZ1 is "if 1 disk fails, nothing is lost"; the technical
+   name lives on the pool's own page.
+6. **No outlines, no glow.** Tiles are filled shapes on a plain ground. No
+   gradients, blur, coloured shadows, purple or emoji, and no pills.
 
 ## Type
 
-- UI: **Geist** (variable, OFL, `fonts/geist.woff2`).
-- Data, paths, addresses, ports: **Geist Mono** (`fonts/geist-mono.woff2`).
-- `font-feature-settings: "tnum"` on tables and numbers. No slashed zero.
+- UI: **Instrument Sans** (variable, OFL, `fonts/instrument-sans*.woff2`).
+- Paths, addresses, ports, logs: **Geist Mono** (`fonts/geist-mono.woff2`).
+- Numbers use tabular figures.
 - Scale (size/line-height/weight, letter-spacing):
-  - Page title: 24/32/600, -0.015em
-  - Card title / section heading: 15/22/600, -0.005em
-  - Body: 14/20/400
-  - Secondary: 13/18/400, `--text-2`
-  - Meta and table headers: 12/16/500, `--muted`
-  - Big number (only inside a card that is about that number): 28/32/600, -0.02em
+  - Page title 28/36/600, -0.028em
+  - Section heading 20/26/600, -0.018em
+  - Card title 17/24/600
+  - Body 15/22/400, secondary 14/20 in `--muted`, meta 13/18
+  - A pool's name on its tile 28/34/600
 
-## Colour tokens
-
-Light (dark in brackets):
+## Colour tokens (`css/app.css`)
 
 | token | light | dark | use |
 |---|---|---|---|
-| `--bg` | #f5f6f8 | #0e0f11 | page |
-| `--panel` | #ffffff | #17181b | cards, sidebar, dialogs |
-| `--panel-2` | #fafbfc | #1c1d21 | table header row, inset rows |
-| `--hover` | #f2f4f7 | #222328 | row and ghost-button hover |
-| `--line` | #e6e8ec | #2a2c31 | hairlines, card border |
-| `--line-strong` | #d3d7de | #383b42 | inputs, secondary buttons |
-| `--text` | #111318 | #ededf0 | primary text |
-| `--text-2` | #4b5260 | #b4b8c2 | secondary text |
-| `--muted` | #7a828f | #868c98 | meta, headers, icons |
-| `--accent` | #0b6e6a | #3fb8ae | primary buttons, links, current nav |
-| `--accent-hover` | #095b58 | #5cc8bf | |
-| `--accent-soft` | #e7f3f2 | #13302e | current nav background, selected rows |
-| `--ok` / `--ok-soft` | #1a7f37 / #e8f5ec | #46c46b / #12301b |
-| `--warn` / `--warn-soft` | #9a5b00 / #fdf3e1 | #e5a53b / #33260f |
-| `--bad` / `--bad-soft` | #c4282f / #fdecec | #ff6b6b / #3a1618 |
-| `--info` / `--info-soft` | #2457c5 / #eaf0fc | #7aa2ff / #17223d |
+| `--bg` | #eef0f3 | #0d0f12 | page, top bar |
+| `--rail` | #ffffff | #14171b | the rail, phone tab bar, side panel in dark |
+| `--panel` | #ffffff | #1a1e23 | tiles, cards, dialogs |
+| `--hover` | #eceff3 | #282e36 | buttons on a tile, current place, row hover |
+| `--text` / `--text-2` / `--muted` | #14171b / #444c57 / #5d6672 | #f3f4f5 / #c0c6ce / #a0a8b2 | words |
+| `--accent` | #b24309 | #ff9a63 | links, the current icon: orange that can be read |
+| `--fill` + `--fill-ink` | #ff7f3f + #230f04 | #ff8a4c + #1d0d03 | the one filled button, meters, ticks |
+| `--ok` `--warn` `--bad` `--info` | with `-soft` and `-line` | same | status only |
+| `--o1` `--o2` `--o3` `--o-*` | | | the drawn objects |
+| `--track` | #e2e6eb | #343a43 | empty part of a meter or ring |
 
-Shadows: `--shadow-xs: 0 1px 2px rgba(16,19,24,.05)`, `--shadow-sm: 0 1px 2px
-rgba(16,19,24,.06), 0 1px 3px rgba(16,19,24,.04)`, `--shadow-pop: 0 8px 24px
-rgba(16,19,24,.12), 0 2px 6px rgba(16,19,24,.06)` (menus, dialogs, toasts
-only). Dark mode: cards lose the shadow and keep the border.
+`--accent` is for words and marks, `--fill` for filled shapes: the bright orange
+does not have enough contrast as text on white. Both themes follow the device
+unless the person picks one.
 
-Radius: 6px small controls and badges, 8px buttons and inputs, 12px cards
-and dialogs, 10px app icon tiles.
-
-## Component kit (all in `css/app.css`, built by helpers in `js/ui.js`)
-
-- **Page head** `.page-head`: title (24px) and one secondary line under it;
-  actions on the right (at most one primary). 28px below it.
-- **Card** `.card`: white, 1px line, `--shadow-xs`, radius 12. Optional
-  `.card-head` (title 15px/600, optional secondary text, right-side actions
-  or a link), `.card-body` (padding 20px), `.card-foot` (hairline above,
-  `--panel-2`, small actions). Cards sit in a grid with 16px gaps.
-- **List** `.list` inside a card: rows 56px min (`.list-row`), 12px 16px
-  padding, hairline between, hover `--hover`, optional leading media
-  (32px app icon or 20px line icon in `--muted`), title 14/500, secondary
-  13px, right side: meta, badge, chevron or one small button.
-- **Table** `.table`: header row 36px, 12px/500 `--muted`, `--panel-2`
-  background, hairline under; rows 48px, hover; numbers right-aligned with
-  tabular figures; first column left with optional media.
-- **Badge** `.badge` (`.ok .warn .bad .info .neutral`): 20px tall, radius
-  6px, 12px/500, soft background, coloured 6px dot then the word. This is
-  the one status style. ("Running", "Healthy", "Needs a look".)
-- **Button** `.btn`: 32px, radius 8, 13px/500, 0 12px. `.primary` (accent
-  fill, white), default (white, `--line-strong` border, `--shadow-xs`),
-  `.ghost` (no border, hover background), `.danger` (red text, red border
-  on hover; red fill only in the confirm dialog). `.sm` 28px. Icon-only
-  buttons 32×32 with an `aria-label` and tooltip.
-- **Field** inputs/selects 36px, radius 8, `--line-strong` border, focus
-  ring `0 0 0 3px` accent at 20%. Labels 13px/500 above; hint 12px under.
-- **Meter** `.meter`: 6px track (`--hover`), radius 3, accent fill; warn
-  at 80%, bad at 90%. A meter always has its numbers written next to it.
-- **Stat** `.stat` (only inside a card that is about it, never a row of four
-  across the top of a page): label 12px `--muted`, value 28px/600, a
-  secondary line.
-- **Tabs** `.tabs`: text tabs with a 2px accent underline on the current one.
-- **Segmented** `.segmented`: `--hover` track, white raised current segment.
-- **Empty** `.empty`: centred in its card, 20px line icon in `--muted`,
-  title 14/600, one line, one button.
-- **Notice** `.notice.(warn|bad|info|ok)`: soft background, 1px line in the
-  same hue, radius 10, icon 16px, text, optional actions at the right.
-- **Open select list**: same look as a menu (`select::picker(select)`), at least
-  as wide as its field; older browsers show their own list.
-- **Menu / dialog / toast**: `--panel`, radius 12 (menu 10), `--shadow-pop`.
-- **App icon** `.app-icon`: the app's own full-colour logo, 40px in lists
-  (32px dense, 48px on an app page, 64px on the catalog detail head), drawn
-  on a white tile with a hairline and radius 10 so every logo sits on the
-  same shape. No logo: the first letter on a tinted tile picked from a
-  fixed palette by the name.
+Radius: 7 badges, 10 controls, 14 menus and choices, 16 tiles and cards, 20 dialogs.
+Shadows only under menus, dialogs and toasts.
 
 ## Shell
 
-- Sidebar 240px, `--panel` with a right hairline. Top: logo mark + "OpenHex"
-  wordmark (15/600). Search field (32px, `--hover` fill, "Search" + `Ctrl K`).
-- Nav items 32px, radius 8, 14/500, 16px line icon; hover `--hover`; current
-  `--accent-soft` background, accent icon and text. One hairline between the
-  main group and People/Settings.
-- Bottom: the NAS (name, status dot + "Connected") and the person (avatar,
-  name, menu button), as rows, no box.
-- Content: max width 1200px, 32px padding (16px on phones), on `--bg`.
-- Phone: top bar (logo, search, bell, avatar) and bottom tab bar on
-  `--panel` with a hairline.
+- **Rail** (104px, wide screens): the mark, then places as a 23px icon over its
+  name. The current one has a `--hover` tile and an orange icon. People and
+  Settings sit at the bottom.
+- **Top bar** (72px, on `--bg`): the NAS's name and connection, search (`Ctrl K`),
+  activity with its count, and the person menu (theme, help, sign out).
+- **Phone** (860px and under): mark, search, activity and person on top; Home,
+  Storage, Folders, Apps and More at the bottom.
+- Content: up to 1320px wide, 36px at the sides (16px on phones).
 
-## Home (the reference page)
+## Component kit (`css/app.css`, helpers in `js/ui.js`)
 
-1. Page head: the NAS's name as the title, with a badge for overall status
-   ("Healthy" / "2 things need a look"), and one line: "TrueNAS 25.10.9 ·
-   on for 3 days" written as "Runs TrueNAS 25.10.9, on for 3 days".
-2. If anything needs the person: a notice list card at the top, each item a
-   row with its fix button.
-3. A two-column grid (one column on phones):
-   - **Storage** card: big number "12.5 TB free", a meter per pool with
-     "707 GB of 13.2 TB used", the pool's health badge, disk count and
-     temperature line; link "Manage" in the head.
-   - **System** card: processor and memory as stats with a small labelled
-     line chart each (last hour, time labels), network in/out as text.
-   - **Apps** card spanning both columns: the installed apps as a launcher
-     grid of tiles (48px icon, name, badge if not running; click opens the
-     app's address, a menu offers the app's page). "Browse apps" in the head.
-   - **Recent activity** card: 5 rows, "All activity" link.
-   - **Virtual machines** card when any exist.
-4. "About this NAS" as a card of label/value rows at the end.
+Every page is built from these. Area files lay out; they never restyle the kit.
 
-## Refused (still)
+- **Tile** `.tile`: one thing you can open. Filled, no outline, lighter on hover.
+- **Shelf** `.shelf` (`js/pages/apps/shelf.js`): app tiles in one row that scrolls
+  sideways. The logo sits on a pale tint chosen by name, or a dark ground for
+  logos drawn for one. A stopped app goes grey.
+- **Card** `.card`: for lists, tables and forms. Head, body and an optional foot.
+- **Side panel** `modal({ side: true })`: slides in from the right with a picture,
+  a name, the facts and a row of actions. Used for a pool. On phones it comes up
+  from the bottom.
+- **Dialog** `modal()` and `confirmDialog()`: for a question. Erasing shows the
+  exact disks in red and asks for the name to be typed.
+- **Ring** and **meter**: how full. Yellow from 80%, red from 90%, always with the
+  numbers in words beside it.
+- **Button** `.btn`: 38px, filled with `--hover`; `.primary` once per view.
+- **List, table, badge, notice, tabs, segmented, field, menu, toast, empty**: as in
+  `css/app.css`.
 
-Gradients, glows, glass/blur, coloured shadows, purple, emoji, ALL-CAPS
-eyebrows, rows of identical stat cards with icon squares across the top of a
-page, decorative illustrations, sparklines without labels, middle-dot meta
-strings, arrows in button text, more than one primary button in a view,
-nested bordered boxes.
+## Home
+
+1. The strip: up to three problems, then "Nothing else needs a look" with the
+   processor and memory now.
+2. Apps: the shelf, ending in "Add an app".
+3. Storage and Folders side by side.
+4. The last hour: processor and memory with a scale and times.
+5. Recent activity, virtual machines, notes from TrueNAS, battery, About.
+6. "Choose what shows here" at the very end.
+
+## The site (`site/index.html`)
+
+Same type, colours and theme switch as the app, with real screenshots in both
+themes. The headline says what OpenHex is: "The easy way to run TrueNAS".
+
+## Refused
+
+Gradients, glows, glass, coloured shadows, purple, emoji, all-caps labels over
+headings, pills, rows of identical stat cards with icon squares, decorative
+illustrations, charts without a scale, more than one primary button in a view,
+clever headlines.

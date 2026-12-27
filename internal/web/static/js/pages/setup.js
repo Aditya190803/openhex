@@ -3,6 +3,7 @@
 import { h, mount, get, post, empty, link, toast, confirmDialog, followJob, pageHead, bytes, card, kvList, list, listRow, badge, icon } from '../ui.js';
 import { healthPill, diskLabel, tempText, tone, size, andList, layoutBar, layoutKey } from './storage/common.js';
 import { radioRows } from './storage/dialogs.js';
+import { boxArt, driveArt } from '../shell/objects.js';
 import { encryptionChoice, checkEncryption, saveSecretDialog } from './storage/encryption.js';
 
 const stepNames = ['Disks', 'Layout', 'Name', 'Done'];
@@ -136,14 +137,26 @@ function stepDisks(st, show) {
       show();
     } catch (e) { msg.textContent = e.message; next.disabled = false; }
   } }, 'Next');
-  return card({
-    title: 'Which disks should the pool use?', cls: 'st-wizard-card',
+  return [suggestion(st, show), card({
+    title: st.advice.options.length ? 'Or pick the disks yourself' : 'Which disks should the pool use?', cls: 'st-wizard-card',
     sub: 'We picked every free disk of the same kind. Everything on the disks you pick will be erased.',
     foot: foot([summary, msg], null, next),
   },
   h('div.table-wrap', h('table.table.st-pick-table',
     h('thead', h('tr', h('th.st-pick-box', all), h('th', 'Disk'), h('th.w.num', 'Size'), h('th.w', 'Model'), h('th.w.num', 'Temperature'), h('th', 'Health'))),
-    h('tbody', rows))));
+    h('tbody', rows))))];
+}
+
+// The choice OpenHex would make for these disks, ready to take as it is: most
+// people never need the steps in between.
+function suggestion(st, show) {
+  const o = st.advice.options.find((x) => x.recommended) || st.advice.options[0];
+  if (!o || !st.selected.size) return null;
+  const n = st.selected.size;
+  return h('section.tile.st-suggest', { 'aria-label': 'What we suggest' }, boxArt(92, n),
+    h('div.st-suggest-text', h('h2', n === 1 ? 'Use your free disk' : n === 2 ? 'Use both disks together' : `Use all ${n} disks together`),
+      h('p', `You get about ${bytes(o.usable)}. ${o.can_fail ? `If ${o.can_fail === 1 ? '1 disk fails' : `${o.can_fail} disks fail`}, nothing is lost.` : 'If a disk fails, its files are lost, so keep a backup.'}`)),
+    h('button.primary', { type: 'button', onclick: () => { st.layout = o.id; st.step = 2; show(); } }, 'Use this'));
 }
 
 // ---- 2. layout ----
@@ -206,8 +219,11 @@ function stepName(st, show) {
       encryption.saved = true;
     }
     const ok = await confirmDialog({
-      title: 'Erase these disks?',
-      text: `Everything on ${disks.join(', ')} will be erased to make the pool "${st.name}". This cannot be undone.`,
+      title: `Make the pool ${st.name}`,
+      text: `Everything on ${andList(disks)} will be erased for good. This cannot be undone.`,
+      extra: h('div.st-erase', h('h3', disks.length === 1 ? 'This disk will be erased' : `These ${disks.length} disks will be erased`),
+        h('ul', st.disks.filter((d) => st.selected.has(d.name)).map((d) => h('li', driveArt(36, 'bad'),
+          h('span', h('strong', d.name), h('span', [diskLabel(d), d.model].filter(Boolean).join(', '))), tempText(d.temp, d.type))))),
       confirm: 'Erase and create', danger: true, typeToConfirm: st.name,
     });
     if (!ok) return;

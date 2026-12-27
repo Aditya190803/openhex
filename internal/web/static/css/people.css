@@ -5,10 +5,10 @@
 /* ---------- avatars: initials on a tint picked by the username ---------- */
 .avatar.pp-avatar {
   --h: 200;
-  width: 32px; height: 32px; font-size: 12px; line-height: 1; letter-spacing: .02em;
+  width: 32px; height: 32px; font-size: 13px; line-height: 1; letter-spacing: .02em;
   background: oklch(.94 .035 var(--h)); color: oklch(.45 .11 var(--h));
 }
-.avatar.pp-avatar-sm { width: 28px; height: 28px; font-size: 11px; }
+.avatar.pp-avatar-sm { width: 28px; height: 28px; font-size: 12px; }
 .avatar.pp-avatar-lg { width: 48px; height: 48px; font-size: 17px; letter-spacing: 0; }
 .avatar.pp-avatar.pp-t0 { --h: 200; } .avatar.pp-avatar.pp-t1 { --h: 165; } .avatar.pp-avatar.pp-t2 { --h: 140; } .avatar.pp-avatar.pp-t3 { --h: 105; }
 .avatar.pp-avatar.pp-t4 { --h: 75; } .avatar.pp-avatar.pp-t5 { --h: 45; } .avatar.pp-avatar.pp-t6 { --h: 20; } .avatar.pp-avatar.pp-t7 { --h: 240; }
@@ -16,7 +16,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .avatar.pp-avatar { background: oklch(.32 .05 var(--h)); color: oklch(.86 .08 var(--h)); }
 }
-.avatar.pp-more { background: var(--hover); color: var(--text-2); font-size: 11px; }
+.avatar.pp-more { background: var(--hover); color: var(--text-2); font-size: 12px; }
 
 /* ---------- tabs and page rhythm ---------- */
 .pp-tabs + .card, .pp-tabs + .notice, .pp-tabs + .pp-me { margin-top: 0; }
@@ -28,7 +28,7 @@
 .pp-who-text { display: grid; min-width: 0; }
 .pp-who-text > a { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pp-who-text > a:hover { color: var(--accent); text-decoration: none; }
-.pp-who-sub { font-size: 13px; line-height: 18px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-who-sub { font-size: 14px; line-height: 20px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pp-phone { display: none; }
 .pp-people .pp-cell-role, .pp-people .pp-cell-status { width: 1%; white-space: nowrap; }
 .pp-people .pp-cell-folders { color: var(--text-2); }
@@ -56,15 +56,15 @@
 .pp-me { max-width: 760px; }
 .pp-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; align-items: start; }
 .pp-two > .field { margin-bottom: 0; }
-.pp-path { font-family: var(--mono); font-size: 12px; }
-.pp-access { font-size: 13px; color: var(--text-2); white-space: nowrap; }
-.pp-note { margin: 0; color: var(--muted); font-size: 13px; line-height: 18px; }
+.pp-path { font-family: var(--mono); font-size: 13px; }
+.pp-access { font-size: 14px; color: var(--text-2); white-space: nowrap; }
+.pp-note { margin: 0; color: var(--muted); font-size: 14px; line-height: 20px; }
 .pp-folders-card .card-foot { justify-content: flex-start; }
-.pp-home code { font-size: 13px; }
+.pp-home code { font-size: 14px; }
 .pp-ssh-body .field:last-of-type { margin-bottom: 0; }
 .pp-ssh-body > .notice { margin-bottom: 16px; }
 .pp-advanced > .card-head:has(+ [hidden]) { border-bottom: 0; }
-.pp-advanced textarea { font-family: var(--mono); font-size: 13px; }
+.pp-advanced textarea { font-family: var(--mono); font-size: 14px; }
 
 /* settings rows: label and hint left, control right */
 .list > li.pp-row { padding-top: 12px; padding-bottom: 12px; }
@@ -72,8 +72,8 @@
 label.pp-set { cursor: pointer; }
 label.pp-set:has(input:disabled) { cursor: default; }
 .pp-set-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.pp-set-title { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text); }
-.pp-set-hint { font-size: 13px; line-height: 18px; color: var(--muted); max-width: 62ch; }
+.pp-set-title { font-size: 15px; line-height: 22px; font-weight: 500; color: var(--text); }
+.pp-set-hint { font-size: 14px; line-height: 20px; color: var(--muted); max-width: 62ch; }
 .pp-set-control { flex: none; display: flex; align-items: center; gap: 8px; }
 
 /* a checkbox drawn as a switch */
@@ -96,7 +96,7 @@ input.pp-switch[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 /* ---------- my account ---------- */
 .pp-pw-fields { max-width: 480px; }
 .pp-pw-fields > .field:last-child { margin-bottom: 0; }
-.pp-hint { font-size: 12px; line-height: 16px; color: var(--muted); }
+.pp-hint { font-size: 13px; line-height: 18px; color: var(--muted); }
 
 /* password with show, generate and copy */
 .pp-password-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -113,21 +113,21 @@ input.pp-switch[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
 .pp-strength-bar.level-2 span:nth-child(-n+2),
 .pp-strength-bar.level-3 span:nth-child(-n+3),
 .pp-strength-bar.level-4 span { background: var(--bar); }
-.pp-strength { color: var(--muted); font-size: 12px; line-height: 16px; }
+.pp-strength { color: var(--muted); font-size: 13px; line-height: 18px; }
 .pp-strength.bad { color: var(--bad); }
-.notice.pp-generated { margin: 4px 0 0; font-size: 13px; line-height: 18px; }
-.pp-problem { color: var(--bad); font-size: 12px; line-height: 16px; }
+.notice.pp-generated { margin: 4px 0 0; font-size: 14px; line-height: 20px; }
+.pp-problem { color: var(--bad); font-size: 13px; line-height: 18px; }
 .pp-problem:empty { display: none; }
 
 /* ---------- dialogs ---------- */
 .pp-form-part + .pp-form-part { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
-.pp-form-part > h3 { margin: 0 0 12px; font-size: 14px; line-height: 20px; color: var(--text); }
+.pp-form-part > h3 { margin: 0 0 12px; font-size: 15px; line-height: 22px; color: var(--text); }
 .pp-add-form .pp-password { margin-bottom: 0; }
 label.choice.pp-option { display: flex; gap: 12px; align-items: flex-start; }
 label.choice.pp-option input { margin: 2px 0 0; }
 .pp-option:last-child { margin-bottom: 0; }
 .pp-members { padding: 0; margin: 0; border: 0; }
-.pp-members > legend { padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 500; }
+.pp-members > legend { padding: 0; margin-bottom: 6px; font-size: 14px; font-weight: 500; }
 .pp-count { color: var(--muted); font-weight: 400; }
 .pp-member-list { display: grid; max-height: 288px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r); }
 .pp-member { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px; border-top: 1px solid var(--line); cursor: pointer; transition: background var(--t); }
@@ -138,14 +138,14 @@ label.choice.pp-option input { margin: 2px 0 0; }
 /* two-step setup: a real sequence, so it keeps numbers */
 .pp-steps { list-style: none; padding: 0; margin: 4px 0 16px; display: grid; gap: 20px; }
 .pp-steps > li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; }
-.pp-step-num { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--accent-soft); color: var(--accent); }
+.pp-step-num { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 600; background: var(--accent-soft); color: var(--accent); }
 .pp-step-body { min-width: 0; padding-top: 2px; }
 .pp-step-body > strong { display: block; color: var(--text); font-weight: 500; }
-.pp-step-body > p { margin: 2px 0 10px; font-size: 13px; line-height: 18px; }
+.pp-step-body > p { margin: 2px 0 10px; font-size: 14px; line-height: 20px; }
 .pp-secret-box { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: var(--r); background: var(--panel-2); border: 1px solid var(--line); flex-wrap: wrap; }
 .pp-secret { margin: 0; min-width: 0; }
-.pp-secret code { background: none; padding: 0; font-size: 15px; font-weight: 500; letter-spacing: .06em; word-spacing: .2em; user-select: all; overflow-wrap: anywhere; }
-.pp-uri { font-family: var(--mono); font-size: 12px; resize: none; color: var(--text-2); min-height: 56px; }
+.pp-secret code { background: none; padding: 0; font-size: 17px; font-weight: 500; letter-spacing: .06em; word-spacing: .2em; user-select: all; overflow-wrap: anywhere; }
+.pp-uri { font-family: var(--mono); font-size: 13px; resize: none; color: var(--text-2); min-height: 56px; }
 .pp-code-row .field { margin-bottom: 0; max-width: 220px; }
 input.pp-code { font-family: var(--mono); font-size: 18px; letter-spacing: .3em; text-align: center; }
 .pp-require { margin: 0 0 12px; }

@@ -16,16 +16,16 @@
 a.act-name:hover { text-decoration: underline; }
 .act-item.unread .act-name { font-weight: 600; }
 .act-new { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 6px; vertical-align: 2px; }
-.act-text { margin: 2px 0 0; color: var(--muted); font-size: 13px; line-height: 18px; }
+.act-text { margin: 2px 0 0; color: var(--muted); font-size: 14px; line-height: 20px; }
 .act-side { flex: none; display: flex; align-items: center; gap: 12px; margin-left: auto; padding-top: 4px; }
-.act-time { font-size: 12px; line-height: 20px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.act-time { font-size: 13px; line-height: 22px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .act-actions { display: flex; gap: 6px; align-items: center; margin-top: -4px; }
 .act-item.archived .act-name { color: var(--text-2); }
 details.act-details { margin-top: 6px; }
-details.act-details > summary { font-size: 12px; line-height: 16px; color: var(--muted); }
+details.act-details > summary { font-size: 13px; line-height: 18px; color: var(--muted); }
 details.act-details > p {
   margin: 6px 0 0; padding: 8px 10px; border-radius: var(--r); background: var(--panel-2); border: 1px solid var(--line);
-  font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--text-2); overflow-wrap: anywhere;
+  font-family: var(--mono); font-size: 13px; line-height: 20px; color: var(--text-2); overflow-wrap: anywhere;
 }
 /* the compact rows on Home */
 .home-act-list > li.act-item { align-items: center; padding-top: 10px; padding-bottom: 10px; }
@@ -36,13 +36,13 @@ details.act-details > p {
 
 .act-more { display: flex; justify-content: center; margin: 20px 0 0; }
 details.act-archive { margin-top: 28px; }
-details.act-archive > summary { font-size: 14px; font-weight: 500; color: var(--text-2); margin-bottom: 12px; }
+details.act-archive > summary { font-size: 15px; font-weight: 500; color: var(--text-2); margin-bottom: 12px; }
 
 /* Filter pills that Storage's disk and pool lists still use. */
 .act-filters { display: flex; gap: 6px; flex-wrap: wrap; }
-button.act-filter { height: 28px; padding: 0 10px; border-radius: 14px; font-size: 13px; box-shadow: none; }
+button.act-filter { height: 28px; padding: 0 10px; border-radius: 14px; font-size: 14px; box-shadow: none; }
 button.act-filter[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
-.act-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--hover); color: var(--muted); font-variant-numeric: tabular-nums; }
+.act-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--hover); color: var(--muted); font-variant-numeric: tabular-nums; }
 button.act-filter[aria-pressed="true"] .act-count { background: var(--panel); color: var(--accent); }
 
 @media (max-width: 640px) {
