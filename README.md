@@ -180,6 +180,14 @@ Details, and how to report a problem privately, are in [SECURITY.md](SECURITY.md
 
 OpenHex is not affiliated with iXsystems (TrueNAS) or HexOS.
 
+## Getting help
+
+- **A question or something that goes wrong:** open an
+  [issue](https://github.com/Aditya190803/openhex/issues). Say which OpenHex
+  and TrueNAS versions you use and what you did.
+- **A security problem:** report it privately, as [SECURITY.md](SECURITY.md)
+  explains.
+
 ## Development
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) explains how OpenHex is built: the Go
