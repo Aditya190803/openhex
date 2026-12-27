@@ -194,16 +194,22 @@ and run `docker compose up -d --build` in `deploy/docker`.
 
 ---
 
-## Appendix: an installer ISO (build it yourself)
+## Appendix: an installer ISO
 
-No installer ISO is published. If you want TrueNAS and OpenHex on a new box
-in one go, you can build one: it is **TrueNAS's own installer with OpenHex
-added**, and the TrueNAS system it installs is the official one, unchanged.
+If you want TrueNAS and OpenHex on a new box in one go, use the installer ISO.
+It is one file, on
+[SourceForge](https://sourceforge.net/projects/openhex/files/), in the folder
+named after the version, and each
+[release](https://github.com/Aditya190803/openhex/releases) gives its SHA-256.
+You can also build it yourself. **Installing erases the disk you pick.**
+
+The ISO is **TrueNAS's own installer with OpenHex added**, and the TrueNAS
+system it installs is the official one, unchanged.
 After installing, OpenHex is at `https://<the address on the console>:8080`.
 See [`deploy/iso/OPENHEX-README.txt`](../deploy/iso/OPENHEX-README.txt) for
 what it changes.
 
-On a Linux computer (Debian or Ubuntu) with about 10 GB free:
+To build it, on a Linux computer (Debian or Ubuntu) with about 10 GB free:
 
 ```sh
 sudo apt-get install xorriso squashfs-tools golang curl
